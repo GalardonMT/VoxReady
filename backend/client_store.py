@@ -8,6 +8,8 @@ CLIENT_SCHEMA_DDL = """
 IF OBJECT_ID(N'dbo.client', N'U') IS NULL
     THROW 51000, 'Falta la tabla existente dbo.client; no se creo una tabla sustituta.', 1;
 
+IF COL_LENGTH('dbo.client', 'description') IS NULL
+    ALTER TABLE dbo.client ADD description NVARCHAR(2000) NULL;
 IF COL_LENGTH('dbo.client', 'created_at') IS NULL
     ALTER TABLE dbo.client ADD created_at DATETIME2 NOT NULL
         CONSTRAINT DF_client_created_at DEFAULT SYSUTCDATETIME();
@@ -86,7 +88,7 @@ def _serialize(row, columns):
 
 def list_clients(cursor, status="all"):
     sql = """SELECT id,name,status,created_at AS createdAt,updated_at AS updatedAt,
-                    is_deleted AS isDeleted,deleted_at AS deletedAt
+                    is_deleted AS isDeleted,deleted_at AS deletedAt,description
              FROM dbo.client WHERE is_deleted=0"""
     parameters = ()
     if status != "all":
@@ -98,17 +100,21 @@ def list_clients(cursor, status="all"):
     return [_serialize(row, columns) for row in cursor.fetchall()]
 
 
-def create_client(cursor, name, status):
+def create_client(cursor, name, status, description=None):
+    cursor.execute("SELECT id FROM dbo.client WITH (UPDLOCK,HOLDLOCK) WHERE is_deleted=0 AND LTRIM(RTRIM(name)) COLLATE Latin1_General_100_CI_AI = ? COLLATE Latin1_General_100_CI_AI", name)
+    if cursor.fetchone():
+        raise HTTPException(409, "Ya existe una empresa con ese nombre.")
     client_id = str(uuid.uuid4())
     cursor.execute(
-        "INSERT INTO dbo.client(id,name,status) VALUES(?,?,?)",
+        "INSERT INTO dbo.client(id,name,status,description) VALUES(?,?,?,?)",
         client_id,
         name,
         status,
+        description,
     )
     cursor.execute(
         """SELECT id,name,status,created_at AS createdAt,updated_at AS updatedAt,
-                  is_deleted AS isDeleted,deleted_at AS deletedAt
+                  is_deleted AS isDeleted,deleted_at AS deletedAt,description
            FROM dbo.client WHERE id=? AND is_deleted=0""",
         client_id,
     )
@@ -131,6 +137,12 @@ def require_client(cursor, client_id, *, lock=False):
         raise HTTPException(404, "Cliente no encontrado.")
     return str(row[0]), row[1]
 
+
+
+def update_description(cursor, client_id, description):
+    require_client(cursor, client_id, lock=True)
+    cursor.execute("UPDATE dbo.client SET description=?,updated_at=SYSUTCDATETIME() WHERE id=? AND is_deleted=0", description, str(client_id))
+    return {"id": str(client_id), "description": description}
 
 def set_status(cursor, client_id, status):
     require_client(cursor, client_id, lock=True)

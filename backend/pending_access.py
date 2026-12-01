@@ -116,6 +116,13 @@ def create_access(cursor, client_id, payload, actor_id):
         reserve_account_email(cursor)
     # Serializa altas y reemplazos por empresa, incluidos correos pendientes.
     client_store.require_client(cursor, client_id, lock=True)
+    if payload.role == 'spokesperson':
+        cursor.execute("""SELECT TOP 1 id FROM dbo.pending_access
+            WHERE client_id=? AND role='spokesperson' AND LTRIM(RTRIM(display_name)) COLLATE Latin1_General_100_CI_AI = ? COLLATE Latin1_General_100_CI_AI
+            UNION ALL SELECT TOP 1 id FROM dbo.app_user WHERE client_id=? AND role='spokesperson'
+            AND (is_deleted IS NULL OR is_deleted=0) AND LTRIM(RTRIM(display_name)) COLLATE Latin1_General_100_CI_AI = ? COLLATE Latin1_General_100_CI_AI""", str(client_id), payload.displayName, str(client_id), payload.displayName)
+        if cursor.fetchone():
+            raise HTTPException(409, 'Ya existe un vocero con ese nombre en esta empresa.')
     if payload.email:
         # El índice único de app_user.email también reserva perfiles eliminados.
         cursor.execute("""SELECT TOP 1 id FROM dbo.app_user

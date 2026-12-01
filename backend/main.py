@@ -1219,6 +1219,7 @@ class MasterStatusRequest(BaseModel):
 
 class MasterClientRequest(BaseModel):
     name: ClientName
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
     status: Literal['active', 'suspended'] = 'active'
     spokespersonIds: list[uuid.UUID] = Field(default_factory=list)
 
@@ -1415,12 +1416,25 @@ def master_client_status(client_id: uuid.UUID, payload: ClientStatusRequest, use
         return client_store.set_status(cursor, client_id, payload.status)
 
 
+class ClientDescriptionRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
+
+
+@app.patch('/api/master/clients/{client_id}/description')
+@app.patch('/v1/api/master/clients/{client_id}/description')
+def master_client_description(client_id: uuid.UUID, payload: ClientDescriptionRequest, user: dict = Depends(verify_token)):
+    with master_store.database(SQL_CONN_STR) as cursor:
+        master_store.resolve_user(cursor, user, master=True)
+        return client_store.update_description(cursor, client_id, payload.description or None)
+
+
 @app.post('/api/master/clients', status_code=201)
 @app.post('/v1/api/master/clients', status_code=201)
 def master_create_client(payload: MasterClientRequest, user: dict = Depends(verify_token)):
     with master_store.database(SQL_CONN_STR) as cursor:
         master_store.resolve_user(cursor, user, master=True)
-        client = client_store.create_client(cursor, payload.name, payload.status)
+        client = client_store.create_client(cursor, payload.name, payload.status, payload.description or None)
         client_store.link_spokespersons(cursor, client["id"], payload.spokespersonIds)
         return client
 

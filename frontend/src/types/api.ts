@@ -53,6 +53,7 @@ export type MasterCategory = 'health' | 'operational' | 'reputational';
 export type MasterDifficulty = 'basic' | 'intermediate' | 'hard';
 
 export interface ClientInfo {
+  description?: string | null;
   id: string;
   name: string;
   status?: ClientStatus;
@@ -63,6 +64,7 @@ export interface ClientInfo {
 }
 
 export interface ClientInput {
+  description?: string | null;
   name: string;
   status: ClientStatus;
   spokespersonIds?: string[];
