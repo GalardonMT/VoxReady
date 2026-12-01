@@ -1,5 +1,12 @@
 import type { MasterDashboardResponse } from '../types/api';
 
+// A display warning, not a statistical confidence claim.
+export const DASHBOARD_SMALL_SAMPLE_CASES = 20;
+
+export function dashboardQualityHasSmallSample(quality: MasterDashboardResponse['quality'] | null | undefined): boolean {
+  return quality?.status === 'available' && quality.reviewedCases < DASHBOARD_SMALL_SAMPLE_CASES;
+}
+
 export function dashboardBars(distribution: MasterDashboardResponse['scoreDistribution']) {
   const maximum = Math.max(0, ...distribution.bins.map(bin => bin.count));
   return distribution.bins.map((bin, index) => ({

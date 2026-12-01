@@ -81,3 +81,15 @@ export function formatDelta(value: number | null, unit = 'pts'): string {
   const sign = value > 0 ? '+' : '';
   return `${sign}${new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(value)} ${unit}`;
 }
+
+export function rubricScoreDifference(aiValue: number | null, humanValue: string): {
+  deltaPoints: number;
+  deviationPercent: number;
+} | null {
+  if (aiValue === null || !humanValue.trim()) return null;
+  const human = Number(humanValue);
+  if (!Number.isFinite(aiValue) || !Number.isFinite(human)
+      || aiValue < 0 || aiValue > 100 || human < 0 || human > 100) return null;
+  const deltaPoints = Math.round((human - aiValue) * 100) / 100;
+  return { deltaPoints, deviationPercent: Math.abs(deltaPoints) };
+}

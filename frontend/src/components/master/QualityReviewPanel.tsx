@@ -84,6 +84,7 @@ export function QualityReviewPanel({ mode, metricLabels = {}, onOpenCase }: Qual
 
   const governance = summary ? governanceContext(summary) : null;
   const rubricItems = summary ? rubricEvidence(summary) : [];
+  const rubricAgreement = summary?.rubricAgreement ?? [];
   const metricItems = summary ? metricEvidence(summary) : [];
   const categories = [...new Set(metricItems.map(item => categoryForMetric(item.metricKey)))];
 
@@ -115,6 +116,21 @@ export function QualityReviewPanel({ mode, metricLabels = {}, onOpenCase }: Qual
             <div><strong>{mode === 'rubric' ? rubricItems.length : metricItems.length}</strong><span>{mode === 'rubric' ? 'áreas/versiones' : 'métricas/mapeos'}</span></div>
             <div><strong>{evidence.length}</strong><span>comentarios recientes consultables</span></div>
           </div>
+
+          {mode === 'rubric' && (
+            <section aria-label="Acuerdo IA-humano por versión de rúbrica" className={styles.agreementList}>
+              <h3>Acuerdo IA-humano</h3>
+              <p>La diferencia media de cada área es puntaje humano − puntaje IA: positiva si el experto puntuó más alto y negativa si puntuó más bajo. El acuerdo global es 100 % menos la diferencia absoluta media. Solo revisiones vigentes.</p>
+              {rubricAgreement.length === 0 ? (
+                <span className={styles.state}>Sin datos de acuerdo para este período.</span>
+              ) : rubricAgreement.map(item => (
+                <div className={styles.agreementCard} key={item.rubricVersionId}>
+                  <div><strong>Rúbrica {shortIdentity(item.rubricVersionId)}</strong><span>{item.reviewedCases} casos · {item.sampleCount} puntajes comparados</span></div>
+                  <div><strong>{new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(item.agreementPercent)} %</strong><span>Diferencia absoluta media: {new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(item.meanAbsoluteError)} pts</span></div>
+                </div>
+              ))}
+            </section>
+          )}
 
           {mode === 'rubric' ? (
             <div className={styles.grid}>

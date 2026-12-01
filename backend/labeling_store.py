@@ -1220,6 +1220,50 @@ def _aggregate_item(row, identity):
     return result
 
 
+def _rubric_agreement(cursor, where, params):
+    """Compare each current rubric score once, keeping rubric versions separate."""
+    cursor.execute(
+        f"""/* labeling:quality:agreement */
+        SELECT lc.rubric_version_id AS rubricVersionId,
+               COUNT_BIG(DISTINCT r.labeling_case_id) AS reviewed_cases,
+               COUNT_BIG(*) AS sample_count,
+               AVG(CAST(ABS(c.corrected_value-c.ai_value) AS DECIMAL(19,6))) AS mean_absolute_error
+          FROM dbo.labeling_rubric_correction AS c
+          JOIN dbo.labeling_review AS r ON r.id=c.review_id
+          JOIN dbo.labeling_case AS lc ON lc.id=r.labeling_case_id
+         WHERE {where}
+         GROUP BY lc.rubric_version_id
+         ORDER BY lc.rubric_version_id""",
+        *params,
+    )
+    return [
+        {
+            "rubricVersionId": str(row["rubricVersionId"]),
+            "reviewedCases": int(row["reviewed_cases"]),
+            "sampleCount": int(row["sample_count"]),
+            "meanAbsoluteError": _wire_number(row["mean_absolute_error"]),
+            "agreementPercent": _wire_number(
+                Decimal("100") - _decimal(row["mean_absolute_error"], "mean_absolute_error")
+            ),
+        }
+        for row in _rows(cursor)
+    ]
+
+
+def agreement_for_rubric_version(cursor, rubric_version_id, *, period_from, period_to):
+    """Current-review agreement for one rubric in an explicit UTC window."""
+    period_from = _period_value(period_from, "from")
+    period_to = _period_value(period_to, "to")
+    if period_from is None or period_to is None or _naive_utc(period_from) >= _naive_utc(period_to):
+        raise LabelingStoreError("INVALID_PERIOD", "El período no es válido.", status=422)
+    results = _rubric_agreement(
+        cursor,
+        "r.is_current=1 AND lc.rubric_version_id=? AND r.submitted_at>=? AND r.submitted_at<?",
+        (rubric_version_id, _naive_utc(period_from), _naive_utc(period_to)),
+    )
+    return results[0] if results else None
+
+
 def quality_summary(
     cursor,
     *,
@@ -1248,6 +1292,7 @@ def quality_summary(
         *period_params,
     )
     reviewed_cases = int((cursor.fetchone() or (0,))[0] or 0)
+    rubric_agreement = _rubric_agreement(cursor, where, period_params)
     aggregate_columns = """
         COUNT_BIG(*) AS sample_count,
         AVG(CAST(c.ai_value AS DECIMAL(19,6))) AS mean_ai_value,
@@ -1311,6 +1356,7 @@ def quality_summary(
         "period": {"from": period_from, "to": period_to},
         "currentReviewsOnly": bool(current_reviews_only),
         "reviewedCases": reviewed_cases,
+        "rubricAgreement": rubric_agreement,
         "rubricAreas": areas,
         "metrics": metrics,
         "categories": categories,
