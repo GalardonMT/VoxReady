@@ -295,20 +295,6 @@ export const es = {
       crumbs: "Configurador maestro › Estándar",
       title: "Editor de rúbrica / patrón maestro",
       sub: "Define qué es “buena vocería”. Transversal a todos los clientes; es el activo intelectual del producto.",
-      areasL: "Áreas de evaluación y peso porcentual (suma 100%)",
-      th: ["Área", "Canal de origen", "Criterios", "Peso"],
-      rows: [
-        ["Expresión", "Imagen / no verbal", "Contacto visual, postura, gestos y presencia", "25%"],
-        ["Tono de voz", "Voz / prosodia", "Ritmo, pausas, muletillas, variación y firmeza", "25%"],
-        ["Coherencia", "Contenido (transcripción)", "Mensajes puente, sostener líneas clave, evitar trampas", "30%"],
-        ["Nivel de empatía", "Señal cruzada (fusión)", "Congruencia entre palabras y gestos, calidez", "20%"]
-      ],
-      descL: "Descriptores por nivel (área: Empatía)",
-      descV: "Alto: Reconocimiento sincero del afectado con contacto visual constante y voz cálida.\nMedio: Mención de empatía pero con microexpresión neutra o mirada esquiva.\nBajo: Indiferencia o disonancia marcada entre mensaje y expresión facial.",
-      multiL: "Multiidioma",
-      multiLeg: "La rúbrica de voz y muletillas se calibra específicamente por idioma.",
-      publish: "Publicar versión vigente",
-      draft: "Guardar borrador",
       note: "Versionar el patrón permite re-evaluar grabaciones históricas cuando evolucione el estándar de los expertos."
     },
     m3: {

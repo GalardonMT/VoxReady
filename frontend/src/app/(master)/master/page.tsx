@@ -29,6 +29,7 @@ function MasterContent() {
   const { user, logout } = useAuth();
   const [masterScreen, setMasterScreen] = useState<MasterScreen>('m1');
   const [metricsVisited, setMetricsVisited] = useState(false);
+  const [rubricDirty, setRubricDirty] = useState(false);
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
   const { t } = useI18n();
   const labelingUiEnabled = process.env.NEXT_PUBLIC_LABELING_UI_ENABLED !== 'false';
@@ -36,6 +37,9 @@ function MasterContent() {
   if (!user) return null; // guaranteed by ProtectedRoute
 
   const handleMasterNavigate = (screen: MasterScreen) => {
+    if (masterScreen === 'm2' && screen !== 'm2' && rubricDirty &&
+        !window.confirm('Hay cambios de rúbrica sin guardar. ¿Salir del editor?')) return;
+    if (screen !== 'm2') setRubricDirty(false);
     if (screen === 'm7') setMetricsVisited(true);
     setMasterScreen(screen);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -51,6 +55,7 @@ function MasterContent() {
         roleLabel={t.roles[user.role]}
         onHome={() => handleMasterNavigate('m1')}
         onLogout={() => {
+          if (rubricDirty && !window.confirm('Hay cambios de rúbrica sin guardar. ¿Cerrar sesión?')) return;
           logout();
           router.push('/login');
         }}
@@ -58,7 +63,7 @@ function MasterContent() {
 
       <main className="canvas">
         {masterScreen === 'm1' && <MasterDashboard onNavigate={handleMasterNavigate} labelingEnabled={labelingUiEnabled} />}
-        {masterScreen === 'm2' && <RubricEditorView onNavigate={handleMasterNavigate} />}
+        {masterScreen === 'm2' && <RubricEditorView onNavigate={handleMasterNavigate} onDirtyChange={setRubricDirty} />}
         {metricsVisited && <div hidden={masterScreen !== 'm7'}><MetricsEditorView onNavigate={handleMasterNavigate} /></div>}
         {labelingUiEnabled && masterScreen === 'm3' && <LabelingQueueView onNavigate={handleMasterNavigate} />}
         {masterScreen === 'm4' && <TopicCatalogView onEdit={id => { setSelectedTopicId(id); handleMasterNavigate('m5'); }} />}

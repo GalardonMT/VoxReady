@@ -184,6 +184,17 @@ def clone_published(cursor, source_id, *, notes, label=None):
     cursor.execute("SELECT COUNT(*) FROM dbo.rubric_area WHERE rubric_version_id=?", version_id)
     if cursor.fetchone()[0] == 0:
         raise HTTPException(503, "La rúbrica origen no contiene áreas.")
+    # Keep descriptors when the metrics editor publishes its own immutable snapshot.
+    # The guard also supports the initial metrics migration on older databases.
+    cursor.execute("""IF OBJECT_ID(N'dbo.rubric_descriptor',N'U') IS NOT NULL
+        EXEC sp_executesql N'
+          INSERT INTO dbo.rubric_descriptor(id,rubric_area_id,level,description)
+          SELECT NEWID(),target.id,d.level,d.description
+          FROM dbo.rubric_descriptor d
+          JOIN dbo.rubric_area source ON source.id=d.rubric_area_id
+          JOIN dbo.rubric_area target ON target.area_key=source.area_key AND target.rubric_version_id=@target
+          WHERE source.rubric_version_id=@source',
+          N'@target uniqueidentifier,@source uniqueidentifier',?,?""", version_id, source_id)
     return version_id
 
 

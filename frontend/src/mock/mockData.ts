@@ -1,6 +1,5 @@
 import {
   DemoMicrolesson,
-  MasterRubric,
   CoachReport
 } from '../types/api';
 
@@ -64,17 +63,4 @@ export const INITIAL_PROGRESS = {
     [40, 46, 50, 54, 58]  // Empatía
   ],
   chartColors: ['#17354F', '#DB6427', '#2f9c83', '#8a8a8a']
-};
-
-export const INITIAL_MASTER_RUBRIC: MasterRubric = {
-  version: 'v0.4',
-  effectiveDate: 'Vigente desde el 15 de junio de 2026',
-  areas: [
-    { area: 'Expresión', channel: 'Imagen / no verbal', criteria: 'Contacto visual, postura, gestos y presencia', weight: 25 },
-    { area: 'Tono de voz', channel: 'Voz / prosodia', criteria: 'Ritmo, pausas, muletillas, variación y firmeza', weight: 25 },
-    { area: 'Coherencia', channel: 'Contenido', criteria: 'Mensajes puente, sostener líneas clave, evitar trampas', weight: 30 },
-    { area: 'Nivel de empatía', channel: 'Señal cruzada', criteria: 'Congruencia, calidez y reconocimiento del afectado', weight: 20 }
-  ],
-  levelDescriptors: 'Nivel Alto: Reconocimiento sincero del afectado con contacto visual constante y voz cálida.\nNivel Medio: Mención de empatía pero con microexpresión neutra o mirada esquiva.\nNivel Bajo: Indiferencia o disonancia marcada entre mensaje y expresión facial.',
-  supportedLanguages: ['ES', 'EN', 'PT']
 };

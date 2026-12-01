@@ -745,6 +745,40 @@ class DatabaseService:
             conn.commit()
             return True
 
+    def get_rubric_config(self, version_id: str) -> DynamicRubricConfig:
+        """Load the session's exact immutable version; never substitute today's rubric.
+
+        Historical versions without metric rows retain the legacy numeric defaults.
+        Database errors fail the analysis rather than assigning another version's scores.
+        """
+        cfg = DynamicRubricConfig()
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""SELECT id,version_label FROM dbo.rubric_version
+                              WHERE id=? AND status='published'""", version_id)
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError('La versión de rúbrica de la sesión no está publicada.')
+            cfg.rubric_version_id, cfg.version_code = str(row[0]), str(row[1])
+            cursor.execute('SELECT area_key,weight FROM dbo.rubric_area WHERE rubric_version_id=?', version_id)
+            weights = {str(key): float(weight) / 100.0 for key, weight in cursor.fetchall()}
+            if (set(weights) != set(cfg.area_weights) or any(w < 0 or w > 1 for w in weights.values())
+                    or abs(sum(weights.values()) - 1.0) > 0.00001):
+                raise ValueError('Los pesos de la rúbrica de la sesión son inválidos.')
+            cfg.area_weights = weights
+            cursor.execute('SELECT metric_key,thresholds_json FROM dbo.rubric_metric_value WHERE rubric_version_id=?', version_id)
+            values = list(cursor.fetchall())
+            if values and (len(values) != len(cfg.thresholds) or {r[0] for r in values} != set(cfg.thresholds)):
+                raise ValueError('Las métricas de la rúbrica de la sesión están incompletas.')
+            for key, raw in values:
+                cfg.thresholds[key] = json.loads(raw)
+            cursor.execute("""SELECT a.area_key,d.level,d.description FROM dbo.rubric_descriptor d
+                              JOIN dbo.rubric_area a ON a.id=d.rubric_area_id
+                              WHERE a.rubric_version_id=?""", version_id)
+            for key, level, text in cursor.fetchall():
+                cfg.descriptors.setdefault(key, {})[level] = text
+        return cfg
+
     def get_active_rubric_config(self) -> DynamicRubricConfig:
         """
         Lee la última versión publicada en dbo.rubric_version y sus 16 límites desde dbo.rubric_metric_value.

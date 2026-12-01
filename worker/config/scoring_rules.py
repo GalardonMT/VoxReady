@@ -63,6 +63,7 @@ class DynamicRubricConfig:
     thresholds: Dict[str, Dict[str, float]] = field(
         default_factory=lambda: deepcopy(DEFAULT_METRIC_THRESHOLDS)
     )
+    descriptors: Dict[str, Dict[str, str]] = field(default_factory=dict)
 
     def get_metric(self, key: str) -> Dict[str, float]:
         return self.thresholds.get(key, DEFAULT_METRIC_THRESHOLDS.get(key, {}))

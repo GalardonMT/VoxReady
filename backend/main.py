@@ -21,6 +21,8 @@ import schedule_store
 import spokesperson_store
 import microlessons as microlesson_store
 import metrics_store
+import rubric_store
+from schemas.rubric import RubricDraftUpdate, RubricPublishRequest, RubricDiscardRequest
 import client_store
 import pending_access
 import entra_access
@@ -1293,6 +1295,48 @@ def master_dashboard(response: Response, user: dict = Depends(verify_token)):
     with master_store.database(SQL_CONN_STR) as cursor:
         master_store.resolve_user(cursor, user, master=True)
         return master_dashboard_store.dashboard(cursor)
+
+
+@app.get('/v1/master/rubric')
+@app.get('/api/master/rubric')
+@app.get('/v1/api/master/rubric')
+def master_rubric(response: Response, version: str | None = Query(None, min_length=1, max_length=20),
+                  user: dict = Depends(verify_token)):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        master_store.resolve_user(cursor, user, master=True)
+        return rubric_store.current(cursor, version)
+
+
+@app.put('/v1/master/rubric')
+@app.put('/api/master/rubric')
+@app.put('/v1/api/master/rubric')
+def master_save_rubric(payload: RubricDraftUpdate, response: Response,
+                       user: dict = Depends(verify_token)):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        actor = master_store.resolve_user(cursor, user, master=True)
+        return rubric_store.save_draft(cursor, payload, actor['id'])
+
+
+@app.post('/v1/master/rubric/publish')
+@app.post('/api/master/rubric/publish')
+@app.post('/v1/api/master/rubric/publish')
+def master_publish_rubric(payload: RubricPublishRequest, response: Response,
+                          user: dict = Depends(verify_token)):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        actor = master_store.resolve_user(cursor, user, master=True)
+        return rubric_store.publish_draft(cursor, payload, actor['id'])
+
+
+@app.delete('/v1/master/rubric', status_code=204)
+@app.delete('/api/master/rubric', status_code=204)
+@app.delete('/v1/api/master/rubric', status_code=204)
+def master_discard_rubric(payload: RubricDiscardRequest, user: dict = Depends(verify_token)):
+    with master_store.database(SQL_CONN_STR) as cursor:
+        master_store.resolve_user(cursor, user, master=True)
+        rubric_store.discard_draft(cursor, payload)
 
 
 @app.get('/api/master/metrics')

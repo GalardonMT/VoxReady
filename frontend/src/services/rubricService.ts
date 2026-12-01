@@ -1,33 +1,27 @@
-/**
- * Service for Rubric and Labeling queue management (Master Configurator)
- */
-import { apiFetch, isAccessError } from './apiClient';
-import { MasterRubric } from '../types/api';
-import { INITIAL_MASTER_RUBRIC } from '../mock/mockData';
+import { apiFetch } from './apiClient';
+import { rubricDraftPayload } from './rubricModel';
+import type { RubricArea, RubricState, RubricVersion } from './rubricModel';
+
+const base = '/master/rubric';
 
 export const rubricService = {
-  /**
-   * Obtiene la versión activa de la rúbrica maestra
-   */
-  async getMasterRubric(): Promise<MasterRubric> {
-    try {
-      return await apiFetch<MasterRubric>('/master/rubric/active');
-    } catch (error) { if (isAccessError(error)) throw error;
-      return INITIAL_MASTER_RUBRIC;
-    }
+  getMasterRubric(signal?: AbortSignal): Promise<RubricState> {
+    return apiFetch<RubricState>(base, { signal, cache: 'no-store' });
   },
-
-  /**
-   * Publica una nueva versión de la rúbrica
-   */
-  async publishRubric(rubric: MasterRubric): Promise<MasterRubric> {
-    try {
-      return await apiFetch<MasterRubric>('/master/rubric', {
-        method: 'POST',
-        body: JSON.stringify(rubric)
-      });
-    } catch (error) {
-      throw error;
-    }
-  }
+  saveDraft(version: RubricVersion, areas: RubricArea[]): Promise<RubricVersion> {
+    return apiFetch<RubricVersion>(base, {
+      method: 'PUT', body: JSON.stringify(rubricDraftPayload(version, areas)),
+    });
+  },
+  publishRubric(draft: RubricVersion): Promise<RubricState> {
+    return apiFetch<RubricState>(`${base}/publish`, {
+      method: 'POST',
+      body: JSON.stringify({ version: draft.version, revision: draft.revision, reevaluate: false }),
+    });
+  },
+  discardDraft(draft: RubricVersion): Promise<void> {
+    return apiFetch<void>(base, {
+      method: 'DELETE', body: JSON.stringify({ draftId: draft.id, revision: draft.revision }),
+    });
+  },
 };

@@ -295,20 +295,6 @@ export const en = {
       crumbs: "Master configurator › Standard",
       title: "Rubric / master standard editor",
       sub: "Defines the universal benchmark of exemplary crisis communications.",
-      areasL: "Evaluation dimensions & percentage weight (sums to 100%)",
-      th: ["Area", "Origin channel", "Criteria", "Weight"],
-      rows: [
-        ["Expression", "Vision / non-verbal", "Eye contact, posture, gestures, and presence", "25%"],
-        ["Tone of voice", "Voice / prosody", "Rhythm, pacing, fillers, pitch modulation, and firmness", "25%"],
-        ["Coherence", "Content (transcript)", "Bridging techniques, key line adherence, trap dodging", "30%"],
-        ["Empathy level", "Cross-signal (fusion)", "Congruence between words and non-verbal cues, warmth", "20%"]
-      ],
-      descL: "Level descriptors (Dimension: Empathy)",
-      descV: "High: Sincere acknowledgment of victim perspective with steady eye contact and warm tone.\nMedium: Verbal apology provided but betrayed by neutral micro-expression or averted gaze.\nLow: Emotional detachment or marked discordance between words and body language.",
-      multiL: "Multilingual calibration",
-      multiLeg: "Acoustic prosody and filler thresholds adapt according to selected language.",
-      publish: "Publish live standard",
-      draft: "Save draft",
       note: "Strict versioning allows historical re-scoring whenever crisis communication guidelines evolve."
     },
     m3: {

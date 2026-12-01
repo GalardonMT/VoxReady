@@ -295,20 +295,6 @@ export const pt = {
       crumbs: "Configurador mestre › Padrão",
       title: "Editor de rubrica / padrão mestre",
       sub: "Define o padrão do que é excelência em voceria corporativa.",
-      areasL: "Áreas de avaliação e pesos percentuais (soma 100%)",
-      th: ["Área", "Canal de origem", "Critérios", "Peso"],
-      rows: [
-        ["Expressão", "Imagem / não verbal", "Contato visual, postura, gestos e presença cênica", "25%"],
-        ["Tom de voz", "Voz / prosódia", "Ritmo, pausas, vícios de fala, firmeza e inflexão", "25%"],
-        ["Coerência", "Conteúdo (transcrição)", "Mensagens-ponte, respeito às linhas-chave, desvio de armadilhas", "30%"],
-        ["Nivel de empatia", "Sinal cruzado (fusão)", "Congruência entre fala e expressão, calor humano", "20%"]
-      ],
-      descL: "Descritores por nível (área: Empatia)",
-      descV: "Alto: Reconhecimento sincero do afetado com contato visual firme e tom acolhedor.\nMédio: Pedido de desculpas protocolar com olhar neutro ou esquivo.\nBaixo: Postura fria ou contradição gritante entre mensagem e gestos.",
-      multiL: "Calibração multi-idioma",
-      multiLeg: "A rubrica acústica se ajusta às normas conversacionais de cada língua.",
-      publish: "Publicar versão vigente",
-      draft: "Salvar rascunho",
       note: "Versionar o padrão permite reavaliar sessões históricas sempre que o padrão metodológico for aprimorado."
     },
     m3: {

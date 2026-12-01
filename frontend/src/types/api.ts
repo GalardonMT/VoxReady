@@ -570,21 +570,6 @@ export interface ActionableRecommendation {
   lessonTitle: string;
 }
 
-export interface MasterRubricArea {
-  area: string;
-  channel: string;
-  criteria: string;
-  weight: number; // percentage, e.g. 25
-}
-
-export interface MasterRubric {
-  version: string;
-  effectiveDate: string;
-  areas: MasterRubricArea[];
-  levelDescriptors: string;
-  supportedLanguages: string[];
-}
-
 export type LabelingCaseStatus = 'pending' | 'reviewed';
 export type LabelingQueueReason = 'critical' | 'borderline' | 'disparity' | 'routine';
 export type LabelingLeaseState = 'available' | 'owned' | 'locked_by_other' | 'expired' | 'not_claimable';
