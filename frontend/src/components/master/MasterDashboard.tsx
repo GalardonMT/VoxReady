@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../context/I18nContext';
 import { masterDashboardService } from '../../services/masterDashboardService';
-import { dashboardBars, dashboardNumber } from '../../services/masterDashboardModel';
+import { dashboardBars, dashboardNumber, dashboardQualityHasSmallSample } from '../../services/masterDashboardModel';
 import type { MasterDashboardResponse } from '../../types/api';
 
 export type MasterScreen = 'm1' | 'm2' | 'm3' | 'm4' | 'm5' | 'm6' | 'm7' | 'm8';
@@ -43,14 +43,20 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({ onNavigate, la
   const week = data?.sessionsWeek;
   const distribution = data?.scoreDistribution;
   const version = data?.publishedVersion;
+  const quality = data?.quality;
   const bars = distribution ? dashboardBars(distribution) : [];
-  const stats = [
+  const stats: Array<{ label: string; value: string; sub: string; alert?: boolean; warning?: string }> = [
     { label: d.st[0], value: number(data?.activeClients), sub: d.activeClientsHelp },
     { label: d.st[1], value: number(week?.count), sub: !week ? d.weekHelp :
       week.changeStatus === 'no_previous_sessions' ? `${d.weekHelp} · ${d.noPreviousSessions}` :
         `${d.weekHelp} · ${dashboardNumber(week.changePercent, lang, true)}% ${d.vsPrevious}` },
     { label: d.st[2], value: number(data?.pendingReviewCount), sub: d.pendingHelp, alert: true },
-    { label: d.st[3], value: '—', sub: d.qualityPending },
+    { label: d.st[3], value: quality?.status === 'available' ? `${number(quality.agreementPercent)} %` : '—',
+      sub: !quality ? loading ? d.loading : d.unavailable
+        : quality.status === 'available'
+          ? `${d.qualityLast30} · ${d.qualityVersion}${number(version?.versionNumber)} · ${number(quality.reviewedCases)} ${d.qualityCases}, ${number(quality.sampleCount)} ${d.qualityScores}`
+          : quality.status === 'no_reviews' ? d.qualityNoReviews : d.qualityNoPublished,
+      warning: dashboardQualityHasSmallSample(quality) ? d.qualitySmallSample : undefined },
   ];
 
   return (
@@ -65,6 +71,7 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({ onNavigate, la
           <div className="k">{stat.label}</div>
           <div className="v" style={{ color: stat.alert ? 'var(--accent2)' : 'var(--accent)' }}>{stat.value}</div>
           <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '4px' }}>{stat.sub}</div>
+          {stat.warning && <div style={{ fontSize: '11px', color: 'var(--accent2)', fontWeight: 600, marginTop: '4px' }}>{stat.warning}</div>}
         </div>)}
       </div>
 

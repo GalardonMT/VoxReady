@@ -3,7 +3,8 @@
 Approved ticket rules: completed sessions by finished_at, rolling seven-day UTC
 windows, and all-time completed/non-deleted sessions with one current report.
 Client status affects the active-client counter only, preserving historical data
-and the existing progress/labeling populations. Quality has no approved formula.
+and the existing progress/labeling populations. Quality uses current expert
+reviews for the latest published rubric version.
 """
 from datetime import datetime, timedelta, timezone
 
@@ -40,6 +41,7 @@ WHERE s.status='completed' AND s.is_deleted=0
 
 BIN_BOUNDS = ((0, 50, '<50'), (50, 60, '50–60'), (60, 70, '60–70'),
               (70, 80, '70–80'), (80, 90, '80–90'), (90, 100, '90–100'))
+QUALITY_WINDOW_DAYS = 30
 
 
 def utc(value):
@@ -100,6 +102,19 @@ def dashboard(cursor):
     }
     if version and version['publishedAt']:
         version['publishedAt'] = utc(datetime.fromisoformat(version['publishedAt']))
+    quality_start = now - timedelta(days=QUALITY_WINDOW_DAYS)
+    agreement = labeling_store.agreement_for_rubric_version(
+        cursor, version['id'], period_from=quality_start, period_to=now
+    ) if version else None
+    quality = {
+        'status': 'available' if agreement else 'no_reviews' if version else 'no_published_version',
+        'period': {'from': quality_start, 'to': now},
+        'rubricVersionId': version['id'] if version else None,
+        'agreementPercent': agreement['agreementPercent'] if agreement else None,
+        'sampleCount': agreement['sampleCount'] if agreement else 0,
+        'reviewedCases': agreement['reviewedCases'] if agreement else 0,
+        'kappa': None,
+    }
     return {
         'generatedAt': now,
         'activeClients': active_clients,
@@ -107,5 +122,5 @@ def dashboard(cursor):
         'pendingReviewCount': pending,
         'publishedVersion': version,
         'scoreDistribution': distribution(cursor),
-        'quality': {'status': 'definition_required', 'agreementPercent': None, 'kappa': None},
+        'quality': quality,
     }

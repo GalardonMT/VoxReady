@@ -12,6 +12,7 @@ import {
   type LabelingReviewForm,
 } from '../../services/labelingReviewModel';
 import { formatCaseDateTime, formatDuration, labelingReasonLabel } from '../../services/labelingModel';
+import { formatDelta, rubricScoreDifference } from '../../services/qualityReviewModel';
 import type {
   LabelingCase,
   LabelingCaseDetail,
@@ -326,6 +327,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged }: WorkspaceProps)
                   id={`rubric-${area.areaId}`}
                   label={area.label}
                   aiValue={area.aiValue}
+                  showRubricDifference
                   value={field?.value ?? ''}
                   comment={field?.comment ?? ''}
                   disabled={readOnly}
@@ -409,6 +411,7 @@ interface ScoreFieldProps {
   id: string;
   label: string;
   aiValue: number | null;
+  showRubricDifference?: boolean;
   value: string;
   comment: string;
   disabled: boolean;
@@ -422,6 +425,9 @@ interface ScoreFieldProps {
 }
 
 function ScoreField(props: ScoreFieldProps) {
+  const difference = props.showRubricDifference
+    ? rubricScoreDifference(props.aiValue, props.value)
+    : null;
   return (
     <div style={{ marginBottom: '10px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
@@ -440,6 +446,12 @@ function ScoreField(props: ScoreFieldProps) {
           style={{ width: '70px', height: '30px', textAlign: 'center', border: '1px solid var(--line)', borderRadius: '6px' }}
         />
       </div>
+      {difference && (
+        <div role="status" aria-live="polite" style={{ marginTop: '4px', color: 'var(--muted)', fontSize: '11px' }}>
+          Diferencia humano − IA: <strong>{formatDelta(difference.deltaPoints)}</strong>
+          {' · '}Desviación: <strong>{new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(difference.deviationPercent)} %</strong> de la escala
+        </div>
+      )}
       {props.error && <div role="alert" style={{ color: 'crimson', fontSize: '10px' }}>{props.error}</div>}
       <input
         aria-label={`Justificación para ${props.label}`}

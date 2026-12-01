@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class DashboardPeriod(BaseModel):
@@ -46,9 +46,26 @@ class DashboardDistribution(BaseModel):
 
 
 class DashboardQuality(BaseModel):
-    status: Literal["definition_required"] = "definition_required"
-    agreementPercent: None = None
+    status: Literal["available", "no_reviews", "no_published_version"]
+    period: DashboardPeriod
+    rubricVersionId: str | None
+    agreementPercent: float | None = Field(ge=0, le=100)
+    sampleCount: int = Field(ge=0)
+    reviewedCases: int = Field(ge=0)
     kappa: None = None
+
+    @model_validator(mode="after")
+    def validate_sample(self):
+        if self.status == "available":
+            if (not self.rubricVersionId or self.agreementPercent is None
+                    or self.sampleCount == 0 or self.reviewedCases == 0):
+                raise ValueError("El acuerdo disponible requiere una muestra y versión de rúbrica.")
+        elif (self.agreementPercent is not None or self.sampleCount != 0
+              or self.reviewedCases != 0
+              or (self.status == "no_reviews" and not self.rubricVersionId)
+              or (self.status == "no_published_version" and self.rubricVersionId is not None)):
+            raise ValueError("No se puede publicar acuerdo sin una muestra válida.")
+        return self
 
 
 class MasterDashboardResponse(BaseModel):

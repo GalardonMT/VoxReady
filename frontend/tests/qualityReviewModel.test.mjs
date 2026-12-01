@@ -6,6 +6,7 @@ import {
   metricEvidence,
   qualityPeriodBounds,
   rubricEvidence,
+  rubricScoreDifference,
 } from '../src/services/qualityReviewModel.ts';
 
 const aggregate = {
@@ -39,6 +40,14 @@ test('period filters produce an exclusive upper bound and a stable lower bound',
     from: '2026-11-02T12:00:00.000Z', to: '2026-11-09T12:00:00.000Z',
   });
   assert.equal(qualityPeriodBounds('all', now).from, null);
+});
+
+test('rubric difference uses the full 0–100 scale and handles incomplete input', () => {
+  assert.deepEqual(rubricScoreDifference(80, '70'), { deltaPoints: -10, deviationPercent: 10 });
+  assert.deepEqual(rubricScoreDifference(70, '80'), { deltaPoints: 10, deviationPercent: 10 });
+  assert.deepEqual(rubricScoreDifference(80, '80'), { deltaPoints: 0, deviationPercent: 0 });
+  assert.equal(rubricScoreDifference(80, ''), null);
+  assert.equal(rubricScoreDifference(80, '101'), null);
 });
 
 test('rubric evidence remains separated by rubric version without mutating the response', () => {

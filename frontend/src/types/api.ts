@@ -34,7 +34,15 @@ export interface MasterDashboardResponse {
     standardDeviationKind: 'population';
     modalRanges: string[];
   };
-  quality: { status: 'definition_required'; agreementPercent: null; kappa: null };
+  quality: {
+    status: 'available' | 'no_reviews' | 'no_published_version';
+    period: { from: string; to: string };
+    rubricVersionId: string | null;
+    agreementPercent: number | null;
+    sampleCount: number;
+    reviewedCases: number;
+    kappa: null;
+  };
 }
 
 export type LifecycleStatus = 'active' | 'archived';
@@ -768,6 +776,14 @@ export interface LabelingRubricQualityAggregate extends LabelingQualityAggregate
   areaKey: string;
 }
 
+export interface LabelingRubricAgreement {
+  rubricVersionId: string;
+  reviewedCases: number;
+  sampleCount: number;
+  meanAbsoluteError: number;
+  agreementPercent: number;
+}
+
 export interface LabelingMetricQualityAggregate extends LabelingQualityAggregate {
   metricKey: string;
   mappingVersion: number;
@@ -778,6 +794,7 @@ export interface LabelingQualitySummary {
   period: { from: string | null; to: string | null };
   currentReviewsOnly: boolean;
   reviewedCases: number;
+  rubricAgreement: LabelingRubricAgreement[];
   rubricAreas: LabelingRubricQualityAggregate[];
   metrics: LabelingMetricQualityAggregate[];
   categories: Array<{

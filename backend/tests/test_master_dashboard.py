@@ -37,7 +37,8 @@ def empty_payload():
         generatedAt=NOW, activeClients=0, pendingReviewCount=0, publishedVersion=None,
         sessionsWeek=dashboard.week_summary(Cursor((0, 0)), NOW),
         scoreDistribution=dashboard.distribution(Cursor((0, None, None, 0, 0, 0, 0, 0, 0))),
-        quality=dict(status='definition_required', agreementPercent=None, kappa=None),
+        quality=dict(status='no_published_version', period={'from': NOW - timedelta(days=30), 'to': NOW}, rubricVersionId=None,
+                     agreementPercent=None, sampleCount=0, reviewedCases=0, kappa=None),
     )
 
 
@@ -90,6 +91,47 @@ def test_queue_count_is_shared_and_independent_of_page_size():
     sql, params = cursor.calls[0]
     assert 'TOP' not in sql and 's.is_deleted=0' in sql
     assert params == ('pending',)
+
+
+@pytest.mark.parametrize('sample,expected_status', [
+    ({'agreementPercent': 92.5, 'sampleCount': 8, 'reviewedCases': 2}, 'available'),
+    (None, 'no_reviews'),
+])
+def test_dashboard_quality_uses_published_rubric_and_current_review_sample(
+        monkeypatch, sample, expected_status):
+    version_id = '11111111-1111-4111-8111-111111111111'
+    class DashboardCursor:
+        def __init__(self):
+            self.rows = iter(((NOW.replace(tzinfo=None),), (2,)))
+
+        def execute(self, *_args):
+            return self
+
+        def fetchone(self):
+            return next(self.rows)
+
+    seen = []
+    monkeypatch.setattr(dashboard, 'week_summary', lambda *_: {'count': 0})
+    monkeypatch.setattr(dashboard, 'distribution', lambda *_: {'sampleCount': 0})
+    monkeypatch.setattr(labeling_store, 'count_cases', lambda *_args, **_kwargs: 0)
+    monkeypatch.setattr(dashboard.metrics_store, 'latest_published', lambda *_: {
+        'id': version_id, 'versionLabel': 'v1', 'versionNumber': 1,
+        'publishedAt': NOW.isoformat(),
+    })
+    def agreement(_cursor, requested, *, period_from, period_to):
+        seen.append((requested, period_from, period_to))
+        return sample
+
+    monkeypatch.setattr(labeling_store, 'agreement_for_rubric_version', agreement)
+
+    result = dashboard.dashboard(DashboardCursor())
+    assert seen == [(version_id, NOW - timedelta(days=30), NOW)]
+    assert result['quality']['status'] == expected_status
+    assert result['quality']['period'] == {'from': NOW - timedelta(days=30), 'to': NOW}
+    assert result['quality']['agreementPercent'] == (92.5 if sample else None)
+    assert result['quality']['rubricVersionId'] == version_id
+    assert result['quality']['sampleCount'] == (8 if sample else 0)
+    assert result['quality']['kappa'] is None
 
 
 @pytest.mark.parametrize('path', ['/api/master/dashboard', '/v1/api/master/dashboard'])
@@ -160,3 +202,8 @@ def test_contract_forbids_passing_a_target_as_observed_quality():
     payload['quality']['agreementPercent'] = 85
     with pytest.raises(ValidationError):
         MasterDashboardResponse.model_validate(payload)
+
+    payload['quality'] = dict(status='available', period={'from': NOW - timedelta(days=30), 'to': NOW}, rubricVersionId='version-1',
+                              agreementPercent=85, sampleCount=4,
+                              reviewedCases=1, kappa=None)
+    assert MasterDashboardResponse.model_validate(payload).quality.agreementPercent == 85

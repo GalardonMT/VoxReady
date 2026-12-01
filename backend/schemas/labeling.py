@@ -270,6 +270,14 @@ class RubricAggregate(AggregateBase):
     areaKey: str
 
 
+class RubricAgreement(PublicModel):
+    rubricVersionId: UUID
+    reviewedCases: int = Field(ge=0)
+    sampleCount: int = Field(ge=0)
+    meanAbsoluteError: float = Field(ge=0, le=100)
+    agreementPercent: float = Field(ge=0, le=100)
+
+
 class MetricAggregate(AggregateBase):
     metricKey: str
     mappingVersion: int = Field(ge=1)
@@ -291,6 +299,7 @@ class QualitySummaryResponse(PublicModel):
     period: Period
     currentReviewsOnly: bool
     reviewedCases: int = Field(ge=0)
+    rubricAgreement: list[RubricAgreement]
     rubricAreas: list[RubricAggregate]
     metrics: list[MetricAggregate]
     categories: list[CategoryAggregate]

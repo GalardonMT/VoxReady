@@ -13,6 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import labeling_store
+from schemas.labeling import QualitySummaryResponse
 
 
 NOW = datetime(2026, 10, 30, 12, 0, 0)
@@ -643,6 +644,7 @@ class QualityCursor:
         self.rows = []
         self.description = []
         self.statements = []
+        self.agreement_rows = [(RUBRIC_ID, 3, 12, Decimal("4"))]
 
     def execute(self, statement, *params):
         self.statements.append((statement, params))
@@ -654,6 +656,11 @@ class QualityCursor:
         aggregate_values = (3, 80, 78, -2, 4, 2, 1, 1, 1)
         if "labeling:quality:cases" in statement:
             self.row = (3,)
+        elif "labeling:quality:agreement" in statement:
+            self.description = [(name,) for name in [
+                "rubricVersionId", "reviewed_cases", "sample_count", "mean_absolute_error",
+            ]]
+            self.rows = self.agreement_rows
         elif "labeling:quality:areas" in statement:
             self.description = [(name,) for name in ["rubricVersionId", "areaKey"] + aggregate_columns]
             self.rows = [(RUBRIC_ID, "expression") + aggregate_values]
@@ -686,6 +693,14 @@ def test_quality_aggregates_preserve_identity_and_do_not_cancel_error():
     area = result["rubricAreas"][0]
     metric = result["metrics"][0]
     assert area["rubricVersionId"] == RUBRIC_ID
+    assert result["rubricAgreement"] == [{
+        "rubricVersionId": RUBRIC_ID,
+        "reviewedCases": 3,
+        "sampleCount": 12,
+        "meanAbsoluteError": 4,
+        "agreementPercent": 96,
+    }]
+    assert QualitySummaryResponse.model_validate(result).rubricAgreement[0].agreementPercent == 96
     assert area["meanDelta"] == -2 and area["meanAbsoluteError"] == 4
     assert (area["increasedCount"], area["decreasedCount"], area["unchangedCount"]) == (1, 1, 1)
     assert (metric["metricKey"], metric["mappingVersion"], metric["unit"]) == (
@@ -697,6 +712,43 @@ def test_quality_aggregates_preserve_identity_and_do_not_cancel_error():
     assert "GROUP BY lc.rubric_version_id,ra.area_key" in area_sql
     assert "GROUP BY c.metric_key,c.mapping_version,c.unit" in metric_sql
     assert "r.is_current=1" in area_sql
+    agreement_sql = next(sql for sql, _ in cursor.statements if "labeling:quality:agreement" in sql)
+    assert "AVG(CAST(ABS(c.corrected_value-c.ai_value)" in agreement_sql
+    assert "COUNT_BIG(DISTINCT r.labeling_case_id)" in agreement_sql
+    assert "GROUP BY lc.rubric_version_id" in agreement_sql
+    assert "r.is_current=1" in agreement_sql
+
+
+def test_quality_agreement_keeps_rubric_versions_separate_and_handles_no_data():
+    cursor = QualityCursor()
+    other_version = "66666666-6666-4666-8666-666666666666"
+    cursor.agreement_rows.append((other_version, 1, 1, Decimal("100")))
+    result = labeling_store.quality_summary(cursor)
+    assert [(item["rubricVersionId"], item["agreementPercent"])
+            for item in result["rubricAgreement"]] == [(RUBRIC_ID, 96), (other_version, 0)]
+
+    cursor.agreement_rows = []
+    result = labeling_store.quality_summary(cursor)
+    assert result["rubricAgreement"] == []
+
+
+def test_dashboard_agreement_uses_only_current_reviews_for_one_rubric():
+    cursor = QualityCursor()
+    period_from = NOW - timedelta(days=30)
+    result = labeling_store.agreement_for_rubric_version(
+        cursor, RUBRIC_ID, period_from=period_from, period_to=NOW
+    )
+    assert result["agreementPercent"] == 96
+    assert result["sampleCount"] == 12
+    sql, params = cursor.statements[0]
+    assert "r.is_current=1 AND lc.rubric_version_id=?" in sql
+    assert "r.submitted_at>=? AND r.submitted_at<?" in sql
+    assert params == (RUBRIC_ID, period_from, NOW)
+
+    with pytest.raises(labeling_store.LabelingStoreError):
+        labeling_store.agreement_for_rubric_version(
+            cursor, RUBRIC_ID, period_from=NOW, period_to=NOW
+        )
 
 
 def test_audit_recording_access_whitelists_only_non_sensitive_context():
