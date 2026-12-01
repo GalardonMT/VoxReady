@@ -69,28 +69,37 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
 
         {/* ---- Primary: Azure / Microsoft login ---- */}
         {isAzureConfigured && (
-          <button
-            type="button"
-            className="login-btn login-btn-azure"
-            onClick={handleAzureLogin}
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="20"
-              height="20"
-              viewBox="0 0 23 23"
-              style={{ marginRight: '8px', flexShrink: 0 }}
+          <>
+            <button
+              type="button"
+              className="login-btn login-btn-azure"
+              onClick={handleAzureLogin}
+              disabled={loading || azureLoading}
             >
-              <path fill="#f35325" d="M1 1h10v10H1z" />
-              <path fill="#81bc06" d="M12 1h10v10H12z" />
-              <path fill="#05a6f0" d="M1 12h10v10H1z" />
-              <path fill="#ffba08" d="M12 12h10v10H12z" />
-            </svg>
-            {t.login.azureBtn ?? 'Iniciar sesión con Microsoft'}
-          </button>
-        )}
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="20"
+                height="20"
+                viewBox="0 0 23 23"
+                style={{ marginRight: '8px', flexShrink: 0 }}
+              >
+                <path fill="#f35325" d="M1 1h10v10H1z" />
+                <path fill="#81bc06" d="M12 1h10v10H12z" />
+                <path fill="#05a6f0" d="M1 12h10v10H1z" />
+                <path fill="#ffba08" d="M12 12h10v10H12z" />
+              </svg>
+              {t.login.azureBtn ?? 'Iniciar sesión con Microsoft'}
+            </button>
 
-        {(error || authError) && <p className="login-err">{error || authError}</p>}
+          </>
+        )}
+        {!isAzureConfigured && <p className="login-err" role="alert">El ingreso con Microsoft Entra no está configurado. Contacta al configurador maestro.</p>}
+        <p className="legend">El registro y la recuperación de acceso se realizan en Microsoft Entra.</p>
+
+        {(error || authError) && <p className="login-err" role="alert">{error || authError}</p>}
+        {(error || authError)?.includes('Usuario no registrado en VoxReady') && (
+          <p className="legend">{t.login.invitationHint}</p>
+        )}
 
       </div>
     </div>
