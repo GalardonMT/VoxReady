@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Clock3, Copy, KeyRound, Link2, ShieldCheck, UserPlus, UsersRound } from 'lucide-react';
 import type { ClientInfo } from '../../types/api';
 import { pendingAccessService, type PendingAccess, type PendingRole } from '../../services/pendingAccessService';
 
@@ -57,41 +58,43 @@ export function PendingAccessView({ client, onBack }: { client: ClientInfo; onBa
     catch { setError('No se pudo copiar. Selecciona el enlace y cópialo manualmente.'); }
   }
 
-  return <div className="canvas-content">
-    <div className="master-heading"><div><h2>Accesos pendientes</h2><p>{client.name}</p></div>
-      <button type="button" className="btn" disabled={busy} onClick={onBack}>Volver a clientes</button></div>
-    <p className="legend" role="status">{activationAvailable
+  return <div className="canvas-content client-detail-page">
+    <button type="button" className="client-back" disabled={busy} onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> Volver a clientes</button>
+    <div className="client-detail-heading"><div><p className="client-eyebrow">GESTIÓN DE CLIENTES <span>/</span> {client.name}</p><h2>Accesos de la empresa</h2><p>Administra las invitaciones y el acceso de sus usuarios.</p></div>
+      <div className="client-heading-icon"><KeyRound size={24} aria-hidden="true" /></div></div>
+    <p className={`client-info-banner ${activationAvailable ? '' : 'is-warning'}`} role="status"><Clock3 size={18} aria-hidden="true" /><span>{activationAvailable
       ? 'Los enlaces permiten activar el acceso mediante Microsoft Entra y vencen a las 48 horas.'
-      : 'La activación con Microsoft Entra está pendiente de validación. Los enlaces pueden prepararse, pero todavía no completan el registro.'}</p>
+      : 'La activación con Microsoft Entra está pendiente de validación. Los enlaces pueden prepararse, pero todavía no completan el registro.'}</span></p>
     {error && <p className="master-error" role="alert">{error}</p>}
     {notice && <p className="master-success" role="status">{notice}</p>}
     {busy && <p role="status">Procesando…</p>}
-    <form className="card client-editor" onSubmit={event => void create(event)}>
+    <form className="card client-detail-card client-access-form" onSubmit={event => void create(event)}>
       <fieldset className="master-fieldset" disabled={busy || !available}>
-        <legend>Crear acceso pendiente</legend>
-        <label>Tipo de acceso<select className="field" value={role} onChange={event => setRole(event.target.value as PendingRole)}>
+        <legend className="sr-only">Crear acceso pendiente</legend>
+        <div className="client-section-heading"><span className="client-section-icon"><UserPlus size={19} aria-hidden="true" /></span><div><h3>Crear acceso pendiente</h3><p>Agrega una persona para preparar su invitación.</p></div></div>
+        <div className="client-access-fields"><label>Tipo de acceso<select className="field" value={role} onChange={event => setRole(event.target.value as PendingRole)}>
           <option value="client_admin">Administrador cliente</option><option value="spokesperson">Vocero</option>
         </select></label>
-        <label>Nombre<input className="field" required maxLength={150} value={name} onChange={event => setName(event.target.value)} /></label>
-        <p>{role === 'spokesperson' ? 'El vocero elegirá su correo al activar mediante Microsoft Entra.'
+        <label>Nombre<input className="field" required maxLength={150} placeholder="Nombre de la persona" value={name} onChange={event => setName(event.target.value)} /></label></div>
+        <p className="client-form-hint"><ShieldCheck size={16} aria-hidden="true" />{role === 'spokesperson' ? 'El vocero elegirá su correo al activar mediante Microsoft Entra.'
           : 'El administrador elegirá su correo al activar mediante Microsoft Entra.'}</p>
-        <button type="submit" className="btn pri">Crear acceso pendiente</button>
+        <div className="client-form-footer"><button type="submit" className="btn pri"><UserPlus size={16} aria-hidden="true" /> Crear acceso pendiente</button></div>
       </fieldset>
     </form>
-    {link && <section className="card"><label>Enlace de activación (48 horas)
+    {link && <section className="card client-detail-card client-link-card"><div className="client-section-heading"><span className="client-section-icon"><Link2 size={19} aria-hidden="true" /></span><div><h3>Enlace listo para compartir</h3><p>Disponible durante 48 horas.</p></div></div><label>Enlace de activación
       <input className="field" readOnly value={link} onFocus={event => event.currentTarget.select()} /></label>
-      <button type="button" className="btn" onClick={() => void copy()}>Copiar enlace</button>
-      <p>Guárdalo antes de cerrar esta vista. Si generas otro, este enlace quedará invalidado.</p></section>}
-    <section className="card"><h3>Accesos de esta empresa</h3>
-      {available && !items.length && <p>No hay accesos pendientes.</p>}
-      <div className="master-table-wrap"><table className="master-table"><thead><tr><th>Nombre</th><th>Rol</th><th>Correo</th><th>Estado</th><th>Vence</th><th>Enlace</th></tr></thead>
-        <tbody>{items.map(item => <tr key={item.id}><td>{item.displayName}</td><td>{item.role === 'client_admin' ? 'Administrador cliente' : 'Vocero'}</td>
+      <button type="button" className="btn" onClick={() => void copy()}><Copy size={15} aria-hidden="true" /> Copiar enlace</button>
+      <p className="client-form-hint">Guárdalo antes de cerrar esta vista. Si generas otro, este enlace quedará invalidado.</p></section>}
+    <section className="card client-detail-card"><div className="client-section-heading"><span className="client-section-icon"><UsersRound size={19} aria-hidden="true" /></span><div><h3>Accesos de esta empresa</h3><p>Consulta el estado de cada invitación.</p></div><span className="client-count">{items.length} {items.length === 1 ? 'acceso' : 'accesos'}</span></div>
+      {available && !items.length ? <p className="client-empty">Aún no hay accesos. Crea uno para comenzar.</p> : items.length > 0 &&
+      <div className="master-table-wrap"><table className="master-table client-detail-table"><thead><tr><th>Nombre</th><th>Rol</th><th>Correo</th><th>Estado</th><th>Vence</th><th>Enlace</th></tr></thead>
+        <tbody>{items.map(item => <tr key={item.id}><td><div className="client-person"><span className="client-avatar" aria-hidden="true">{item.displayName.trim().charAt(0).toLocaleUpperCase()}</span><strong>{item.displayName}</strong></div></td><td>{item.role === 'client_admin' ? 'Administrador cliente' : 'Vocero'}</td>
           <td>{item.accountChoice ? <>Se elige al activar{item.email && <small> · Correo anterior conservado como referencia</small>}</>
-            : item.email || 'Se elige al activar'}</td><td>{states[item.state]}</td>
-          <td>{item.expiresAt ? new Date(item.expiresAt).toLocaleString() : '—'}</td>
-          <td><button type="button" className="btn ghost" disabled={busy || item.state === 'activated'} onClick={() => void generate(item)}>
+            : item.email || 'Se elige al activar'}</td><td><span className={`access-state ${item.state}`}>{states[item.state]}</span></td>
+          <td>{item.state !== 'activated' && item.expiresAt ? new Date(item.expiresAt).toLocaleString() : '—'}</td>
+          <td>{item.state !== 'activated' && <button type="button" className="client-inline-action" disabled={busy} onClick={() => void generate(item)}><Link2 size={15} aria-hidden="true" />
             {item.role === 'spokesperson' && !item.accountChoice ? 'Generar enlace con cuenta a elección'
-              : item.expiresAt ? 'Reemplazar enlace' : 'Generar enlace'}</button></td></tr>)}</tbody></table></div>
+              : item.expiresAt ? 'Reemplazar enlace' : 'Generar enlace'}</button>}</td></tr>)}</tbody></table></div>}
     </section>
   </div>;
 }

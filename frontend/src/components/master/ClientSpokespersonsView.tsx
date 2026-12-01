@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, UsersRound } from 'lucide-react';
 import type { ClientInfo, ClientSpokesperson } from '../../types/api';
 import type { ProgressResponse } from '../../services/progressService';
 import { clientService } from '../../services/clientService';
@@ -98,30 +99,27 @@ export const ClientSpokespersonsView: React.FC<{
 
   const selected = spokespersons.find(person => person.id === selectedId);
 
-  return <div className="canvas-content">
-    <div className="master-heading"><div>
-      <nav aria-label={d.clientNavigation} className="master-actions">
-        <button type="button" className="btn ghost" onClick={onBack}>← {d.back}</button>
-        <span className="legend">{client.name} › {d.view}</span>
-      </nav>
-      <h2 style={{ marginTop: '12px' }}>{d.title} {client.name}</h2>
-    </div></div>
-    <section className="card" aria-labelledby="client-spokesperson-list-title">
-      <div className="master-heading"><h3 id="client-spokesperson-list-title">{d.list}</h3></div>
+  return <div className="canvas-content client-detail-page">
+    <nav aria-label={d.clientNavigation}><button type="button" className="client-back" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> {d.back}</button></nav>
+    <div className="client-detail-heading"><div><p className="client-eyebrow">GESTIÓN DE CLIENTES <span>/</span> {client.name}</p>
+      <h2>{d.title} {client.name}</h2><p>Consulta las personas asociadas y su progreso.</p></div>
+      <div className="client-heading-icon"><UsersRound size={24} aria-hidden="true" /></div></div>
+    <section className="card client-detail-card" aria-labelledby="client-spokesperson-list-title">
+      <div className="client-section-heading"><span className="client-section-icon"><UsersRound size={19} aria-hidden="true" /></span><div><h3 id="client-spokesperson-list-title">{d.list}</h3><p>Selecciona un vocero para revisar su actividad.</p></div>{!loading && !error && <span className="client-count">{spokespersons.length} {spokespersons.length === 1 ? 'vocero' : 'voceros'}</span>}</div>
       {loading ? <p role="status">{d.loadingList}</p>
         : error ? <div className="master-error" role="alert"><p>{error}</p><button type="button" className="btn ghost" onClick={() => void load()}>{d.retry}</button></div>
           : spokespersons.length === 0 ? <p className="spokesperson-empty">{d.emptyList}</p>
-            : <div className="master-table-wrap"><table className="master-table">
+            : <div className="master-table-wrap"><table className="master-table client-detail-table client-people-table">
               <thead><tr><th>{d.name}</th><th>{d.email}</th><th>{d.action}</th></tr></thead>
-              <tbody>{spokespersons.map(person => <tr key={person.id}>
-                <td>{person.displayName || person.email}</td><td>{person.email}</td>
-                <td><button type="button" className="btn ghost" aria-pressed={person.id === selectedId} onClick={() => setSelectedId(person.id)}>{d.viewProgress}</button></td>
+              <tbody>{spokespersons.map(person => <tr key={person.id} className={person.id === selectedId ? 'is-selected' : undefined}>
+                <td><div className="client-person"><span className="client-avatar" aria-hidden="true">{(person.displayName || person.email).trim().charAt(0).toLocaleUpperCase()}</span><strong>{person.displayName || person.email}</strong></div></td><td>{person.email}</td>
+                <td><button type="button" className="client-inline-action" aria-pressed={person.id === selectedId} onClick={() => setSelectedId(person.id)}>{d.viewProgress} <ArrowRight size={15} aria-hidden="true" /></button></td>
               </tr>)}</tbody>
             </table></div>}
     </section>
     {!loading && !error && spokespersons.length > 0 && (
       selected ? <SpokespersonDetail key={selected.id} clientId={client.id} spokesperson={selected} />
-        : <p className="legend" role="status">{d.select}</p>
+        : <p className="client-selection-hint" role="status">{d.select}</p>
     )}
   </div>;
 };

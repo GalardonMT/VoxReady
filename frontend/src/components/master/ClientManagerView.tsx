@@ -1,6 +1,7 @@
 'use client';
 
 import React, { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { EllipsisVertical, FilePenLine, KeyRound, PauseCircle, PlayCircle, Users, UserRoundCog } from 'lucide-react';
 import type { ClientInfo, ClientStatus, SpokespersonCandidate } from '../../types/api';
 import { ApiError } from '../../services/apiClient';
 import { clientService } from '../../services/clientService';
@@ -82,6 +83,14 @@ export const ClientManagerView: React.FC = () => {
   const [loadError, setLoadError] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [editingClient, setEditingClient] = useState<ClientInfo | null>(null);
+  const [filter, setFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const filteredClients = useMemo(() => clients.filter(client => client.name.toLocaleLowerCase('es').includes(filter.trim().toLocaleLowerCase('es'))), [clients, filter]);
+  const pageCount = Math.max(1, Math.ceil(filteredClients.length / 10));
+  const visibleClients = filteredClients.slice((page - 1) * 10, page * 10);
+
   const [status, setStatus] = useState<ClientStatus>('active');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -139,18 +148,27 @@ export const ClientManagerView: React.FC = () => {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    const closeMenus = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('.client-menu')) return;
+      document.querySelectorAll<HTMLDetailsElement>('.client-menu[open]').forEach(menu => { menu.open = false; });
+    };
+    document.addEventListener('pointerdown', closeMenus);
+    return () => document.removeEventListener('pointerdown', closeMenus);
+  }, []);
+
   const toggle = (candidate: SpokespersonCandidate, setter: React.Dispatch<React.SetStateAction<string[]>>) => {
     if (candidate.linkState !== 'available') return;
     setter(current => current.includes(candidate.id) ? current.filter(id => id !== candidate.id) : [...current, candidate.id]);
   };
 
   const openCreate = () => {
-    setShowForm(true); setManagedClient(null); setFormError(''); setNotice('');
+    setShowForm(true); setManagedClient(null); setEditingClient(null); setDescription(''); setFormError(''); setNotice('');
     void loadFormCandidates();
   };
 
   const cancel = () => {
-    setShowForm(false); setName(''); setStatus('active'); setFormError(''); setFormSearch(''); setFormSpokespersonIds([]);
+    setShowForm(false); setName(''); setDescription(''); setStatus('active'); setFormError(''); setFormSearch(''); setFormSpokespersonIds([]);
   };
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
@@ -159,13 +177,25 @@ export const ClientManagerView: React.FC = () => {
     if (validation) { setFormError(validation); return; }
     setSaving(true); setFormError(''); setNotice('');
     try {
-      const saved = await clientService.create(normalizeClient(name, status, formSpokespersonIds));
+      const saved = await clientService.create({ ...normalizeClient(name, status, formSpokespersonIds), description: description.trim() || null });
       setClients(current => [...current, saved].sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })));
       setNotice(`Cliente “${saved.name}” registrado correctamente${formSpokespersonIds.length ? ' con sus voceros' : ''}.`);
       cancel();
     } catch (cause) {
       setFormError(errorMessage(cause, 'No se pudo registrar el cliente. Inténtalo nuevamente.'));
     } finally { setSaving(false); }
+  };
+
+  const saveDescription = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingClient) return;
+    setSaving(true); setFormError('');
+    try {
+      const updated = await clientService.setDescription(editingClient.id, description.trim() || null);
+      setClients(current => current.map(item => item.id === updated.id ? { ...item, description: updated.description } : item));
+      setEditingClient(null); setDescription(''); setNotice('Descripción actualizada.');
+    } catch (cause) { setFormError(errorMessage(cause, 'No se pudo actualizar la descripción.')); }
+    finally { setSaving(false); }
   };
 
   const openManagement = (client: ClientInfo) => {
@@ -232,6 +262,9 @@ export const ClientManagerView: React.FC = () => {
             </select>
           </label>
         </div>
+        <label htmlFor="client-description">Descripción (opcional)
+          <textarea id="client-description" className="field" maxLength={2000} value={description} onChange={event => setDescription(event.target.value)} />
+        </label>
         <div className="client-spokespersons"><h4>Voceros (opcional)</h4>
           <p className="legend">Selecciona usuarios existentes sin empresa. No se crearán cuentas nuevas.</p>
           <SpokespersonSelector candidates={formCandidates} selected={formSpokespersonIds} search={formSearch} loading={formCandidatesLoading} error={formCandidatesError} disabled={saving} searchId="create-spokesperson-search" onSearch={setFormSearch} onToggle={candidate => toggle(candidate, setFormSpokespersonIds)} onRetry={() => void loadFormCandidates()} />
@@ -239,6 +272,14 @@ export const ClientManagerView: React.FC = () => {
         <div className="master-actions client-form-actions"><button type="button" className="btn" onClick={cancel}>Cancelar</button>
           <button type="submit" className="btn pri" disabled={saving}>{saving ? 'Guardando…' : 'Guardar'}</button></div>
       </fieldset>
+    </form>}
+
+    {editingClient && <form className="card client-editor" onSubmit={saveDescription}>
+      <h3>Editar descripción de {editingClient.name}</h3>
+      {formError && <p className="master-error" role="alert">{formError}</p>}
+      <label>Descripción (opcional)<textarea className="field" maxLength={2000} value={description} onChange={event => setDescription(event.target.value)} /></label>
+      <div className="master-actions"><button type="button" className="btn" disabled={saving} onClick={() => { setEditingClient(null); setDescription(''); }}>Cancelar</button>
+        <button className="btn pri" disabled={saving} type="submit">Guardar</button></div>
     </form>}
 
     {managedClient && <form className="card client-editor" onSubmit={saveManagement}>
@@ -253,17 +294,20 @@ export const ClientManagerView: React.FC = () => {
     </form>}
 
     <section className="card" aria-labelledby="client-list-title"><div className="master-heading"><h3 id="client-list-title">Empresas</h3></div>
+      <label htmlFor="client-filter">Buscar por nombre<input id="client-filter" className="field" type="search" value={filter} onChange={event => { setFilter(event.target.value); setPage(1); }} /></label>
       {loading ? <p role="status">Cargando clientes…</p> : loadError ? <div className="master-error" role="alert"><p>{loadError}</p><button type="button" className="btn ghost" onClick={() => void load()}>Reintentar</button></div>
-        : clients.length === 0 ? <p>No hay clientes registrados.</p> : <div className="master-table-wrap"><table className="master-table">
-          <thead><tr><th>Nombre</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{clients.map(client => <tr key={client.id}>
-            <td>{client.name}</td><td><span className={`client-status ${client.status ?? 'active'}`}>{statusLabels[client.status ?? 'active']}</span></td>
-            <td><div className="master-actions">
-              <button type="button" className="btn ghost" onClick={() => setAccessClient(client)}>Accesos pendientes</button>
-              <button type="button" className="btn ghost" disabled={changingStatus} onClick={() => void changeStatus(client)}>{client.status === 'suspended' ? 'Reactivar' : 'Suspender'}</button>
-              <button type="button" className="btn ghost" onClick={() => openSpokespersons(client)}>{t.clientSpokespersons.view}</button>
-              <button type="button" className="btn ghost" disabled={manageSaving} onClick={() => openManagement(client)}>Gestionar voceros</button>
-            </div></td>
+        : filteredClients.length === 0 ? <p>No hay clientes que coincidan con la búsqueda.</p> : <div className="master-table-wrap client-table-wrap"><table className="master-table">
+          <thead><tr><th>Nombre</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{visibleClients.map(client => <tr key={client.id}>
+            <td>{client.name}{client.description && <p className="legend">{client.description}</p>}</td><td><span className={`client-status ${client.status ?? 'active'}`}>{statusLabels[client.status ?? 'active']}</span></td>
+            <td><details name="client-actions" className="client-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}><summary aria-label={`Acciones para ${client.name}`}><EllipsisVertical size={19} aria-hidden="true" /></summary><div className="client-menu-actions" onClick={event => { if ((event.target as HTMLElement).closest('button')) event.currentTarget.closest('details')?.removeAttribute('open'); }}>
+              <button type="button" onClick={() => { setShowForm(false); setManagedClient(null); setEditingClient(client); setDescription(client.description || ''); setFormError(''); }}><FilePenLine size={16} aria-hidden="true" />Editar descripción</button>
+              <button type="button" onClick={() => setAccessClient(client)}><KeyRound size={16} aria-hidden="true" />Accesos pendientes</button>
+              <button type="button" onClick={() => openSpokespersons(client)}><Users size={16} aria-hidden="true" />{t.clientSpokespersons.view}</button>
+              <button type="button" disabled={manageSaving} onClick={() => openManagement(client)}><UserRoundCog size={16} aria-hidden="true" />Gestionar voceros</button>
+              <button type="button" className={client.status === 'suspended' ? '' : 'client-menu-danger'} disabled={changingStatus} onClick={() => void changeStatus(client)}>{client.status === 'suspended' ? <PlayCircle size={16} aria-hidden="true" /> : <PauseCircle size={16} aria-hidden="true" />}{client.status === 'suspended' ? 'Reactivar' : 'Suspender'}</button>
+            </div></details></td>
           </tr>)}</tbody></table></div>}
+      {!loading && filteredClients.length > 0 && <nav aria-label="Páginas de clientes" className="master-actions"><button type="button" className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</button><span>Página {page} de {pageCount} · {filteredClients.length} clientes</span><button type="button" className="btn" disabled={page >= pageCount} onClick={() => setPage(page + 1)}>Siguiente</button></nav>}
     </section>
   </div>;
 };

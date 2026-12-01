@@ -20,6 +20,11 @@ export const clientService = {
       body: JSON.stringify(payload),
     });
   },
+  setDescription(clientId: string, description: string | null) {
+    return apiFetch<{ id: string; description: string | null }>(`${base}/${encodeURIComponent(clientId)}/description`, {
+      method: 'PATCH', body: JSON.stringify({ description }),
+    });
+  },
   setStatus(clientId: string, status: 'active' | 'suspended') {
     return apiFetch<{ id: string; status: 'active' | 'suspended' }>(`${base}/${encodeURIComponent(clientId)}/status`, {
       method: 'PATCH', body: JSON.stringify({ status }),
