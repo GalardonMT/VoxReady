@@ -485,9 +485,9 @@ def process_session_pipeline(
             raise ValueError("La grabacion solicitada no corresponde a la sesion.")
         session_verified = True
 
-        # Obtener configuración de rúbrica activa (16 métricas publicadas)
-        rubric_cfg = db_svc.get_active_rubric_config() if db_svc else DynamicRubricConfig()
-        logger.info(f"Rúbrica activa cargada: versión {rubric_cfg.version_code} ({rubric_cfg.rubric_version_id})")
+        # Preserve the version selected when the session was created, including queued work.
+        rubric_cfg = db_svc.get_rubric_config(db_metadata['rubric_version_id'])
+        logger.info(f"Rúbrica de sesión cargada: versión {rubric_cfg.version_code} ({rubric_cfg.rubric_version_id})")
 
         # 1. Descargar video
         downloaded_location = download_blob(blob_path, local_video_path)
@@ -797,6 +797,7 @@ def process_session_pipeline(
             optica=active_scen.get("optics"),
             audiencia=active_scen.get("audience"),
             dificultad=active_scen.get("difficulty"),
+            rubric_descriptors=rubric_cfg.descriptors,
         )
 
         # Enlazar evaluación individual del Juez a cada turno de dialogue_turns_payload
@@ -978,6 +979,7 @@ def process_session_pipeline(
                 }
             }
         }
+        consolidated_intermediate['rubric_descriptors'] = rubric_cfg.descriptors
         visum_narrative = generate_visum_report(
             client=client_visum,
             model_name=LLM_MODEL,
