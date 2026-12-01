@@ -17,7 +17,7 @@ from azure.storage.blob import BlobServiceClient
 
 try:
     from core.audio_analyzer import AudioAnalyzer, aggregate_turn_audio_results
-    from core.llm_judge import LLMJudgeService, format_interview_dialogue
+    from core.llm_judge import LLMJudgeService, format_interview_dialogue, resolve_turn_followup_reason
     from core.narrative_generator import generate_visum_report
     from core.vision_client import VisionClient
     from core.report_builder import (
@@ -25,6 +25,8 @@ try:
         sanitize_report_json,
         compute_empathy_score,
         compute_governance_metrics,
+        evaluate_metric_bands,
+        compute_turn_vision_metrics,
     )
     from core.scoring_rules import (
         WEIGHT_EXPRESSION,
@@ -45,7 +47,7 @@ try:
     from services.recording_evidence import seal_recording_evidence
 except (ImportError, ValueError):
     from worker.core.audio_analyzer import AudioAnalyzer, aggregate_turn_audio_results
-    from worker.core.llm_judge import LLMJudgeService, format_interview_dialogue
+    from worker.core.llm_judge import LLMJudgeService, format_interview_dialogue, resolve_turn_followup_reason
     from worker.core.narrative_generator import generate_visum_report
     from worker.core.vision_client import VisionClient
     from worker.core.report_builder import (
@@ -53,6 +55,8 @@ except (ImportError, ValueError):
         sanitize_report_json,
         compute_empathy_score,
         compute_governance_metrics,
+        evaluate_metric_bands,
+        compute_turn_vision_metrics,
     )
     from worker.config.scoring_rules import (
         WEIGHT_EXPRESSION,
@@ -162,7 +166,7 @@ def download_blob(blob_path: str, local_path: str):
             file_size = os.path.getsize(local_path)
             if file_size > 0:
                 logger.info(f"Video descargado exitosamente de {cont}/{b_name}: {local_path} ({file_size} bytes)")
-                return
+                return (cont, b_name)
         except Exception as e:
             last_error = e
             logger.warning(f"No se pudo descargar desde container='{cont}', blob='{b_name}': {e}")
@@ -171,8 +175,83 @@ def download_blob(blob_path: str, local_path: str):
     raise last_error or RuntimeError(f"No se pudo descargar el blob: {blob_path}")
 
 
+def remux_webm_for_seeking(input_path: str, output_path: str) -> bool:
+    """
+    Reconstruye sin recodificar (-c copy) las cabeceras EBML Duration e índice Cues
+    en grabaciones WebM generadas por Chromium MediaRecorder para que permitan
+    adelantar, retroceder y mostrar su duración real en cualquier navegador.
+    """
+    if not input_path or not os.path.exists(input_path):
+        return False
+    try:
+        cmd = [
+            "ffmpeg",
+            "-nostdin",
+            "-y",
+            "-i",
+            input_path,
+            "-c",
+            "copy",
+            "-f",
+            "webm",
+            output_path,
+        ]
+        res = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=60,
+        )
+        if res.returncode == 0 and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
+            logger.info(
+                f"Remux WebM sin recodificación completado ({os.path.getsize(output_path)} bytes): {output_path}"
+            )
+            return True
+        logger.warning(f"Aviso en remux WebM (rc={res.returncode}): {(res.stderr or '')[:240]}")
+    except Exception as exc:
+        logger.warning(f"Aviso ejecutando remux WebM: {exc}")
+    return False
+
+
+def upload_remuxed_recording(container_name: str, blob_name: str, local_path: str) -> bool:
+    """Sobrescribe el blob maestro con la versión remuxeada seekable (Duration + Cues)."""
+    if not STORAGE_CONN or not container_name or not blob_name:
+        return False
+    try:
+        from azure.storage.blob import ContentSettings
+
+        blob_service = BlobServiceClient.from_connection_string(STORAGE_CONN)
+        blob_client = blob_service.get_blob_client(container=container_name, blob=blob_name)
+        with open(local_path, "rb") as stream:
+            blob_client.upload_blob(
+                stream,
+                overwrite=True,
+                content_settings=ContentSettings(content_type="video/webm"),
+            )
+        logger.info(f"Grabación remuxeada actualizada en Azure Blob: {container_name}/{blob_name}")
+        return True
+    except Exception as exc:
+        logger.warning(f"Aviso actualizando grabación remuxeada en Blob Storage ({container_name}/{blob_name}): {exc}")
+        return False
+
+
+def _parse_ffmpeg_time_duration(stderr_text: str) -> Optional[float]:
+    matches = re.findall(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)", stderr_text or "")
+    if not matches:
+        return None
+    hrs, mins, secs = matches[-1]
+    total = (int(hrs) * 3600.0) + (int(mins) * 60.0) + float(secs)
+    return round(total, 3) if total >= 1.0 else None
+
+
 def probe_media_duration(video_path: str) -> Optional[float]:
-    """Obtiene la duración real en segundos del video maestro usando ffprobe."""
+    """
+    Obtiene la duración real en segundos del video maestro.
+    Rechaza valores inválidos (< 1.0s como 0.001 de WebM crudos de MediaRecorder)
+    y recurre a un escaneo rápido con FFmpeg null muxer si ffprobe no trae duración válida.
+    """
     try:
         cmd = [
             "ffprobe",
@@ -195,10 +274,26 @@ def probe_media_duration(video_path: str) -> Optional[float]:
         raw = (res.stdout or "").strip()
         if res.returncode == 0 and raw and raw.lower() != "n/a":
             val = float(raw)
-            if val > 0:
+            if val >= 1.0:
                 return round(val, 3)
     except Exception as exc:
         logger.warning(f"Aviso obteniendo duración con ffprobe: {exc}")
+
+    # Respaldo: leer timestamp final real del stream con ffmpeg -f null -
+    try:
+        res_ff = subprocess.run(
+            ["ffmpeg", "-nostdin", "-i", video_path, "-vn", "-f", "null", "-"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=30,
+        )
+        parsed = _parse_ffmpeg_time_duration(res_ff.stderr)
+        if parsed and parsed >= 1.0:
+            return parsed
+    except Exception as exc:
+        logger.warning(f"Aviso obteniendo duración fallback con ffmpeg: {exc}")
     return None
 
 
@@ -395,11 +490,19 @@ def process_session_pipeline(
         logger.info(f"Rúbrica activa cargada: versión {rubric_cfg.version_code} ({rubric_cfg.rubric_version_id})")
 
         # 1. Descargar video
-        download_blob(blob_path, local_video_path)
+        downloaded_location = download_blob(blob_path, local_video_path)
         if not os.path.exists(local_video_path) or os.path.getsize(local_video_path) == 0:
             raise ValueError(f"El archivo de grabación descargado está vacío o no es válido: '{blob_path}'")
 
-        # 1.1 Sellar evidencia inmutable de grabación para gobernanza y cola de etiquetado
+        # 1.05 Remuxear WebM sin recodificar (-c copy) para inyectar Duration + Cues (seeking nativo)
+        if str(blob_path or "").lower().endswith(".webm"):
+            remuxed_video_path = os.path.join(session_tmp_dir, "input_seekable.webm")
+            if remux_webm_for_seeking(local_video_path, remuxed_video_path):
+                os.replace(remuxed_video_path, local_video_path)
+                if isinstance(downloaded_location, tuple) and len(downloaded_location) == 2:
+                    upload_remuxed_recording(downloaded_location[0], downloaded_location[1], local_video_path)
+
+        # 1.1 Sellar evidencia inmutable de grabación (ya remuxeada y seekable) para gobernanza y etiquetado
         recording_evidence = seal_recording_evidence(
             storage_connection_string=STORAGE_CONN,
             container_name=CONTAINER_NAME or "recordings",
@@ -515,23 +618,40 @@ def process_session_pipeline(
             logger.info(f"Consolidando acústica y transcripción desde {len(db_turns)} turnos persistidos...")
             audio_res = aggregate_turn_audio_results(db_turns, rubric_cfg=rubric_cfg)
             turn_eff_durs = audio_res.get("turn_effective_durations", {})
+            turn_audio_map = audio_res.get("turn_audio_metrics", {})
+            adaptive_fps_used = 1.0 if (master_video_duration is not None and master_video_duration > 300.0) else 2.0
+            turn_vision_map = compute_turn_vision_metrics(
+                vision_metrics=vision_metrics,
+                turns=db_turns,
+                frame_files=frame_files,
+                adaptive_fps=adaptive_fps_used,
+            )
             for t in db_turns:
-                dialogue_turns_payload.append(
-                    {
-                        "turnId": t["turn_id"],
-                        "turnIndex": t["turn_index"],
-                        "baseSequenceNo": t["base_sequence_no"],
-                        "turnKind": t["turn_kind"],
-                        "parentTurnId": t.get("parent_turn_id"),
-                        "questionText": t["question_text"],
-                        "transcript": (t.get("transcript") or "").strip(),
-                        "triggerReason": t.get("followup_trigger_reason"),
-                        "startOffsetMs": t.get("start_offset_ms"),
-                        "endOffsetMs": t.get("end_offset_ms"),
-                        "durationSeconds": turn_eff_durs.get(t["turn_index"], t.get("audio_duration_sec", 0.0)),
-                        "asrStatus": t.get("asr_status", "completed"),
-                    }
+                t_idx_val = int(t["turn_index"])
+                resolved_trigger = (
+                    resolve_turn_followup_reason(t, db_turns)
+                    if t.get("turn_kind") == "follow_up"
+                    else t.get("followup_trigger_reason")
                 )
+                turn_item: Dict[str, Any] = {
+                    "turnId": t["turn_id"],
+                    "turnIndex": t_idx_val,
+                    "baseSequenceNo": t["base_sequence_no"],
+                    "turnKind": t["turn_kind"],
+                    "parentTurnId": t.get("parent_turn_id"),
+                    "questionText": t["question_text"],
+                    "transcript": (t.get("transcript") or "").strip(),
+                    "triggerReason": resolved_trigger,
+                    "startOffsetMs": t.get("start_offset_ms"),
+                    "endOffsetMs": t.get("end_offset_ms"),
+                    "durationSeconds": turn_eff_durs.get(t_idx_val, t.get("audio_duration_sec", 0.0)),
+                    "asrStatus": t.get("asr_status", "completed"),
+                }
+                if t_idx_val in turn_audio_map:
+                    turn_item["voiceMetrics"] = turn_audio_map[t_idx_val]
+                if t_idx_val in turn_vision_map:
+                    turn_item["visionMetrics"] = turn_vision_map[t_idx_val]
+                dialogue_turns_payload.append(turn_item)
         else:
             logger.info("Ejecutando análisis acústico y transcripción monolítica con NVIDIA Riva ASR (modo legacy)...")
             if not riva_key:
@@ -566,7 +686,16 @@ def process_session_pipeline(
         audio_metrics = audio_res.get("metrics", {})
         if words:
             audio_metrics["words"] = words
-        evidence_duration = master_video_duration if (master_video_duration and master_video_duration > 0) else total_duration
+        max_turn_end_sec = max(
+            (float(t.get("end_offset_ms") or 0) / 1000.0 for t in db_turns),
+            default=0.0,
+        )
+        if master_video_duration and master_video_duration >= 1.0:
+            evidence_duration = master_video_duration
+        elif max_turn_end_sec >= 1.0:
+            evidence_duration = max(max_turn_end_sec, total_duration)
+        else:
+            evidence_duration = total_duration
         if evidence_duration > 0:
             recording_evidence["durationSeconds"] = round(float(evidence_duration), 3)
         score_wpm = float(audio_metrics.get("score_wpm", 80.0))
@@ -664,7 +793,25 @@ def process_session_pipeline(
             transcripcion_vocero=transcript,
             lineas_rojas=red_lines,
             interview_turns=dialogue_turns_payload or None,
+            scenario_title=active_scen.get("title"),
+            optica=active_scen.get("optics"),
+            audiencia=active_scen.get("audience"),
+            dificultad=active_scen.get("difficulty"),
         )
+
+        # Enlazar evaluación individual del Juez a cada turno de dialogue_turns_payload
+        if dialogue_turns_payload and reporte_juez.evaluacion_por_turno:
+            turn_eval_map = {
+                int(te["turnIndex"]): te
+                for te in reporte_juez.evaluacion_por_turno
+                if isinstance(te, dict) and te.get("turnIndex") is not None
+            }
+            for dt in dialogue_turns_payload:
+                dt_idx = int(dt.get("turnIndex") or 0)
+                if dt_idx in turn_eval_map:
+                    eval_copy = dict(turn_eval_map[dt_idx])
+                    eval_copy.pop("turnIndex", None)
+                    dt["evaluation"] = eval_copy
 
         llm_metrics = reporte_juez.model_dump()
         llm_metrics["key_message_adherence_score"] = int(
@@ -673,9 +820,17 @@ def process_session_pipeline(
         llm_metrics["crisis_control_score"] = int(
             reporte_juez.dimensiones.get("tecnicas_control", {}).get("score_100", 0)
         )
-        llm_metrics["bridging_detected"] = len(
-            reporte_juez.dimensiones.get("tecnicas_control", {}).get("tecnicas_detectadas", [])
-        ) > 0
+        tecnicas_det = reporte_juez.dimensiones.get("tecnicas_control", {}).get("tecnicas_detectadas", [])
+        frase_trans = reporte_juez.dimensiones.get("tecnicas_control", {}).get("frase_transicion")
+        llm_metrics["bridging_detected"] = (
+            any("bridg" in str(t).lower() for t in tecnicas_det) or bool(frase_trans)
+        )
+        llm_metrics["mensajes_cumplidos"] = list(
+            reporte_juez.dimensiones.get("alineacion_mensaje_clave", {}).get("mensajes_cumplidos", [])
+        )
+        llm_metrics["mensajes_omitidos"] = list(
+            reporte_juez.dimensiones.get("alineacion_mensaje_clave", {}).get("mensajes_omitidos", [])
+        )
         llm_metrics["infraccion_linea_roja"] = reporte_juez.infraccion_linea_roja
         llm_metrics["evidencia_linea_roja"] = reporte_juez.evidencia_linea_roja
         llm_metrics["reconocimiento_afectados"] = reporte_juez.reconocimiento_afectados
@@ -748,34 +903,78 @@ def process_session_pipeline(
             "title": active_scen.get("title") or "Incidente Corporativo y Vocería de Crisis",
             "context": contexto,
             "optics": active_scen.get("optics") or "empática, institucional y de control operativo",
+            "audience": active_scen.get("audience") or "opinión pública y medios de comunicación",
+            "difficulty": active_scen.get("difficulty") or "intermediate",
             "key_messages": mensajes,
             "red_lines": red_lines or ["No especular sobre causas no confirmadas ni evadir la responsabilidad institucional."]
         }
+
+        eye_contact_val = vision_summary.get("eye_contact_pct", vision_metrics.get("eye_contact_percentage", 0.0))
+        posture_val = vision_summary.get("shoulder_stability_score", vision_metrics.get("average_posture_score", 0.0))
+        sway_val = vision_summary.get("body_sway_std", 0.0)
+        ratio_fonacion_raw = float(audio_metrics.get("ratio_fonacion", 0.0))
+        ratio_fonacion_pct = round(ratio_fonacion_raw * 100.0 if ratio_fonacion_raw <= 1.0 else ratio_fonacion_raw, 1)
+
+        bandas_rubrica = evaluate_metric_bands(
+            {
+                "wpm_global": audio_metrics.get("wpm_global", 0.0),
+                "densidad_muletillas_pct": audio_metrics.get("densidad_muletillas_pct", 0.0),
+                "ratio_fonacion": ratio_fonacion_raw,
+                "score_diccion": score_diccion,
+                "eye_contact_pct": eye_contact_val,
+                "shoulder_stability_score": posture_val,
+                "body_sway_std": sway_val,
+                "victim_level": victim_level,
+            },
+            rubric_cfg=rubric_cfg,
+        )
+
         consolidated_intermediate = {
             "score_global": score_global,
             "transcript": transcript,
             "dialogue_turns": dialogue_turns_payload,
+            "bandas_rubrica": bandas_rubrica,
+            "dictamen_juez": llm_metrics,
             "evaluacion_areas": {
                 "expresion": {
                     "score": score_visual,
-                    "contacto_visual_pct": vision_summary.get("eye_contact_pct", vision_metrics.get("eye_contact_percentage", 0.0)),
-                    "postura_score": vision_summary.get("shoulder_stability_score", vision_metrics.get("average_posture_score", 0.0)),
+                    "contacto_visual_pct": eye_contact_val,
+                    "postura_score": posture_val,
                     "manos_visibles_pct": vision_summary.get("hands_visible_pct", 0.0),
                     "gesticulacion_activa_pct": vision_summary.get("hands_active_pct", 0.0),
-                    "balanceo_torso_std": vision_summary.get("body_sway_std", 0.0),
+                    "balanceo_torso_std": sway_val,
                 },
                 "tono_voz": {
                     "score": score_verbal,
                     "wpm": audio_metrics.get("wpm_global", 0),
-                    "muletillas_count": len(audio_metrics.get("muletillas_detectadas", []))
+                    "wpm_global": audio_metrics.get("wpm_global", 0),
+                    "ratio_fonacion_pct": ratio_fonacion_pct,
+                    "pausas_vacilacion": int(audio_metrics.get("pausas_vacilacion", 0)),
+                    "pausas_prolongadas": int(audio_metrics.get("pausas_prolongadas", 0)),
+                    "densidad_muletillas_pct": float(audio_metrics.get("densidad_muletillas_pct", 0.0)),
+                    "muletillas_count": len(audio_metrics.get("muletillas_detectadas", [])),
+                    "score_diccion_asr": score_diccion,
                 },
                 "contenido": {
                     "score": score_estrategico,
-                    "adherencia_mensajes": llm_metrics.get("key_message_adherence_score", 0)
+                    "puntaje_juez_sin_truncar": float(reporte_juez.puntaje_global_100),
+                    "truncado_por_linea_roja": bool(
+                        reporte_juez.infraccion_linea_roja
+                        and float(reporte_juez.puntaje_global_100) > score_estrategico
+                    ),
+                    "adherencia_mensajes": llm_metrics.get("key_message_adherence_score", 0),
+                    "adherencia_mensajes_score": llm_metrics.get("key_message_adherence_score", 0),
+                    "control_crisis_score": llm_metrics.get("crisis_control_score", 0),
+                    "bridging_detectado": llm_metrics.get("bridging_detected", False),
+                    "tecnicas_detectadas": list(tecnicas_det),
                 },
                 "empatia": {
                     "score": score_empatia,
-                    "bridging_detectado": llm_metrics.get("bridging_detected", False)
+                    "bridging_detectado": llm_metrics.get("bridging_detected", False),
+                    "reconocimiento_afectados_nivel": victim_level,
+                    "reconocimiento_afectados_criterio": (
+                        rec_afectados.get("criterio", "") if isinstance(rec_afectados, dict) else ""
+                    ),
                 }
             }
         }

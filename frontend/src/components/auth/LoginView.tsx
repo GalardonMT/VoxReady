@@ -65,7 +65,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         </div>
 
         <h1 className="login-title">{t.login.title}</h1>
-        <p className="login-sub">{t.login.sub}</p>
+        <p className="login-sub">{t.login.azureSub}</p>
 
         {/* ---- Primary: Azure / Microsoft login ---- */}
         {isAzureConfigured && (

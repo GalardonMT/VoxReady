@@ -51,8 +51,7 @@ export const en = {
     azureBtn: "Sign in with Microsoft",
     loading: "Authenticating…",
     azureErr: "Sign in failed. Please try again.",
-    azureSub: "Sign in with your corporate Microsoft account.",
-    dividerOr: "or"
+    azureSub: "Sign in with your corporate Microsoft account."
   },
   roles: {
     spokesperson: "End user (spokesperson)",

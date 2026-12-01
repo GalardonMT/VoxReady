@@ -57,13 +57,16 @@ test('client admin can open the read-only spokesperson list', () => {
 
 test('client admin can inspect real activity and usage', () => {
   assert.match(adminPage, /ActivityUsageView/);
-  assert.match(clientHeader, /label: 'Actividad y uso'/);
+  assert.match(clientHeader, /label: 'Actividad'/);
   assert.match(dashboard, /clientAdminService\.usage\(\{ days: 30 \}\)/);
   assert.match(activityView, /isLoading \? \(/);
   assert.match(activityView, /Actualizando actividad y uso/);
   assert.match(activityView, /itemLabel="actividades"/);
   assert.match(activityView, /itemLabel="voceros"/);
   assert.match(spokespersonView, /itemLabel="voceros"/);
+  assert.match(activityView, /spokespersonOptions\.map/);
+  assert.match(activityView, /setSpokespersonOptions\(result\.spokespersons\)/);
+  assert.doesNotMatch(activityView, /\{usage\.spokespersons\.map\(person => \(\s*<option/);
   assert.match(pagination, /paginationItems\(page, totalPages\)/);
   assert.match(pagination, /aria-current=\{item === page \? 'page'/);
   assert.match(activityView, /Vocero o actividad/);

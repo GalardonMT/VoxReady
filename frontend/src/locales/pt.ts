@@ -51,8 +51,7 @@ export const pt = {
     azureBtn: "Entrar com a Microsoft",
     loading: "Autenticando…",
     azureErr: "Erro ao entrar. Tente novamente.",
-    azureSub: "Entre com sua conta corporativa da Microsoft.",
-    dividerOr: "ou"
+    azureSub: "Entre com sua conta corporativa da Microsoft."
   },
   roles: {
     spokesperson: "Usuário final (porta-voz)",

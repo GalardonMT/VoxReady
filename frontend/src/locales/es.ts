@@ -51,8 +51,7 @@ export const es = {
     azureBtn: "Iniciar sesión con Microsoft",
     loading: "Autenticando…",
     azureErr: "Error al iniciar sesión. Intenta de nuevo.",
-    azureSub: "Inicia sesión con tu cuenta corporativa de Microsoft.",
-    dividerOr: "o"
+    azureSub: "Inicia sesión con tu cuenta corporativa de Microsoft."
   },
   roles: {
     spokesperson: "Usuario final (vocero)",
