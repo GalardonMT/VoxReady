@@ -31,7 +31,7 @@ COPY scripts ./scripts
 COPY interview_live ./interview_live
 COPY pending_access.py master_access.py entra_access.py entra_directory.py ./
 COPY migrations/004_master_access.sql ./migrations/004_master_access.sql
-COPY rubric_store.py rubric_migration.py session_lifecycle_migration.py session_reconciler.py ./
+COPY rubric_store.py rubric_migration.py session_lifecycle_migration.py session_reconciler.py session_rescue_store.py ./
 
 FROM application AS test
 COPY tests ./tests

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { BookOpen, UsersRound, ChartNoAxesCombined, ChevronDown, ClipboardCheck, Layers, LayoutDashboard, ListChecks, PencilLine, Target, type LucideIcon } from 'lucide-react';
+import { BookOpen, UsersRound, ChartNoAxesCombined, ChevronDown, ClipboardCheck, Layers, LayoutDashboard, ListChecks, PencilLine, RotateCcw, Target, type LucideIcon } from 'lucide-react';
 import type { MasterScreen } from './MasterDashboard';
 import { useI18n } from '../../context/I18nContext';
 import styles from './MasterNavigation.module.css';
@@ -31,6 +31,7 @@ export function MasterNavigation({ activeScreen, labelingEnabled, onNavigate }: 
         { id: 'm2', label: 'Editor de Rúbrica', description: 'Define criterios de evaluación', icon: ListChecks },
         { id: 'm7', label: 'Editor de métricas', description: 'Configura indicadores y pesos', icon: ChartNoAxesCombined },
         ...(labelingEnabled ? [{ id: 'm3' as const, label: 'Cola de Etiquetado', description: 'Revisa casos pendientes', icon: Target }] : []),
+        { id: 'm9', label: 'Rescate de sesiones', description: 'Re-evalúa grabaciones fallidas', icon: RotateCcw },
       ],
     },
     {

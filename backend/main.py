@@ -29,6 +29,7 @@ import entra_access
 import client_scenarios as client_scenario_store
 import client_usage
 import master_dashboard_store
+import session_rescue_store
 from schemas.master_dashboard import MasterDashboardResponse
 from labeling_api import create_labeling_router, LabelingProblem
 
@@ -704,6 +705,42 @@ def get_playback_sas_url(session_id: str, user: dict = Depends(verify_token)):
         raise HTTPException(status_code=500, detail=f"Error generando URL de reproducción: {str(e)}")
 
 
+def _mark_session_dispatch_failed(session_uuid: str, job_id: str, reason: str) -> None:
+    """Marca el job y la sesión como failed cuando no se puede despachar el análisis por ningún canal."""
+    if not SQL_CONN_STR:
+        return
+    try:
+        conn_str = _normalize_sql_conn_str(SQL_CONN_STR)
+        with pyodbc.connect(conn_str, timeout=10) as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """UPDATE analysis_job
+                   SET status = 'failed',
+                       failure_code = 'worker_dispatch_failed',
+                       failure_reason = ?,
+                       is_retryable = 1,
+                       completed_at = NULL,
+                       updated_at = SYSUTCDATETIME()
+                   WHERE id = ? AND status <> 'completed'""",
+                (str(reason)[:500], job_id),
+            )
+            cur.execute(
+                """UPDATE session
+                   SET status = 'failed',
+                       finished_at = SYSUTCDATETIME(),
+                       updated_at = SYSUTCDATETIME()
+                   WHERE id = ? AND status = 'analyzing' AND is_deleted = 0""",
+                session_uuid,
+            )
+            conn.commit()
+    except Exception as mark_err:
+        logger.error(
+            "No se pudo marcar fallo de despacho para sesión %s: %s",
+            session_uuid,
+            type(mark_err).__name__,
+        )
+
+
 @app.post("/sessions/{session_id}/finish", status_code=202)
 @app.post("/v1/sessions/{session_id}/finish", status_code=202)
 @app.post("/api/sessions/{session_id}/finish", status_code=202)
@@ -902,32 +939,11 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
                 logger.warning(f"Fallo en encolado de contingencia Service Bus: {sb_err}")
 
         if not dispatched_to_service_bus and SQL_CONN_STR:
-            try:
-                conn_str = _normalize_sql_conn_str(SQL_CONN_STR)
-                with pyodbc.connect(conn_str, timeout=10) as conn:
-                    cur = conn.cursor()
-                    cur.execute(
-                        """UPDATE analysis_job
-                           SET status = 'failed',
-                               failure_code = 'worker_dispatch_failed',
-                               failure_reason = 'No se pudo iniciar el worker de análisis ni encolar el respaldo.',
-                               is_retryable = 1,
-                               completed_at = NULL,
-                               updated_at = SYSUTCDATETIME()
-                           WHERE id = ? AND status <> 'completed'""",
-                        job_id,
-                    )
-                    cur.execute(
-                        """UPDATE session
-                           SET status = 'failed',
-                               finished_at = SYSUTCDATETIME(),
-                               updated_at = SYSUTCDATETIME()
-                           WHERE id = ? AND status = 'analyzing' AND is_deleted = 0""",
-                        session_uuid,
-                    )
-                    conn.commit()
-            except Exception as mark_err:
-                logger.error("No se pudo marcar fallo de despacho para sesión %s: %s", session_id, type(mark_err).__name__)
+            _mark_session_dispatch_failed(
+                session_uuid,
+                job_id,
+                "No se pudo iniciar el worker de análisis ni encolar el respaldo.",
+            )
             raise HTTPException(
                 status_code=503,
                 detail="No se pudo iniciar el análisis; tu grabación quedó resguardada para re-evaluación.",
@@ -1366,6 +1382,116 @@ def master_dashboard(response: Response, user: dict = Depends(verify_token)):
     with master_store.database(SQL_CONN_STR) as cursor:
         master_store.resolve_user(cursor, user, master=True)
         return master_dashboard_store.dashboard(cursor)
+
+
+@app.get('/api/master/failed-sessions')
+@app.get('/v1/master/failed-sessions')
+@app.get('/v1/api/master/failed-sessions')
+def master_failed_sessions(
+    response: Response,
+    reconcile: bool = Query(True),
+    retryable_only: bool = Query(False, alias='retryableOnly'),
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        master_store.resolve_user(cursor, user, master=True)
+        return session_rescue_store.list_failed_sessions(
+            cursor,
+            reconcile=reconcile,
+            retryable_only=retryable_only,
+            limit=limit,
+            offset=offset,
+            storage_connection_string=STORAGE_CONN_STR,
+            container_name=CONTAINER_NAME,
+        )
+
+
+@app.post('/api/master/sessions/{session_id}/re-evaluate', status_code=202)
+@app.post('/v1/master/sessions/{session_id}/re-evaluate', status_code=202)
+@app.post('/v1/api/master/sessions/{session_id}/re-evaluate', status_code=202)
+async def master_re_evaluate_session(
+    session_id: str,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        master_store.resolve_user(cursor, user, master=True)
+        prepared = session_rescue_store.prepare_re_evaluation(
+            cursor,
+            session_id,
+            storage_connection_string=STORAGE_CONN_STR,
+            container_name=CONTAINER_NAME,
+        )
+
+    turns = [
+        TurnInterval(
+            questionId=t["questionId"],
+            sequenceNo=t["sequenceNo"],
+            startMs=t["startMs"],
+            endMs=t["endMs"],
+        )
+        for t in prepared["turns"]
+    ]
+    trigger_payload = WorkerTriggerPayload(
+        sessionId=prepared["sessionId"],
+        jobId=prepared["jobId"],
+        rubricVersionId=prepared["rubricVersionId"],
+        blobPath=prepared["blobPath"],
+        turns=turns,
+    )
+
+    worker_started = await trigger_worker_analysis(trigger_payload)
+    dispatched = bool(worker_started)
+    if not worker_started and SERVICE_BUS_CONN_STR:
+        try:
+            message_payload = {
+                "event_type": "SESSION_RECORDING_COMPLETED",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "payload": {
+                    "session_id": prepared["sessionId"],
+                    "job_id": prepared["jobId"],
+                    "rubric_version_id": prepared["rubricVersionId"] or None,
+                    "user_id": prepared["userId"],
+                    "scenario_id": prepared["scenarioId"],
+                    "tenant_id": prepared["clientId"],
+                    "media": {
+                        "video_blob_name": prepared["blobPath"],
+                        "storage_container": CONTAINER_NAME,
+                    },
+                    "turns": [t.model_dump() for t in turns],
+                },
+            }
+            with ServiceBusClient.from_connection_string(SERVICE_BUS_CONN_STR) as sb_client:
+                with sb_client.get_queue_sender(queue_name=QUEUE_NAME) as sender:
+                    msg = ServiceBusMessage(json.dumps(message_payload), content_type="application/json")
+                    sender.send_messages(msg)
+            dispatched = True
+        except Exception as sb_err:
+            logger.warning(f"Fallo en re-evaluación vía Service Bus para sesión {prepared['sessionId']}: {sb_err}")
+
+    if not dispatched:
+        _mark_session_dispatch_failed(
+            prepared["internalId"],
+            prepared["jobId"],
+            "No se pudo despachar la re-evaluación al worker ni a Service Bus.",
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="No se pudo iniciar la re-evaluación en el worker; la sesión permanece marcada como fallida.",
+        )
+
+    return {
+        "sessionId": prepared["sessionId"],
+        "status": "analyzing",
+        "analysisId": prepared["jobId"],
+        "attemptNo": prepared["attemptNo"],
+        "blobPath": prepared["blobPath"],
+        "estimatedSeconds": 45,
+    }
 
 
 @app.get('/v1/master/rubric')

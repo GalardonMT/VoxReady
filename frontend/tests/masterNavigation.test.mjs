@@ -37,11 +37,13 @@ test('disabled labeling removes the queue entry while preserving the other evalu
   assert.doesNotMatch(disabled, /Cola de Etiquetado|Revisa casos pendientes/);
   assert.match(disabled, /Editor de Rúbrica/);
   assert.match(disabled, /Editor de métricas/);
+  assert.match(disabled, /Rescate de sesiones/);
 });
 
 test('nested active screens identify both their group and their current destination', () => {
   for (const [activeScreen, group, label] of [
     ['m7', 'evaluation', 'Editor de métricas'],
+    ['m9', 'evaluation', 'Rescate de sesiones'],
     ['m5', 'content', 'Editor de temas y escenarios'],
   ]) {
     const html = view({ activeScreen });

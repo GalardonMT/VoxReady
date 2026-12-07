@@ -10,6 +10,7 @@ import { MasterTopicEditorView } from '../../../components/master/MasterTopicEdi
 import { MicrolessonManagerView } from '../../../components/master/MicrolessonManagerView';
 import { MetricsEditorView } from '../../../components/master/MetricsEditorView';
 import { UsersManagerView } from '../../../components/master/UsersManagerView';
+import { FailedSessionsRescueView } from '../../../components/master/FailedSessionsRescueView';
 import { useI18n } from '../../../context/I18nContext';
 import { useAuth } from '../../../context/AuthContext';
 import { ProtectedRoute } from '../../../components/auth/ProtectedRoute';
@@ -71,6 +72,7 @@ function MasterContent() {
           onCreated={setSelectedTopicId} onBack={() => handleMasterNavigate('m4')} />}
         {masterScreen === 'm6' && <MicrolessonManagerView />}
         {masterScreen === 'm8' && <UsersManagerView />}
+        {masterScreen === 'm9' && <FailedSessionsRescueView onNavigate={handleMasterNavigate} />}
       </main>
     </div>
   );
