@@ -83,12 +83,20 @@ def _serialize(row, columns):
     item = dict(zip(columns, row))
     item["id"] = str(item["id"])
     item["isDeleted"] = bool(item["isDeleted"])
+    item["hasActiveAdmin"] = bool(item.get("hasActiveAdmin", False))
     return item
 
 
 def list_clients(cursor, status="all"):
     sql = """SELECT id,name,status,created_at AS createdAt,updated_at AS updatedAt,
-                    is_deleted AS isDeleted,deleted_at AS deletedAt,description
+                    is_deleted AS isDeleted,deleted_at AS deletedAt,description,
+                    CASE WHEN EXISTS (
+                        SELECT 1 FROM dbo.app_user u
+                        WHERE u.client_id=dbo.client.id AND u.role='client_admin'
+                          AND (u.is_deleted IS NULL OR u.is_deleted=0)
+                          AND (EXISTS (SELECT 1 FROM dbo.entra_identity e WHERE e.user_id=u.id)
+                               OR EXISTS (SELECT 1 FROM dbo.legacy_access_profile l WHERE l.user_id=u.id))
+                    ) THEN 1 ELSE 0 END AS hasActiveAdmin
              FROM dbo.client WHERE is_deleted=0"""
     parameters = ()
     if status != "all":

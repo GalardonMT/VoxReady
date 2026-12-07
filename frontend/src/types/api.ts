@@ -53,6 +53,7 @@ export type MasterCategory = 'health' | 'operational' | 'reputational';
 export type MasterDifficulty = 'basic' | 'intermediate' | 'hard';
 
 export interface ClientInfo {
+  hasActiveAdmin?: boolean;
   description?: string | null;
   id: string;
   name: string;
