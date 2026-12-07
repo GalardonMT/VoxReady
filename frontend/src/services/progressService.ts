@@ -80,7 +80,7 @@ export interface StartedSchedule {
 
 export const progressService = {
   getProgress(lastN = 5) {
-    return apiFetch<ProgressResponse>(`/me/progress?lastN=${lastN}`);
+    return apiFetch<ProgressResponse>(`/me/progress?lastN=${lastN}`, { cache: 'no-store' });
   },
   getCalendar(fromDate: string, toDate: string) {
     const query = new URLSearchParams({ fromDate, toDate });
