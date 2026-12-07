@@ -725,7 +725,7 @@ class DatabaseService:
         status: str,
     ) -> bool:
         """
-        Actualiza el estado de la sesión ('processing', 'completed', 'failed').
+        Actualiza el estado de la sesión ('analyzing', 'completed', 'failed').
         """
         with self._get_connection() as conn:
             cur = conn.cursor()
@@ -733,7 +733,7 @@ class DatabaseService:
             if status == "failed":
                 cur.execute("""
                     UPDATE session
-                    SET status = 'failed', updated_at = SYSUTCDATETIME()
+                    SET status = 'failed', finished_at = SYSUTCDATETIME(), updated_at = SYSUTCDATETIME()
                     WHERE id = ? AND status <> 'completed'
                 """, valid_session_uuid)
             else:

@@ -445,6 +445,43 @@ def upload_report_to_blob(session_id: str, report_data: dict):
         logger.warning(f"Aviso al persistir reporte en Blob Storage: {e}")
 
 
+def classify_pipeline_failure(exc: Exception) -> tuple[str, bool]:
+    """Clasifica un error del pipeline en (failure_code, is_retryable).
+
+    Errores de contenido/media vacía o inválida no son reintentables; errores de
+    infraestructura, IA externa o base de datos sí quedan elegibles para rescate.
+    """
+    msg = str(exc or "").lower()
+    non_retryable_media_markers = (
+        "insuficiente para el análisis",
+        "no se detectó suficiente habla",
+        "no detectó palabras inteligibles",
+        "no se detectó la presencia de ningún rostro",
+        "archivo de audio generado está vacío",
+        "no se pudieron generar fotogramas",
+        "no se encontraron fotogramas válidos",
+        "archivo de grabación descargado está vacío",
+    )
+    if any(marker in msg for marker in non_retryable_media_markers):
+        return ("invalid_media", False)
+    if (
+        "rubrica solicitada no coincide" in msg
+        or "rúbrica solicitada no coincide" in msg
+        or "grabacion solicitada no corresponde" in msg
+        or "grabación solicitada no corresponde" in msg
+    ):
+        return ("invalid_request", False)
+    if any(marker in msg for marker in ("ca-vision-service", "análisis visual", "microservicio de visión")):
+        return ("vision_error", True)
+    if any(marker in msg for marker in ("riva", "nvidia_api_key", "asr", "ffmpeg")):
+        return ("asr_error", True)
+    if any(marker in msg for marker in ("gemini", "openai", "rate limit", "429", "503", "deepseek")):
+        return ("llm_error", True)
+    if any(marker in msg for marker in ("pyodbc", "azure sql", "sql")):
+        return ("db_error", True)
+    return ("pipeline_error", True)
+
+
 def process_session_pipeline(
     session_id: str,
     job_id: str,
@@ -1068,11 +1105,14 @@ def process_session_pipeline(
             err_msg += f" - API Details: {ex.body}"
         logger.error(f"Fallo crítico en pipeline de sesión {session_id}: {err_msg}", exc_info=True)
         if db_svc and session_verified:
+            failure_code, is_retryable = classify_pipeline_failure(ex)
             update_analysis_job_status(
                 db_svc,
                 job_id,
                 "failed",
                 failure_reason=err_msg,
+                failure_code=failure_code,
+                is_retryable=is_retryable,
                 best_effort=True,
             )
             report_state_known = report_persisted

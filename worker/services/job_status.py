@@ -13,6 +13,8 @@ def update_analysis_job_status(
     status: str,
     failure_reason: Optional[str] = None,
     *,
+    failure_code: Optional[str] = None,
+    is_retryable: Optional[bool] = None,
     best_effort: bool = False,
 ) -> bool:
     """Actualiza el job; solo el cleanup de errores puede ser best-effort."""
@@ -28,20 +30,26 @@ def update_analysis_job_status(
                     UPDATE dbo.analysis_job
                     SET status = 'completed',
                         completed_at = COALESCE(completed_at, SYSUTCDATETIME()),
-                        failure_reason = NULL, updated_at = SYSUTCDATETIME()
+                        failure_reason = NULL, failure_code = NULL, updated_at = SYSUTCDATETIME()
                     WHERE id = ?
                     """,
                     job_id,
                 )
             else:
+                retryable_flag = 1 if (is_retryable is None or is_retryable) else 0
                 cursor.execute(
                     """
                     UPDATE dbo.analysis_job
-                    SET status = 'failed', failure_reason = ?,
-                        completed_at = NULL, updated_at = SYSUTCDATETIME()
+                    SET status = 'failed', failure_reason = ?, failure_code = ?,
+                        is_retryable = ?, completed_at = NULL, updated_at = SYSUTCDATETIME()
                     WHERE id = ? AND status <> 'completed'
                     """,
-                    (str(failure_reason)[:500] if failure_reason else None, job_id),
+                    (
+                        str(failure_reason)[:500] if failure_reason else None,
+                        str(failure_code)[:64] if failure_code else None,
+                        retryable_flag,
+                        job_id,
+                    ),
                 )
             if cursor.rowcount != 1:
                 raise RuntimeError(

@@ -4,6 +4,11 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useI18n } from '../../context/I18nContext';
 import { VoceroScreen } from './HomePracticeView';
 import { sessionService, AzureReportResponse } from '../../services/sessionService';
+import {
+  AnalyzingTerminalState,
+  classifyAnalyzingError,
+  classifyAnalyzingResponse
+} from '../../services/analyzingStatusModel';
 
 interface AnalyzingViewProps {
   onNavigate: (screen: VoceroScreen) => void;
@@ -20,6 +25,7 @@ export const AnalyzingView: React.FC<AnalyzingViewProps> = ({
   const d = t.L.u5;
 
   const [isCompleted, setIsCompleted] = useState(false);
+  const [terminalError, setTerminalError] = useState<AnalyzingTerminalState | null>(null);
   const [step1Done, setStep1Done] = useState(true);
   const [step2Done, setStep2Done] = useState(false);
   const [step3Done, setStep3Done] = useState(false);
@@ -36,7 +42,7 @@ export const AnalyzingView: React.FC<AnalyzingViewProps> = ({
     return `${m}:${s}`;
   };
 
-  // Cronómetro independiente: avanza cada segundo hasta que se completa el análisis
+  // Cronómetro independiente: avanza cada segundo hasta que se completa o falla definitivamente
   useEffect(() => {
     const timer = setInterval(() => {
       if (!completedRef.current) {
@@ -52,7 +58,8 @@ export const AnalyzingView: React.FC<AnalyzingViewProps> = ({
       const raw = await sessionService.getRawReport(sessionId);
       pollCountRef.current += 1;
 
-      if (raw && (raw.status === 'completed' || raw.puntuacion_global)) {
+      const outcome = classifyAnalyzingResponse(raw);
+      if (outcome.kind === 'completed') {
         setStep1Done(true);
         setStep2Done(true);
         setStep3Done(true);
@@ -64,14 +71,26 @@ export const AnalyzingView: React.FC<AnalyzingViewProps> = ({
         }
         return true; // Señal para detener el polling
       }
+      if (outcome.kind === 'failed' || outcome.kind === 'cancelled') {
+        setTerminalError(outcome);
+        completedRef.current = true;
+        return true;
+      }
 
       // Avance visual progresivo basado en intentos reales (sin forzar completado)
       if (pollCountRef.current >= 2) setStep2Done(true);
       if (pollCountRef.current >= 4) setStep3Done(true);
       return false;
-    } catch {
+    } catch (error: unknown) {
+      const outcome = classifyAnalyzingError(error);
+      if (outcome.kind === 'failed' || outcome.kind === 'cancelled') {
+        setTerminalError(outcome);
+        completedRef.current = true;
+        return true;
+      }
+
       pollCountRef.current += 1;
-      // En caso de error, solo avanzar pasos visuales — NUNCA forzar completado
+      // En caso de error transitorio, solo avanzar pasos visuales — NUNCA forzar completado
       if (pollCountRef.current >= 2) setStep2Done(true);
       if (pollCountRef.current >= 4) setStep3Done(true);
       return false;
@@ -125,14 +144,22 @@ export const AnalyzingView: React.FC<AnalyzingViewProps> = ({
             borderRadius: '50%',
             margin: '0 auto 20px',
             fontSize: '32px',
-            background: isCompleted ? 'rgba(16, 185, 129, 0.15)' : 'var(--soft)',
-            borderColor: isCompleted ? '#10b981' : 'var(--line)',
+            background: terminalError
+              ? 'rgba(239, 68, 68, 0.14)'
+              : isCompleted
+                ? 'rgba(16, 185, 129, 0.15)'
+                : 'var(--soft)',
+            borderColor: terminalError
+              ? '#ef4444'
+              : isCompleted
+                ? '#10b981'
+                : 'var(--line)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center'
           }}
         >
-          {isCompleted ? '✅' : '⚡'}
+          {terminalError ? (terminalError.kind === 'cancelled' ? '🚫' : '⚠️') : isCompleted ? '✅' : '⚡'}
         </div>
 
         <h3
@@ -143,12 +170,18 @@ export const AnalyzingView: React.FC<AnalyzingViewProps> = ({
             color: 'var(--ink)'
           }}
         >
-          {isCompleted ? 'Evaluación Multimodal Finalizada' : d.head}
+          {terminalError
+            ? terminalError.title
+            : isCompleted
+              ? 'Evaluación Multimodal Finalizada'
+              : d.head}
         </h3>
         <p style={{ fontSize: '13.5px', color: 'var(--muted)', marginBottom: '8px' }}>
-          {isCompleted
-            ? `¡Evaluación completada en ${formatTime(elapsedSeconds)}!`
-            : `Generando evaluación en tiempo real... (${formatTime(elapsedSeconds)} transcurridos)`}
+          {terminalError
+            ? terminalError.message
+            : isCompleted
+              ? `¡Evaluación completada en ${formatTime(elapsedSeconds)}!`
+              : `Generando evaluación en tiempo real... (${formatTime(elapsedSeconds)} transcurridos)`}
         </p>
         <div style={{ fontSize: '11.5px', color: 'var(--muted)', marginBottom: '24px' }}>
           Sesión: <code style={{ color: 'var(--accent2)' }}>{sessionId}</code>
@@ -238,27 +271,43 @@ export const AnalyzingView: React.FC<AnalyzingViewProps> = ({
         </div>
 
         <div style={{ marginTop: '28px' }}>
-          <button
-            type="button"
-            className="btn pri"
-            disabled={!isCompleted}
-            style={{
-              padding: '12px 28px',
-              fontSize: '14px',
-              fontWeight: 600,
-              background: isCompleted ? '#10b981' : '#94a3b8',
-              borderColor: isCompleted ? '#059669' : '#94a3b8',
-              color: '#fff',
-              cursor: isCompleted ? 'pointer' : 'not-allowed',
-              opacity: isCompleted ? 1 : 0.8,
-              transition: 'all 0.3s ease'
-            }}
-            onClick={() => {
-              if (isCompleted) onNavigate('u6');
-            }}
-          >
-            {isCompleted ? 'Ver Reporte de IA del Coach ➔' : '⏳ Preparando informe... por favor espere'}
-          </button>
+          {terminalError ? (
+            <button
+              type="button"
+              className="btn pri"
+              style={{
+                padding: '12px 28px',
+                fontSize: '14px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+              onClick={() => onNavigate('u2')}
+            >
+              Volver al catálogo de escenarios
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn pri"
+              disabled={!isCompleted}
+              style={{
+                padding: '12px 28px',
+                fontSize: '14px',
+                fontWeight: 600,
+                background: isCompleted ? '#10b981' : '#94a3b8',
+                borderColor: isCompleted ? '#059669' : '#94a3b8',
+                color: '#fff',
+                cursor: isCompleted ? 'pointer' : 'not-allowed',
+                opacity: isCompleted ? 1 : 0.8,
+                transition: 'all 0.3s ease'
+              }}
+              onClick={() => {
+                if (isCompleted) onNavigate('u6');
+              }}
+            >
+              {isCompleted ? 'Ver Reporte de IA del Coach ➔' : '⏳ Preparando informe... por favor espere'}
+            </button>
+          )}
         </div>
       </div>
     </div>

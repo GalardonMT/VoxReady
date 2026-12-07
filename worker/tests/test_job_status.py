@@ -165,3 +165,66 @@ def test_unknown_status_always_fails_even_in_best_effort_mode():
             "running",
             best_effort=True,
         )
+
+
+def test_failed_status_persists_failure_code_and_is_retryable_flag():
+    connection = FakeConnection()
+    service = FakeDatabaseService(connection)
+
+    updated = update_analysis_job_status(
+        service,
+        "job-1",
+        "failed",
+        failure_reason="Audio demasiado corto",
+        failure_code="invalid_media",
+        is_retryable=False,
+    )
+
+    assert updated is True
+    sql, params = connection.cursor_value.calls[0]
+    assert "failure_code = ?" in sql
+    assert "is_retryable = ?" in sql
+    assert params == ("Audio demasiado corto", "invalid_media", 0, "job-1")
+
+
+def test_completed_status_clears_failure_code():
+    connection = FakeConnection()
+    service = FakeDatabaseService(connection)
+
+    assert update_analysis_job_status(service, "job-1", "completed") is True
+    sql, _params = connection.cursor_value.calls[0]
+    assert "failure_code = NULL" in sql
+
+
+def test_classify_pipeline_failure_distinguishes_non_retryable_media_from_infra_errors():
+    from core.pipeline_orchestrator import classify_pipeline_failure
+
+    assert classify_pipeline_failure(
+        ValueError("La duración de la grabación (0.2s) es insuficiente para el análisis (mínimo 1.0s).")
+    ) == ("invalid_media", False)
+    assert classify_pipeline_failure(
+        ValueError("El servicio de transcripción (NVIDIA Riva ASR) no detectó palabras inteligibles en el audio.")
+    ) == ("invalid_media", False)
+    assert classify_pipeline_failure(
+        ValueError("No se detectó la presencia de ningún rostro o postura en los fotogramas del video para evaluar.")
+    ) == ("invalid_media", False)
+    assert classify_pipeline_failure(
+        ValueError("La rubrica solicitada no coincide con la sesion.")
+    ) == ("invalid_request", False)
+    assert classify_pipeline_failure(
+        RuntimeError("Fallo en microservicio de análisis visual: timeout")
+    ) == ("vision_error", True)
+    assert classify_pipeline_failure(
+        RuntimeError("Gemini 429 rate limit exceeded")
+    ) == ("llm_error", True)
+    assert classify_pipeline_failure(
+        RuntimeError("Timeout inesperado")
+    ) == ("pipeline_error", True)
+
+
+def test_db_service_update_session_status_failed_sets_finished_at():
+    from services.db_service import DatabaseService
+
+    db_source = (Path(__file__).resolve().parents[1] / "services" / "db_service.py").read_text(encoding="utf-8")
+    assert "SET status = 'failed', finished_at = SYSUTCDATETIME(), updated_at = SYSUTCDATETIME()" in db_source
+    assert hasattr(DatabaseService, "update_session_status")
