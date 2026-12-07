@@ -51,7 +51,8 @@ def main():
             if actual != args.expected_database:
                 raise ValueError('La base no coincide con el destino confirmado.')
             cursor.execute("EXEC sys.sp_set_session_context @key=N'voxready_expected_database', @value=?", args.expected_database)
-            cursor.execute('BEGIN TRANSACTION')
+            # ODBC ya abrió la transacción al consultar el destino. Otro BEGIN
+            # dejaría un nivel pendiente después de connection.commit().
             sql = (Path(__file__).resolve().parents[1] / 'migrations/004_master_access.sql').read_text(encoding='utf-8')
             cursor.execute(sql)
             while cursor.nextset():
@@ -60,11 +61,18 @@ def main():
             connection.commit()
         else:
             verify(cursor)
-            connection.rollback()
-        print('MASTER_ACCESS_SCHEMA_OK')
     finally:
         connection.rollback()
         connection.close()
+    if args.apply:
+        # Confirmar persistencia fuera de la sesión que ejecutó la migración.
+        committed = pyodbc.connect(value, timeout=15, autocommit=True)
+        committed.timeout = 15
+        try:
+            verify(committed.cursor())
+        finally:
+            committed.close()
+    print('MASTER_ACCESS_SCHEMA_OK')
 
 
 if __name__ == '__main__':
