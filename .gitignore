@@ -153,6 +153,8 @@ LOCAL_DOCKER.md
 lab-worker/
 discurso_prueba_entrevista.txt
 indicaciones/
+/docs
+/plans
 
 # Material local de preparacion de accesos: fuera de esta entrega.
 /DOCKER_AZURE.md
