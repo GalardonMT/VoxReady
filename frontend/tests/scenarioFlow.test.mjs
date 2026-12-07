@@ -380,3 +380,94 @@ test('schedule start sends the reviewed scenario and retains compatibility witho
   assert.deepEqual(JSON.parse(calls[0][1].body), { scenarioId: scenario.id });
   assert.equal(calls[1][1].body, undefined);
 });
+
+
+test('UUID casing differences prepare the first attempt without a second click', async () => {
+  const scenarioId = 'aabbccdd-1234-4abc-8def-abcdef123456';
+  const sessionId = '10203040-aabb-4ccd-8eef-123456abcdef';
+  for (const selected of [scenarioId, scenarioId.toUpperCase()]) {
+    for (const stored of [scenarioId, scenarioId.toUpperCase()]) {
+      let posts = 0, reads = 0;
+      const service = {
+        async createSession() { posts++; return { sessionId, scenarioId }; },
+        async getSession(id) {
+          reads++;
+          assert.equal(id, sessionId);
+          return { sessionId: sessionId.toUpperCase(), scenarioId: stored, questions: [{ text: 'Reserved' }] };
+        },
+      };
+      const result = await createScenarioStarter(service).start(selected, 'es');
+      assert.equal(result.scenarioId, stored);
+      assert.equal(posts, 1);
+      assert.equal(reads, 1);
+    }
+  }
+});
+
+test('equivalent scenario UUID casing shares the pending request and recovery state', async () => {
+  const scenarioId = 'aabbccdd-1234-4abc-8def-abcdef123456';
+  const sessionId = '10203040-aabb-4ccd-8eef-123456abcdef';
+  const created = deferred(); let posts = 0, reads = 0, keys = 0;
+  const starter = createScenarioStarter({
+    createSession() { posts++; return created.promise; },
+    async getSession() {
+      reads++;
+      if (reads === 1) throw new Error('Read failed');
+      return { sessionId, scenarioId, questions: [{ text: 'Reserved' }] };
+    },
+  }, () => `key-${++keys}`);
+  const first = starter.start(scenarioId.toUpperCase(), 'es');
+  const concurrent = starter.start(scenarioId, 'es');
+  const outcomes = Promise.allSettled([first, concurrent]);
+  created.resolve({ sessionId, scenarioId });
+  await outcomes;
+  assert.equal(concurrent, first);
+  await assert.rejects(first, /Read failed/);
+  await starter.start(scenarioId, 'es');
+  assert.equal(posts, 1);
+  assert.equal(reads, 2);
+  assert.equal(keys, 1);
+});
+
+test('scheduled UUID casing preserves the appointment identity on the first attempt', async () => {
+  const scheduleId = 'abcdef01-1234-4abc-8def-abcdef123456';
+  const scenarioId = 'aabbccdd-1234-4abc-8def-abcdef123456';
+  const sessionId = '10203040-aabb-4ccd-8eef-123456abcdef';
+  let posts = 0;
+  const starter = createScheduledScenarioStarter({
+    async getSession() { return { sessionId, scenarioId, questions: [{ text: 'Reserved' }] }; },
+  }, {
+    async startSchedule(id, selected) {
+      posts++;
+      assert.equal(id, scheduleId.toUpperCase());
+      assert.equal(selected, scenarioId.toUpperCase());
+      return { scheduleId, scenarioId, sessionId };
+    },
+  }, scheduleId.toUpperCase());
+  await starter.start(scenarioId.toUpperCase(), 'es');
+  assert.equal(posts, 1);
+});
+
+test('case tolerance never accepts a different UUID or changes opaque identifier semantics', async () => {
+  const scenarioId = 'aabbccdd-1234-4abc-8def-abcdef123456';
+  const sessionId = '10203040-aabb-4ccd-8eef-123456abcdef';
+  for (const value of [
+    { sessionId, scenarioId: 'aabbccdd-1234-4abc-8def-abcdef123457' },
+    { sessionId: '10203040-aabb-4ccd-8eef-123456abcdee', scenarioId },
+  ]) {
+    await assert.rejects(createScenarioStarter({
+      async createSession() { return { sessionId, scenarioId }; },
+      async getSession() { return { ...value, questions: [{ text: 'Reserved' }] }; },
+    }).start(scenarioId, 'es'));
+  }
+  await assert.rejects(createScenarioStarter({
+    async createSession() { return { sessionId: 'session-a', scenarioId: 'SCENARIO-A' }; },
+    async getSession() { assert.fail('Different opaque IDs must not continue'); },
+  }).start('scenario-a', 'es'));
+  await assert.rejects(createScheduledScenarioStarter({
+    async createSession() { return { sessionId, scenarioId }; },
+    async getSession() { return { sessionId, scenarioId, questions: [{ text: 'Reserved' }] }; },
+  }, {
+    async startSchedule() { return { scheduleId: 'other-appointment', sessionId, scenarioId }; },
+  }, 'expected-appointment').start(scenarioId, 'es'));
+});

@@ -3,6 +3,17 @@ import type { progressService } from './progressService';
 
 type SessionService = Pick<typeof sessionFlowService, 'createSession' | 'getSession'>;
 
+// SQL Server puede devolver UUID en mayúsculas; los alias y otros IDs conservan su semántica.
+const UUID_IDENTIFIER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function canonicalIdentifier(value: string): string {
+  return UUID_IDENTIFIER.test(value) ? value.toLowerCase() : value;
+}
+
+function sameIdentifier(received: unknown, expected: string): boolean {
+  return typeof received === 'string' && canonicalIdentifier(received) === canonicalIdentifier(expected);
+}
+
 export function createScheduledScenarioStarter(
   service: SessionService,
   scheduleService: Pick<typeof progressService, 'startSchedule'>,
@@ -11,7 +22,7 @@ export function createScheduledScenarioStarter(
   return createScenarioStarter({
     async createSession(scenarioId) {
       const started = await scheduleService.startSchedule(scheduleId, scenarioId);
-      if (started.scheduleId !== scheduleId) throw new Error('La sesión no corresponde a la práctica agendada.');
+      if (!sameIdentifier(started.scheduleId, scheduleId)) throw new Error('La sesión no corresponde a la práctica agendada.');
       return started;
     },
     getSession: (id, signal) => service.getSession(id, signal),
@@ -26,7 +37,7 @@ export function createScenarioStarter(service: SessionService, makeKey = () => c
   return {
     start(scenarioId: string, language: string, signal?: AbortSignal): Promise<SessionSetup> {
       if (signal?.aborted) return Promise.reject(new Error('La preparación fue cancelada.'));
-      const request = JSON.stringify([scenarioId, language]);
+      const request = JSON.stringify([canonicalIdentifier(scenarioId), language]);
       if (pending) {
         return pending.request === request
           ? pending.promise
@@ -37,7 +48,7 @@ export function createScenarioStarter(service: SessionService, makeKey = () => c
       const promise = (async () => {
         if (!attempt.sessionId) {
           const created = await service.createSession(scenarioId, attempt.key, language);
-          if (created.scenarioId !== scenarioId || typeof created.sessionId !== 'string' || !created.sessionId) {
+          if (!sameIdentifier(created.scenarioId, scenarioId) || typeof created.sessionId !== 'string' || !created.sessionId) {
             throw new Error('La sesión no corresponde al escenario elegido.');
           }
           attempt.sessionId = created.sessionId;
@@ -45,7 +56,7 @@ export function createScenarioStarter(service: SessionService, makeKey = () => c
         if (signal?.aborted) throw new Error('La preparación fue cancelada.');
         const setup = await service.getSession(attempt.sessionId, signal);
         if (signal?.aborted) throw new Error('La preparación fue cancelada.');
-        if (setup.sessionId !== attempt.sessionId || setup.scenarioId !== scenarioId ||
+        if (!sameIdentifier(setup.sessionId, attempt.sessionId) || !sameIdentifier(setup.scenarioId, scenarioId) ||
             !Array.isArray(setup.questions) || !setup.questions.length) {
           throw new Error('No se pudo preparar la sesión del escenario elegido.');
         }
