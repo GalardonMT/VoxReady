@@ -30,7 +30,7 @@ def test_finish_locks_session_and_reuses_active_job_without_new_insert():
     source = function_source("finish_session")
     assert "WITH (UPDLOCK,HOLDLOCK)" in source
     assert "status IN ('running','processing')" in source
-    active_branch = source.index("if current_status in ('analyzing', 'processing')")
+    active_branch = source.index("if current_status == 'analyzing':")
     existing_return = source.index('"analysisId": str(existing_job[0])', active_branch)
     insert = source.index("INSERT INTO analysis_job", active_branch)
     assert existing_return < insert

@@ -16,11 +16,12 @@ from progress_store import _CURRENT_REPORTS_CTE
 
 
 WEEK_SQL = """
-SELECT COUNT_BIG(CASE WHEN finished_at>=? THEN 1 END),
-       COUNT_BIG(CASE WHEN finished_at<? THEN 1 END)
+SELECT COUNT_BIG(CASE WHEN COALESCE(finished_at, updated_at, created_at)>=? THEN 1 END),
+       COUNT_BIG(CASE WHEN COALESCE(finished_at, updated_at, created_at)<? THEN 1 END)
 FROM dbo.[session]
 WHERE status='completed' AND is_deleted=0
-  AND finished_at>=? AND finished_at<?
+  AND COALESCE(finished_at, updated_at, created_at)>=?
+  AND COALESCE(finished_at, updated_at, created_at)<?
 """
 
 # Reuse the progress screen's deterministic selection of one current report.

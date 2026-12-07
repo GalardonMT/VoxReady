@@ -500,7 +500,7 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
                 params = []
 
                 if status == "completed":
-                    query += " AND (s.status = 'completed' OR r.id IS NOT NULL)"
+                    query += " AND s.status = 'completed'"
                 elif status:
                     query += " AND s.status = ?"
                     params.append(status)
@@ -721,6 +721,31 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
     if any(path and path != blob_path for path in (payload.blobPath, payload.video_blob_name)):
         raise HTTPException(422, "La ruta de grabación no corresponde a la sesión.")
 
+    # 0. Validar que la grabación exista y no esté vacía en Azure Blob Storage
+    if STORAGE_CONN_STR:
+        try:
+            blob_service_client = BlobServiceClient.from_connection_string(STORAGE_CONN_STR)
+            blob_client = blob_service_client.get_container_client(CONTAINER_NAME).get_blob_client(blob_path)
+            if not blob_client.exists():
+                raise HTTPException(
+                    status_code=400,
+                    detail="La grabación no se encontró en Storage; sube el video antes de finalizar la sesión.",
+                )
+            blob_props = blob_client.get_blob_properties()
+            if int(getattr(blob_props, "size", 0) or 0) <= 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail="La grabación subida está vacía; no se puede iniciar el análisis.",
+                )
+        except HTTPException:
+            raise
+        except Exception as storage_err:
+            logger.error("No se pudo verificar el blob de grabación para %s: %s", session_id, type(storage_err).__name__)
+            raise HTTPException(
+                status_code=503,
+                detail="No se pudo verificar la grabación en Storage.",
+            ) from None
+
     # 1. Gestionar estado y job en Azure SQL si está configurado
     if SQL_CONN_STR:
         try:
@@ -739,7 +764,7 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
                                 WHERE session_id=? AND status IN ('running','processing')
                                 ORDER BY created_at DESC,id DESC""", session_uuid)
                 existing_job = cur.fetchone()
-                if current_status in ('analyzing', 'processing'):
+                if current_status == 'analyzing':
                     if not existing_job:
                         raise HTTPException(status_code=409, detail="La sesión está en análisis sin un trabajo activo recuperable.")
                     conn.rollback()
@@ -755,16 +780,22 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
 
                 # Crear registro en analysis_job
                 cur.execute("""
-                    INSERT INTO analysis_job (id, session_id, rubric_version_id, status, started_at, created_at, updated_at)
-                    VALUES (?, ?, ?, 'running', SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME())
+                    INSERT INTO analysis_job (
+                        id, session_id, rubric_version_id, status,
+                        is_retryable, attempt_no, started_at, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, 'running', 1, 1, SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME())
                 """, (job_id, session_uuid, rubric_version_id))
 
-                # Transicionar sesión a 'analyzing'
+                # Transicionar sesión a 'analyzing' (finished_at solo se escribe en estados terminales)
                 cur.execute("""
-                    UPDATE session 
-                    SET status = 'analyzing', finished_at = SYSUTCDATETIME(), updated_at = SYSUTCDATETIME()
+                    UPDATE session
+                    SET status = 'analyzing',
+                        recording_blob_path = ?,
+                        recording_uploaded_at = SYSUTCDATETIME(),
+                        updated_at = SYSUTCDATETIME()
                     WHERE id = ? AND user_id = ? AND client_id = ? AND is_deleted = 0
-                """, session_uuid, access['profile']['id'], access['profile']['client_id'])
+                """, blob_path, session_uuid, access['profile']['id'], access['profile']['client_id'])
 
                 # Sincronizar registro de turnos en session_question (sin redundancia de texto)
                 if payload.turns:
@@ -840,6 +871,7 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
     worker_started = await trigger_worker_analysis(trigger_payload)
     if not worker_started:
         logger.warning(f"No se pudo confirmar el inicio del worker HTTP para job {job_id}.")
+        dispatched_to_service_bus = False
         # Fallback de seguridad: si Service Bus está configurado, encolar como contingencia
         if SERVICE_BUS_CONN_STR:
             try:
@@ -864,9 +896,42 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
                     with sb_client.get_queue_sender(queue_name=QUEUE_NAME) as sender:
                         msg = ServiceBusMessage(json.dumps(message_payload), content_type="application/json")
                         sender.send_messages(msg)
+                dispatched_to_service_bus = True
                 logger.info(f"Mensaje de contingencia encolado en Service Bus para sesión {session_id}")
             except Exception as sb_err:
                 logger.warning(f"Fallo en encolado de contingencia Service Bus: {sb_err}")
+
+        if not dispatched_to_service_bus and SQL_CONN_STR:
+            try:
+                conn_str = _normalize_sql_conn_str(SQL_CONN_STR)
+                with pyodbc.connect(conn_str, timeout=10) as conn:
+                    cur = conn.cursor()
+                    cur.execute(
+                        """UPDATE analysis_job
+                           SET status = 'failed',
+                               failure_code = 'worker_dispatch_failed',
+                               failure_reason = 'No se pudo iniciar el worker de análisis ni encolar el respaldo.',
+                               is_retryable = 1,
+                               completed_at = NULL,
+                               updated_at = SYSUTCDATETIME()
+                           WHERE id = ? AND status <> 'completed'""",
+                        job_id,
+                    )
+                    cur.execute(
+                        """UPDATE session
+                           SET status = 'failed',
+                               finished_at = SYSUTCDATETIME(),
+                               updated_at = SYSUTCDATETIME()
+                           WHERE id = ? AND status = 'analyzing' AND is_deleted = 0""",
+                        session_uuid,
+                    )
+                    conn.commit()
+            except Exception as mark_err:
+                logger.error("No se pudo marcar fallo de despacho para sesión %s: %s", session_id, type(mark_err).__name__)
+            raise HTTPException(
+                status_code=503,
+                detail="No se pudo iniciar el análisis; tu grabación quedó resguardada para re-evaluación.",
+            )
 
     return {
         "sessionId": session_id,
@@ -975,10 +1040,15 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
                     s_status = (s_row[0] or "").lower()
                     if s_row[1]:
                         scenario_title = s_row[1]
-                    if s_status in ["created", "analyzing", "processing"]:
+                    if s_status in ("created", "analyzing"):
                         raise HTTPException(
                             status_code=409,
                             detail="El análisis de la sesión no ha finalizado"
+                        )
+                    if s_status == "cancelled":
+                        raise HTTPException(
+                            status_code=410,
+                            detail="La sesión fue cancelada y no tiene informe."
                         )
                     if s_status == "failed":
                         cur.execute("""

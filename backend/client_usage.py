@@ -81,8 +81,8 @@ def get_usage(cursor, client_id, *, days=30, user_id=None, scenario_id=None):
         SELECT
           COUNT_BIG(*) AS totalSessions,
           SUM(CASE WHEN s.status='completed' THEN 1 ELSE 0 END) AS completedSessions,
-          SUM(CASE WHEN s.status IN ('failed','cancelled') THEN 1 ELSE 0 END) AS abandonedSessions,
-          SUM(CASE WHEN s.status NOT IN ('completed','failed','cancelled') THEN 1 ELSE 0 END) AS inProgressSessions,
+          SUM(CASE WHEN s.status='cancelled' THEN 1 ELSE 0 END) AS abandonedSessions,
+          SUM(CASE WHEN s.status IN ('created','analyzing') THEN 1 ELSE 0 END) AS inProgressSessions,
           COALESCE(SUM(CASE WHEN s.status='completed'
             THEN COALESCE(media.durationSeconds,0) ELSE 0 END),0) AS sessionSeconds
         FROM dbo.session s
@@ -420,7 +420,7 @@ def get_spokesperson_detail(cursor, client_id, spokesperson_id, *, days=30):
     cursor.execute(
         """/* client_spokesperson_detail_alerts */
         SELECT
-          SUM(CASE WHEN status IN ('failed','cancelled')
+          SUM(CASE WHEN status='cancelled'
             AND COALESCE(finished_at,updated_at,created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME()) THEN 1 ELSE 0 END)
         FROM dbo.session
         WHERE client_id=? AND user_id=? AND ISNULL(is_deleted,0)=0""",
@@ -514,7 +514,7 @@ def get_spokesperson_sessions(
     client_id = str(client_id)
     spokesperson_id = str(spokesperson_id)
     _spokesperson(cursor, client_id, spokesperson_id)
-    normalized_status = "CASE WHEN s.status='completed' THEN 'completed' WHEN s.status IN ('failed','cancelled') THEN 'abandoned' ELSE 'in_progress' END"
+    normalized_status = "CASE WHEN s.status='completed' THEN 'completed' WHEN s.status='cancelled' THEN 'abandoned' ELSE 'in_progress' END"
     status_sql = f" AND {normalized_status}=?" if status != "all" else ""
     scenario_sql = " AND s.scenario_id=?" if scenario_id else ""
     search = query.strip()
