@@ -69,10 +69,12 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
   const [consentError, setConsentError] = useState('');
   const lifetime = useRef({ active: false });
   const consentPending = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const scope = { active: true };
     lifetime.current = scope;
+    heading.current?.focus();
     return () => { scope.active = false; };
   }, []);
 
@@ -461,6 +463,10 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
 
   return (
     <div className="canvas-content">
+      <header style={{ marginBottom: 20 }}>
+        <h1 ref={heading} tabIndex={-1} style={{ fontSize: 24, lineHeight: 1.4, margin: '0 0 8px' }}>{d.title}</h1>
+        <p style={{ fontSize: 13, lineHeight: 1.6 }}>{d.sub}</p>
+      </header>
       {/* Canvas invisible para el cálculo de luminosidad */}
       <canvas ref={canvasRef} style={{ display: 'none' }} />
 
