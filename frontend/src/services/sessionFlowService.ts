@@ -19,6 +19,12 @@ export interface ScenarioPage {
   total: number;
 }
 
+export interface ScenarioDetail extends CatalogScenario {
+  optics: 'empathetic' | 'formal' | 'technical';
+  keyMessages: string[];
+  redLines: string[];
+}
+
 export interface FollowUpPolicy {
   difficulty: 'basic' | 'intermediate' | 'hard';
   enabled: boolean;
@@ -45,8 +51,22 @@ export const sessionFlowService = {
     query.set('pageSize', String(filters.pageSize ?? 20));
     return apiFetch<ScenarioPage>(`/scenarios?${query}`);
   },
-  getScenario(id: string) {
-    return apiFetch<CatalogScenario>(`/scenarios/${encodeURIComponent(id)}`);
+  async getScenario(id: string, signal?: AbortSignal): Promise<ScenarioDetail> {
+    const detail = await apiFetch<ScenarioDetail>(`/scenarios/${encodeURIComponent(id)}`, { signal, cache: 'no-store' });
+    if (!detail || typeof detail.id !== 'string' || !detail.id ||
+        typeof detail.title !== 'string' || typeof detail.context !== 'string' ||
+        !['health', 'reputational', 'operational'].includes(detail.category) ||
+        !['basic', 'intermediate', 'hard'].includes(detail.difficulty) ||
+        typeof detail.audience !== 'string' ||
+        !Number.isFinite(detail.estimatedMinutes) || detail.estimatedMinutes <= 0 ||
+        !Number.isInteger(detail.questionCount) || detail.questionCount < 0 ||
+        !Array.isArray(detail.languages) || !detail.languages.every(item => typeof item === 'string') ||
+        !['empathetic', 'formal', 'technical'].includes(detail.optics) ||
+        !Array.isArray(detail.keyMessages) || !detail.keyMessages.every(item => typeof item === 'string') ||
+        !Array.isArray(detail.redLines) || !detail.redLines.every(item => typeof item === 'string')) {
+      throw new Error('El detalle del escenario no está disponible.');
+    }
+    return detail;
   },
   createSession(scenarioId: string, idempotencyKey: string, language: string) {
     return apiFetch<{ sessionId: string; scenarioId: string; status: string; questionCount: number }>('/sessions', {
@@ -55,8 +75,8 @@ export const sessionFlowService = {
       body: JSON.stringify({ scenarioId, language })
     });
   },
-  getSession(id: string) {
-    return apiFetch<SessionSetup>(`/sessions/${encodeURIComponent(id)}`);
+  getSession(id: string, signal?: AbortSignal) {
+    return apiFetch<SessionSetup>(`/sessions/${encodeURIComponent(id)}`, { signal, cache: 'no-store' });
   },
   async prepareSession(scenarioId: string, idempotencyKey: string, language: string) {
     await sessionFlowService.getScenario(scenarioId);

@@ -90,7 +90,7 @@ export const pt = {
       noArea: "Sem dados",
       progressError: "Não foi possível carregar seu progresso.",
       sugT: "Cenários praticados recentemente",
-      sugHelp: "Seus dois cenários distintos mais recentes. Você pode iniciar outra prática diretamente daqui.",
+      sugHelp: "Seus dois cenários distintos mais recentes. Revise os detalhes antes de continuar para o consentimento e a prática.",
       catalog: "Ver catálogo completo →",
       loading: "Carregando suas práticas…",
       loadingHelp: "Preparando seus resultados, cenários e microlições.",

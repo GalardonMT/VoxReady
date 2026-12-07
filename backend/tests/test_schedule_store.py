@@ -299,7 +299,8 @@ def test_cancel_is_status_update_not_delete(cursor):
     assert cursor.execute.call_args_list[-1].args[1:] == (SCHEDULE_ID, USER_ID, CLIENT_ID)
 
 
-def test_start_creates_and_links_one_spanish_session_atomically(monkeypatch, cursor):
+@pytest.mark.parametrize('expected_scenario_id', [None, SCENARIO_ID, SCENARIO_ID.upper()])
+def test_start_creates_and_links_one_spanish_session_atomically(monkeypatch, cursor, expected_scenario_id):
     cursor.fetchone.return_value = (
         SCHEDULE_ID, "scheduled", SCENARIO_ID, None,
         None, None, None, None,
@@ -316,7 +317,7 @@ def test_start_creates_and_links_one_spanish_session_atomically(monkeypatch, cur
     create = MagicMock(return_value=(created, SESSION_ID))
     monkeypatch.setattr(schedule_store.spokesperson_store, "create_session_in_transaction", create)
 
-    result = schedule_store.start_schedule("test-db", {}, SCHEDULE_ID)
+    result = schedule_store.start_schedule("test-db", {}, SCHEDULE_ID, expected_scenario_id=expected_scenario_id)
 
     assert result["sessionId"] == "session-public-1"
     assert result["scheduleId"] == SCHEDULE_ID
@@ -334,6 +335,23 @@ def test_start_creates_and_links_one_spanish_session_atomically(monkeypatch, cur
     update = cursor.execute.call_args_list[-1]
     assert "status='scheduled' AND session_id IS NULL AND scenario_id=?" in update.args[0]
     assert update.args[1:] == (SESSION_ID, SCHEDULE_ID, USER_ID, CLIENT_ID, SCENARIO_ID)
+
+
+@pytest.mark.parametrize('current_scenario,linked_scenario', [
+    (REPORT_ID, None), (REPORT_ID, REPORT_ID), (SCENARIO_ID, REPORT_ID),
+])
+def test_start_rejects_a_different_scenario_before_any_session_write(monkeypatch, cursor, current_scenario, linked_scenario):
+    cursor.fetchone.return_value = (
+        SCHEDULE_ID, 'scheduled', current_scenario, SESSION_ID if linked_scenario else None,
+        SESSION_ID if linked_scenario else None, linked_scenario, 'created', 'session-public-1',
+    )
+    create = MagicMock()
+    monkeypatch.setattr(schedule_store.spokesperson_store, 'create_session_in_transaction', create)
+    with pytest.raises(HTTPException) as error:
+        schedule_store.start_schedule('test-db', {}, SCHEDULE_ID, expected_scenario_id=SCENARIO_ID)
+    assert error.value.status_code == 409
+    create.assert_not_called()
+    assert not any('UPDATE dbo.schedule' in call.args[0] for call in cursor.execute.call_args_list)
 
 
 def test_start_double_click_returns_already_linked_session(monkeypatch, cursor):

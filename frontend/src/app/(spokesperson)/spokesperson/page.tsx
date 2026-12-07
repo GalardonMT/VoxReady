@@ -20,9 +20,10 @@ import { PlatformHeader } from '../../../components/common/PlatformHeader';
 import { SectionNavigation, type SectionNavigationItem } from '../../../components/common/SectionNavigation';
 
 export default function SpokespersonPage() {
+  const { user } = useAuth();
   return (
     <ProtectedRoute allowedRoles={['spokesperson']}>
-      <SpokespersonContent />
+      <SpokespersonContent key={`${user?.userId ?? ''}:${user?.clientId ?? ''}`} />
     </ProtectedRoute>
   );
 }
@@ -34,7 +35,9 @@ function SpokespersonContent() {
   const [voceroScreen, setVoceroScreen] = useState<VoceroScreen>('u1');
   const [selectedLesson, setSelectedLesson] = useState<string>('');
   const [lessonReturnScreen, setLessonReturnScreen] = useState<VoceroScreen>('u1');
-  const [practiceScenarioId, setPracticeScenarioId] = useState<string | null>(null);
+  const [practiceEntry, setPracticeEntry] = useState<{
+    scenarioId: string; scheduleId?: string; userId: string; clientId: string | null;
+  } | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string>('session-crisis-001');
   const [activeScenarioId, setActiveScenarioId] = useState<string>('crisis-voceria-01');
 
@@ -59,13 +62,15 @@ function SpokespersonContent() {
       : null;
 
   if (!user) return null; // guaranteed by ProtectedRoute
+  const entry = practiceEntry?.userId === user.userId && practiceEntry.clientId === user.clientId ? practiceEntry : null;
 
   const handleVoceroNavigate = (screen: VoceroScreen, extra?: string) => {
     if (screen === 'lesson') {
       if (voceroScreen !== 'lesson') setLessonReturnScreen(voceroScreen);
       setSelectedLesson(extra ?? '');
     }
-    if (screen === 'u2') setPracticeScenarioId(extra || null);
+    if (screen === 'u2') setPracticeEntry(extra
+      ? { scenarioId: extra, userId: user.userId, clientId: user.clientId } : null);
     if (extra && (screen === 'u8' || screen === 'u6')) {
       setActiveSessionId(extra);
     }
@@ -139,11 +144,12 @@ function SpokespersonContent() {
       />
 
       <main className="canvas">
-        {voceroScreen === 'u1' && <HomePracticeView key={`${user.userId}:${user.clientId}`} onNavigate={handleVoceroNavigate} onSessionStart={handleSessionSelected} />}
+        {voceroScreen === 'u1' && <HomePracticeView key={`${user.userId}:${user.clientId}`} onNavigate={handleVoceroNavigate} />}
         {voceroScreen === 'u2' && (
           <ScenarioCatalog
-            key={`${user.userId}:${user.clientId}`}
-            focusScenarioId={practiceScenarioId}
+            key={`${user.userId}:${user.clientId}:${entry?.scenarioId ?? ''}:${entry?.scheduleId ?? ''}`}
+            initialScenarioId={entry?.scenarioId}
+            scheduleId={entry?.scheduleId}
             onNavigate={handleVoceroNavigate}
             onSelected={handleSessionSelected}
           />
@@ -204,11 +210,10 @@ function SpokespersonContent() {
         {voceroScreen === 'u7' && (
           <ProgressView
             onNavigate={handleVoceroNavigate}
-            onSessionStart={(setup) => {
-              setSelectedSession({ setup, userId: user.userId, clientId: user.clientId });
-              setActiveSessionId(setup.sessionId);
-              setActiveScenarioId(setup.scenarioId);
-              setVoceroScreen('u3');
+            onReviewScenario={(item) => {
+              if (item.status !== 'scheduled' || !item.scenario?.available) return;
+              setPracticeEntry({ scenarioId: item.scenario.id, scheduleId: item.id, userId: user.userId, clientId: user.clientId });
+              setVoceroScreen('u2');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           />

@@ -1,11 +1,9 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../context/I18nContext';
-import { useAuth } from '../../context/AuthContext';
 import { progressService, type ProgressResponse } from '../../services/progressService';
 import { sessionService } from '../../services/sessionService';
-import { sessionFlowService, type SessionSetup } from '../../services/sessionFlowService';
 import { microlessonService } from '../../services/microlessonService';
 import { areaLabel } from '../../services/progressModel';
 import { recentDistinctScenarios, weakestArea } from '../../services/homePracticeModel';
@@ -25,12 +23,10 @@ export type VoceroScreen =
 
 interface HomePracticeViewProps {
   onNavigate: (screen: VoceroScreen, extra?: string) => void;
-  onSessionStart: (setup: SessionSetup) => void;
 }
 
-export const HomePracticeView: React.FC<HomePracticeViewProps> = ({ onNavigate, onSessionStart }) => {
+export const HomePracticeView: React.FC<HomePracticeViewProps> = ({ onNavigate }) => {
   const { t, lang } = useI18n();
-  const { user } = useAuth();
   const d = t.L.u1;
   const [progress, setProgress] = useState<ProgressResponse | null>(null);
   const [sessions, setSessions] = useState<SessionHistoryItem[]>([]);
@@ -39,9 +35,6 @@ export const HomePracticeView: React.FC<HomePracticeViewProps> = ({ onNavigate, 
   const [progressError, setProgressError] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   const [lessonsError, setLessonsError] = useState(false);
-  const [pendingScenarioId, setPendingScenarioId] = useState<string | null>(null);
-  const [practiceError, setPracticeError] = useState<{ scenarioId: string; message: string } | null>(null);
-  const pendingKey = useRef<{ scenarioId: string; key: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -69,24 +62,6 @@ export const HomePracticeView: React.FC<HomePracticeViewProps> = ({ onNavigate, 
   const formatDate = (value: string) => new Intl.DateTimeFormat(lang, {
     day: 'numeric', month: 'short', year: 'numeric',
   }).format(new Date(value));
-
-  const practiceAgain = async (scenarioId: string) => {
-    if (!user || pendingScenarioId) return;
-    setPendingScenarioId(scenarioId);
-    setPracticeError(null);
-    if (pendingKey.current?.scenarioId !== scenarioId) {
-      pendingKey.current = { scenarioId, key: crypto.randomUUID() };
-    }
-    try {
-      const setup = await sessionFlowService.prepareSession(scenarioId, pendingKey.current.key, user.preferredLanguage);
-      pendingKey.current = null;
-      onSessionStart(setup);
-    } catch (cause) {
-      setPracticeError({ scenarioId, message: cause instanceof Error ? cause.message : d.practiceAgainError });
-    } finally {
-      setPendingScenarioId(null);
-    }
-  };
 
   if (loading) {
     return <div className="canvas-content"><SpokespersonLoadingView title={d.loading} description={d.loadingHelp} /></div>;
@@ -170,10 +145,9 @@ export const HomePracticeView: React.FC<HomePracticeViewProps> = ({ onNavigate, 
                 <span className="tagm">{d.lastPractice}: {formatDate(scenario.practicedAt ?? scenario.createdAt)}</span>
                 {scenario.hasReport && <span className="tagm">{d.score}: {scenario.overallScore}</span>}
               </div>
-              {practiceError?.scenarioId === scenario.scenarioId && <p role="alert" style={{ color: 'var(--danger)' }}>{practiceError.message}</p>}
-              <button type="button" className="btn pri" disabled={pendingScenarioId !== null}
-                onClick={() => void practiceAgain(scenario.scenarioId)}>
-                {pendingScenarioId === scenario.scenarioId ? d.practiceAgainBusy : d.practiceAgain}
+              <button type="button" className="btn pri"
+                onClick={() => onNavigate('u2', scenario.scenarioId)}>
+                {d.practiceAgain}
               </button>
             </div>
           ))}

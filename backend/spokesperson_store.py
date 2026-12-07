@@ -31,9 +31,16 @@ def scenario_uuid(value):
     return store.uid(value)
 
 
-def visible_scenarios(cursor, profile, scenario_id=None):
-    sql = """SELECT s.id,s.title,t.context,s.category,t.audience,s.difficulty,
-             s.estimated_minutes AS estimatedMinutes,s.question_count AS questionCount
+def visible_scenarios(cursor, profile, scenario_id=None, *, include_detail=False):
+    detail_columns = ',t.optics' if include_detail else ''
+    # Mismo conjunto que create_session_in_transaction: las asignaciones activas
+    # conservan preguntas que fueron retiradas del banco maestro.
+    sql = f"""SELECT s.id,s.title,t.context,s.category,t.audience,s.difficulty,
+             s.estimated_minutes AS estimatedMinutes,
+             (SELECT COUNT(*) FROM dbo.scenario_question sq
+              JOIN dbo.question q ON q.id=sq.question_id
+              WHERE sq.scenario_id=s.id AND sq.status='active') AS questionCount
+             {detail_columns}
              FROM dbo.scenario s JOIN dbo.topic t ON t.id=s.topic_id
              JOIN dbo.client c ON c.id=s.client_id
              WHERE s.client_id=? AND s.status='active' AND t.status='active'
@@ -66,10 +73,25 @@ def list_catalog(connection_string, claims, category='', query='', page=1, page_
 def scenario_detail(connection_string, claims, scenario_id):
     with store.database(connection_string) as cursor:
         profile = store.resolve_user(cursor, claims)
-        scenarios = visible_scenarios(cursor, profile, scenario_id)
+        scenarios = visible_scenarios(cursor, profile, scenario_id, include_detail=True)
         if not scenarios:
             raise HTTPException(404, 'Escenario no disponible para tu empresa.')
-        return scenarios[0]
+        detail = scenarios[0]
+        for table, field in (('topic_key_message', 'keyMessages'), ('topic_red_line', 'redLines')):
+            # La empresa y la disponibilidad se comprueban también al leer los
+            # mensajes; nunca se usa el detalle administrativo con sus preguntas.
+            cursor.execute(f"""SELECT message.text FROM dbo.[{table}] message
+                              JOIN dbo.topic t ON t.id=message.topic_id
+                              JOIN dbo.scenario s ON s.topic_id=t.id
+                              JOIN dbo.client c ON c.id=s.client_id
+                              WHERE s.id=? AND s.client_id=?
+                                AND s.status='active' AND t.status='active' AND c.status='active'
+                                AND s.is_deleted=0 AND t.is_deleted=0 AND c.is_deleted=0
+                                AND message.status='active'
+                              ORDER BY message.sort_order,message.id""",
+                           detail['id'], profile['client_id'])
+            detail[field] = [row[0] for row in cursor.fetchall()]
+        return detail
 
 
 def owned_session(cursor, profile, session_id):

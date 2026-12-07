@@ -347,7 +347,7 @@ def cancel_schedule(connection_string, claims, schedule_id):
         return {"id": _uuid_text(current[0]), "status": "cancelled"}
 
 
-def start_schedule(connection_string, claims, schedule_id):
+def start_schedule(connection_string, claims, schedule_id, *, expected_scenario_id=None):
     """Crea y vincula una sesión a una cita en una única transacción.
 
     El bloqueo de aplicación hace idempotentes los dobles clics. La
@@ -358,6 +358,8 @@ def start_schedule(connection_string, claims, schedule_id):
         schedule_id = str(uuid.UUID(str(schedule_id)))
     except (TypeError, ValueError, AttributeError):
         raise HTTPException(404, "Agenda no encontrada.") from None
+    if expected_scenario_id is not None:
+        expected_scenario_id = store.uid(expected_scenario_id)
 
     with store.database(connection_string) as cursor:
         profile = _spokesperson(cursor, claims)
@@ -384,6 +386,11 @@ def start_schedule(connection_string, claims, schedule_id):
         scheduled = cursor.fetchone()
         if scheduled is None:
             raise HTTPException(404, "Agenda no encontrada.")
+        if expected_scenario_id is not None and (
+            str(scheduled[2]).lower() != expected_scenario_id
+            or (scheduled[4] is not None and str(scheduled[5]).lower() != expected_scenario_id)
+        ):
+            raise HTTPException(409, "El escenario de la práctica agendada cambió. Vuelve a revisar sus detalles.")
 
         if scheduled[3] is not None:
             if scheduled[4] is None:
