@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../../context/I18nContext';
 import { VoceroScreen } from './HomePracticeView';
-import { sessionFlowService, type CatalogScenario, type SessionSetup } from '../../services/sessionFlowService';
+import { sessionFlowService, type CatalogScenario } from '../../services/sessionFlowService';
 import { sessionService } from '../../services/sessionService';
 import type { MicrolessonRecommendations, SessionHistoryItem } from '../../types/api';
 import { microlessonService } from '../../services/microlessonService';
@@ -25,7 +25,7 @@ import { SpokespersonLoadingView } from './SpokespersonLoadingView';
 
 interface ProgressViewProps {
   onNavigate: (screen: VoceroScreen, extra?: string) => void;
-  onSessionStart: (setup: SessionSetup) => void;
+  onReviewScenario: (item: ScheduleItem) => void;
 }
 
 const MONTHS = [
@@ -67,7 +67,7 @@ function colorForArea(area: ProgressArea, index: number): string {
   return known[area.areaKey.toLowerCase()] ?? COLORS[index % COLORS.length];
 }
 
-export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onSessionStart }) => {
+export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReviewScenario }) => {
   const { t } = useI18n();
   const d = t.L.u7;
   const today = useMemo(() => new Date(), []);
@@ -297,17 +297,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onSessio
     }
   };
 
-  const startSchedule = async (item: ScheduleItem) => {
-    setBusyId(item.id);
-    setActionError('');
-    try {
-      const started = await progressService.startSchedule(item.id);
-      onSessionStart(await sessionFlowService.getSession(started.sessionId));
-    } catch (error) {
-      setActionError(errorText(error));
-    } finally {
-      setBusyId('');
-    }
+  const reviewSchedule = (item: ScheduleItem) => {
+    if (item.status === 'scheduled' && item.scenario?.available && busyId !== item.id) onReviewScenario(item);
   };
 
   if (progressLoading) {
@@ -471,7 +462,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onSessio
               busyId={busyId}
               onEdit={editSchedule}
               onCancel={cancelSchedule}
-              onStart={startSchedule}
+              onStart={reviewSchedule}
               onReport={(sessionId) => onNavigate('u6', sessionId)}
             />
           )}
@@ -1014,7 +1005,7 @@ function DayPanel({ date, schedules, sessions, overdueBefore, busyId, onEdit, on
         <div className="progress-actions">
           <button type="button" className="btn" onClick={() => onEdit(item)}>Editar</button>
           <button type="button" className="btn" disabled={busyId === item.id} onClick={() => onCancel(item)}>Cancelar</button>
-          <button type="button" className="btn pri" disabled={!item.scenario?.available || busyId === item.id} onClick={() => onStart(item)}>{busyId === item.id ? 'Iniciando…' : 'Iniciar práctica'}</button>
+          <button type="button" className="btn pri" disabled={!item.scenario?.available || busyId === item.id} onClick={() => onStart(item)}>Ver escenario</button>
         </div>
       </div>
     ))}

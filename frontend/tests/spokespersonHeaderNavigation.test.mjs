@@ -14,8 +14,8 @@ const compiled = ts.transpileModule(`${source}\nexport { SpokespersonContent };`
 
 // Exercise the actual page's header callbacks with controlled practice state.
 // Media capture and backend calls belong to child views and are not mounted here.
-function page(screen = 'u4', pendingNav = null) {
-  const values = [screen, '', 'u1', null, 'session', 'scenario', pendingNav, null];
+function page(screen = 'u4', pendingNav = null, practiceEntry = null, actor = {}) {
+  const values = [screen, '', 'u1', practiceEntry, 'session', 'scenario', pendingNav, null];
   const changes = new Map();
   let stateIndex = 0;
   const routes = [];
@@ -28,7 +28,7 @@ function page(screen = 'u4', pendingNav = null) {
     react: mockReact,
     'next/navigation': { useRouter: () => ({ push: route => routes.push(route) }) },
     '../../../context/AuthContext': { useAuth: () => ({
-      user: { userId: 'preview', clientId: 'client', displayName: 'Vocero', initials: 'V' },
+      user: { userId: 'preview', clientId: 'client', displayName: 'Vocero', initials: 'V', ...actor },
       logout: () => { logouts++; },
     }) },
   };
@@ -48,7 +48,10 @@ function page(screen = 'u4', pendingNav = null) {
   const children = React.Children.toArray(tree.props.children);
   const header = children.find(child => child.type === components.get('PlatformHeader')).props;
   const modal = children.find(child => child.type === components.get('CancelExerciseModal')).props;
-  return { header, modal, changes, routes, logouts: () => logouts };
+  const main = children.find(child => child.type === 'main');
+  const views = React.Children.toArray(main.props.children);
+  const view = name => views.find(child => child.type === components.get(name))?.props;
+  return { header, modal, changes, routes, view, actorKey: compiledModule.exports.default().props.children.key, logouts: () => logouts };
 }
 
 test('active practice intercepts section, home and logout actions from the shared header', () => {
@@ -62,6 +65,48 @@ test('active practice intercepts section, home and logout actions from the share
     assert.equal(p.changes.has(0), false);
     assert.equal(p.logouts(), 0);
     assert.deepEqual(p.routes, []);
+  }
+});
+
+test('the full practice state is remounted when the actor or company changes', () => {
+  const initial = page().actorKey;
+  assert.notEqual(page('u1', null, null, { userId: 'other-user' }).actorKey, initial);
+  assert.notEqual(page('u1', null, null, { clientId: 'other-company' }).actorKey, initial);
+  assert.equal(page().actorKey, initial);
+});
+
+test('microlessons route to scenario detail without selecting a session', () => {
+  const p = page('lesson');
+  p.view('LessonView').onPracticeScenario('scenario-a');
+  assert.equal(p.changes.get(0), 'u2');
+  assert.equal(p.changes.has(7), false);
+  const catalog = page('u2', null, p.changes.get(3)).view('ScenarioCatalog');
+  assert.equal(catalog.initialScenarioId, 'scenario-a');
+  assert.equal(catalog.scheduleId, undefined);
+});
+
+test('scheduled review carries the appointment into detail and consent waits for confirmed setup', () => {
+  const p = page('u7');
+  p.view('ProgressView').onReviewScenario({ id: 'schedule-a', status: 'scheduled', scenario: { id: 'scenario-a', available: true } });
+  assert.equal(p.changes.get(0), 'u2');
+  assert.equal(p.changes.has(7), false);
+  const detail = page('u2', null, p.changes.get(3));
+  const catalog = detail.view('ScenarioCatalog');
+  assert.equal(catalog.initialScenarioId, 'scenario-a');
+  assert.equal(catalog.scheduleId, 'schedule-a');
+  catalog.onSelected({ sessionId: 'session-a', scenarioId: 'scenario-a' });
+  assert.equal(detail.changes.get(0), 'u3');
+  assert.equal(detail.changes.get(7).setup.sessionId, 'session-a');
+});
+
+test('unavailable appointments and entries belonging to a different actor are ignored', () => {
+  const p = page('u7');
+  p.view('ProgressView').onReviewScenario({ id: 'schedule-a', status: 'scheduled', scenario: { id: 'scenario-a', available: false } });
+  assert.equal(p.changes.has(0), false);
+  for (const actor of [{ userId: 'other', clientId: 'client' }, { userId: 'preview', clientId: 'other' }]) {
+    const catalog = page('u2', null, { scenarioId: 'scenario-a', scheduleId: 'schedule-a', ...actor }).view('ScenarioCatalog');
+    assert.equal(catalog.initialScenarioId, undefined);
+    assert.equal(catalog.scheduleId, undefined);
   }
 });
 

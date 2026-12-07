@@ -30,6 +30,7 @@ import client_scenarios as client_scenario_store
 import client_usage
 import master_dashboard_store
 from schemas.master_dashboard import MasterDashboardResponse
+from schemas.scenario import ScenarioDetailResponse, ScenarioPageResponse
 from labeling_api import create_labeling_router, LabelingProblem
 
 # Cargar variables de entorno locales si existen
@@ -192,12 +193,12 @@ class ConsentRequest(BaseModel):
 
 try:
     from schemas.session import TurnInterval, FinishSessionRequest, WorkerTriggerPayload
-    from schemas.schedule import ScheduleCreateRequest, ScheduleUpdateRequest
+    from schemas.schedule import ScheduleCreateRequest, ScheduleStartRequest, ScheduleUpdateRequest
     from services.worker_client import trigger_worker_analysis
     from services.ai_inference import FollowUpInput, FollowUpResponse, get_ai_inference_service
 except (ImportError, ValueError):
     from backend.schemas.session import TurnInterval, FinishSessionRequest, WorkerTriggerPayload
-    from backend.schemas.schedule import ScheduleCreateRequest, ScheduleUpdateRequest
+    from backend.schemas.schedule import ScheduleCreateRequest, ScheduleStartRequest, ScheduleUpdateRequest
     from backend.services.worker_client import trigger_worker_analysis
     from backend.services.ai_inference import FollowUpInput, FollowUpResponse, get_ai_inference_service
 
@@ -389,20 +390,24 @@ def cancel_my_schedule(schedule_id: str, user: dict = Depends(verify_token)):
 
 @app.post("/me/schedule/{schedule_id}/start", status_code=201)
 @app.post("/v1/me/schedule/{schedule_id}/start", status_code=201)
-def start_my_scheduled_practice(schedule_id: str, user: dict = Depends(verify_token)):
+def start_my_scheduled_practice(schedule_id: str, user: dict = Depends(verify_token), payload: ScheduleStartRequest | None = None):
+    if payload is not None:
+        return schedule_store.start_schedule(SQL_CONN_STR, user, schedule_id, expected_scenario_id=str(payload.scenario_id))
     return schedule_store.start_schedule(SQL_CONN_STR, user, schedule_id)
 
 
-@app.get("/scenarios")
-@app.get("/v1/scenarios")
-def list_scenarios(category: str = "", q: str = "", page: int = 1, pageSize: int = 20, user: dict = Depends(verify_token)):
+@app.get("/scenarios", response_model=ScenarioPageResponse)
+@app.get("/v1/scenarios", response_model=ScenarioPageResponse)
+def list_scenarios(response: Response, category: str = "", q: str = "", page: int = 1, pageSize: int = 20, user: dict = Depends(verify_token)):
+    response.headers['Cache-Control'] = 'private, no-store'
     if page < 1 or pageSize < 1 or pageSize > 100:
         raise HTTPException(422, "Invalid pagination")
     return spokesperson_store.list_catalog(SQL_CONN_STR, user, category, q, page, pageSize)
 
-@app.get("/scenarios/{scenario_id}")
-@app.get("/v1/scenarios/{scenario_id}")
-def get_scenario(scenario_id: str, user: dict = Depends(verify_token)):
+@app.get("/scenarios/{scenario_id}", response_model=ScenarioDetailResponse)
+@app.get("/v1/scenarios/{scenario_id}", response_model=ScenarioDetailResponse)
+def get_scenario(scenario_id: str, response: Response, user: dict = Depends(verify_token)):
+    response.headers['Cache-Control'] = 'private, no-store'
     return spokesperson_store.scenario_detail(SQL_CONN_STR, user, scenario_id)
 
 

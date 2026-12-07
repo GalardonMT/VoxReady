@@ -13,6 +13,12 @@ class ScheduleCreateRequest(BaseModel):
     scenario_id: UUID = Field(alias="scenarioId")
 
 
+class ScheduleStartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    scenario_id: UUID = Field(alias="scenarioId")
+
+
 class ScheduleUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
