@@ -213,6 +213,57 @@ Después de activar al administrador, volver desde Accesos pendientes o pulsar
 que entrega `hasActiveAdmin` y después el frontend; si falta ese campo, los botones
 permanecen deshabilitados. Este ajuste no requiere una migración adicional.
 
+## Gestión de usuarios y nuevos maestros
+
+En el panel maestro, **Usuarios** reúne Clientes, Voceros y Maestros. Clientes
+conserva la gestión de empresas y sus administradores; Voceros permite seleccionar
+una empresa y consultar o preparar sus invitaciones. **Invitar vocero** abre los
+accesos de esa empresa con las opciones Vocero y Administrador cliente, incluso
+si todavía no tiene un administrador activo. **Ver voceros** requiere que el
+administrador cliente haya activado su acceso. Maestros lista las cuentas
+globales existentes y permite crear invitaciones sin empresa asignada.
+
+Solo un `master_config` autorizado puede crear o reemplazar invitaciones de
+maestros. La persona invitada elige su cuenta con Entra y recibe acceso global
+al activar. El flujo exige confirmar el alcance antes de crear el acceso,
+generar/reemplazar el enlace, copiarlo y activarlo. El envío es manual; no se
+envían correos automáticamente. El rol de perfiles existentes no se modifica.
+
+La función requiere la migración aditiva `backend/migrations/004_master_access.sql`,
+que crea únicamente `dbo.master_access`, con claves, restricciones e índice único
+para hashes de tokens. No crea usuarios, no cambia roles ni modifica las tablas
+de invitaciones de clientes. No se ejecuta al arrancar la aplicación.
+
+Después de revisar el destino y la recuperación de la base, ejecutar en la
+consola del contenedor del backend actualizado, reemplazando el nombre de la base:
+
+```sh
+python scripts/prepare_master_access.py --apply --expected-database NOMBRE_DE_LA_BASE
+python scripts/prepare_master_access.py --verify-only
+```
+
+`--verify-only` consulta metadatos sin escribir. `--apply` exige que `DB_NAME()`
+coincida con el destino indicado y rechaza reemplazar una tabla ya existente.
+Para una tabla ya creada, usar solo `--verify-only`.
+
+Publicar primero el backend y después el frontend, manteniendo el alta de maestros
+deshabilitada durante el despliegue. Tras obtener `MASTER_ACCESS_SCHEMA_OK` y tener
+ambos componentes actualizados, configurar en el backend:
+
+```env
+VOXREADY_MASTER_ACCESS_ENABLED=true
+```
+
+También deben estar habilitadas las invitaciones y la identidad Entra existentes.
+El valor predeterminado es `false`: con la función deshabilitada o sin su esquema,
+se pueden consultar los maestros existentes, pero no crear nuevos accesos.
+La activación exige también la confirmación explícita del acceso global en la API;
+un frontend antiguo no puede activar maestros sin esa confirmación. Los enlaces usan
+el mismo `NEXT_PUBLIC_INVITATION_BASE_URL` y duran 48 horas, son de un solo uso y
+se invalidan al reemplazarlos. Probar con una identidad nueva autorizada y verificar
+que llega al panel maestro; una cuenta con perfil previo recibe un conflicto y
+conserva su rol.
+
 ## 📄 Licencia
 
 Este proyecto es propiedad confidencial de desarrollo para la plataforma **VoxReady**.

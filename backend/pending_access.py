@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, field_validator, model_validator
 
 import client_store
 import entra_access
@@ -64,6 +64,10 @@ class InvitationIssueRequest(BaseModel):
     allowAccountChoice: bool = False
 
 
+class InvitationCompletionRequest(InvitationRequest):
+    acknowledgeGlobalAccess: StrictBool = False
+
+
 def require_enabled():
     if os.getenv('VOXREADY_PENDING_ACCESS_ENABLED', 'false').lower() != 'true':
         raise HTTPException(503, 'Los accesos pendientes aún no están habilitados.')
@@ -76,7 +80,7 @@ def token_digest(token):
 def serialize(row):
     item = dict(row)
     for key in ('id', 'clientId'):
-        item[key] = str(item[key])
+        item[key] = str(item[key]) if item[key] is not None else None
     for key in ('createdAt', 'expiresAt', 'usedAt'):
         value = item.get(key)
         if isinstance(value, datetime):
@@ -235,6 +239,7 @@ def inspect_invitation(cursor, token):
 
 
 def create_router(*, verify_token_dependency, database_factory):
+    import master_access
     router = APIRouter(tags=['pending-access'])
 
     def no_store(response: Response):
@@ -267,11 +272,18 @@ def create_router(*, verify_token_dependency, database_factory):
                                     allow_account_choice=bool(payload and payload.allowAccountChoice))
 
     router.include_router(master)
+    router.include_router(master_access.create_router(require_master=require_master,
+        database_factory=database_factory, no_store=no_store))
 
     @router.post('/api/access-invitations/inspect', dependencies=[Depends(require_enabled), Depends(no_store)])
     def inspect(payload: InvitationRequest):
         with database_factory() as cursor:
-            return inspect_invitation(cursor, payload.token)
+            try:
+                return inspect_invitation(cursor, payload.token)
+            except HTTPException as error:
+                if error.status_code != 404:
+                    raise
+                return master_access.inspect_invitation(cursor, payload.token)
 
     @router.get('/api/access-invitations/identity-status', dependencies=[Depends(no_store)])
     def identity_status(identity=Depends(entra_access.require_identity)):
@@ -288,10 +300,16 @@ def create_router(*, verify_token_dependency, database_factory):
             raise HTTPException(503, 'Falta confirmar el contrato Entra y las cuentas existentes. La activación continúa bloqueada.')
 
     @router.post('/api/access-invitations/complete', dependencies=[Depends(require_activation), Depends(no_store)])
-    def complete(payload: InvitationRequest, identity=Depends(entra_access.require_identity)):
+    def complete(payload: InvitationCompletionRequest, identity=Depends(entra_access.require_identity)):
         with database_factory() as cursor:
-            return complete_with_verified_profile(cursor, payload.token,
-                bind_verified_profile=lambda tx, access: entra_access.bind_profile(
-                    tx, access, identity, entra_access.activation_email(identity, access)))
+            try:
+                return complete_with_verified_profile(cursor, payload.token,
+                    bind_verified_profile=lambda tx, access: entra_access.bind_profile(
+                        tx, access, identity, entra_access.activation_email(identity, access)))
+            except HTTPException as error:
+                if error.status_code != 404 or not master_access.enabled():
+                    raise
+                return master_access.complete_invitation(cursor, payload.token, identity,
+                    acknowledge_global_access=payload.acknowledgeGlobalAccess)
 
     return router

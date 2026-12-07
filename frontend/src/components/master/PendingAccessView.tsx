@@ -8,9 +8,9 @@ import { buildInvitationUrl, invitationOrigin } from '../../services/invitationU
 
 const states = { pending: 'Sin enlace', invited: 'Enlace vigente', expired: 'Enlace vencido', activated: 'Activado' };
 
-export function PendingAccessView({ client, onBack }: { client: ClientInfo; onBack: () => void }) {
+export function PendingAccessView({ client, onBack, initialRole = 'client_admin', backLabel = 'Volver a clientes' }: { client: ClientInfo; onBack: () => void; initialRole?: PendingRole; backLabel?: string }) {
   const [items, setItems] = useState<PendingAccess[]>([]);
-  const [role, setRole] = useState<PendingRole>('client_admin');
+  const [role, setRole] = useState<PendingRole>(initialRole);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(true);
   const [available, setAvailable] = useState(false);
@@ -61,7 +61,7 @@ export function PendingAccessView({ client, onBack }: { client: ClientInfo; onBa
   }
 
   return <div className="canvas-content client-detail-page">
-    <button type="button" className="client-back" disabled={busy} onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> Volver a clientes</button>
+    <button type="button" className="client-back" disabled={busy} onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> {backLabel}</button>
     <div className="client-detail-heading"><div><p className="client-eyebrow">GESTIÓN DE CLIENTES <span>/</span> {client.name}</p><h2>Accesos de la empresa</h2><p>Administra las invitaciones y el acceso de sus usuarios.</p></div>
       <div className="client-heading-icon"><KeyRound size={24} aria-hidden="true" /></div></div>
     <p className={`client-info-banner ${activationAvailable ? '' : 'is-warning'}`} role="status"><Clock3 size={18} aria-hidden="true" /><span>{activationAvailable

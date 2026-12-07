@@ -70,9 +70,12 @@ function EntraActivation() {
   }
 
   async function activate() {
+    if (invitation?.role === 'master_config' && !window.confirm('Activarás un acceso de configurador maestro con administración sobre todas las empresas y permiso para crear otros maestros. ¿Vincular este acceso a la cuenta seleccionada?')) return;
     setBusy(true); setError('');
     try {
-      await completeInvitation(window.location.hash.slice(1), await bearer());
+      const accessToken = await bearer();
+      if (invitation?.role === 'master_config') await completeInvitation(window.location.hash.slice(1), accessToken, true);
+      else await completeInvitation(window.location.hash.slice(1), accessToken);
       window.history.replaceState(null, '', window.location.pathname);
       setCompleted(true); setInvitation(null); setStatus(null);
       setMessage('Acceso activado. El enlace ya fue utilizado y no puede volver a activar otra cuenta.');
@@ -86,7 +89,7 @@ function EntraActivation() {
   return <div className={styles.flow}>
     {invitation && <div className={styles.invitationMeta}>
       <span className={styles.role}><UserRound size={14} aria-hidden="true" />
-        {invitation.role === 'client_admin' ? 'Acceso de cliente' : 'Acceso de vocero'}</span>
+        {invitation.role === 'master_config' ? 'Acceso de configurador maestro' : invitation.role === 'client_admin' ? 'Acceso de cliente' : 'Acceso de vocero'}</span>
       <span className={styles.expiry}><Clock3 size={14} aria-hidden="true" /> Vigencia: 48 horas</span>
     </div>}
     <div className={styles.heading}>
@@ -103,6 +106,7 @@ function EntraActivation() {
     {error && <div className={styles.error} role="alert"><CircleAlert size={19} aria-hidden="true" /><p>{error}</p></div>}
     {busy && <p className={styles.progress} role="status" aria-live="polite"><LoaderCircle className={styles.spinner} size={16} aria-hidden="true" /> Comprobando la cuenta y el acceso. Espera el resultado…</p>}
     {invitation && <>
+      {invitation.role === 'master_config' && <div className={styles.notice}><CircleAlert size={18} aria-hidden="true" /><p>Este acceso permite administrar todas las empresas, usuarios y contenidos de VoxReady, y crear otros maestros. Actívalo únicamente si estás autorizado.</p></div>}
       {!invitation.activationAvailable && <div className={styles.notice}><Clock3 size={18} aria-hidden="true" /><p>La activación está pendiente de verificación por el responsable de VoxReady. Puedes comprobar tu cuenta sin activar el acceso.</p></div>}
       {account && <div className={styles.account}><UserRound size={20} aria-hidden="true" /><div><span>Cuenta seleccionada</span><strong>{account.username || 'Microsoft Entra'}</strong></div></div>}
       <div className={styles.actions}>
@@ -115,7 +119,7 @@ function EntraActivation() {
         {canActivate && <button type="button" className={styles.primaryButton} disabled={disabled} onClick={() => void activate()}>Activar acceso <ArrowRight size={18} aria-hidden="true" /></button>}
       </div>
       {status && <div className={styles.result} role="status">
-        <p>Identidad y permiso de API comprobados. {(invitation.role === 'client_admin'
+        <p>Identidad y permiso de API comprobados. {(invitation.role === 'master_config' ? status.masterConfigActivationAvailable : invitation.role === 'client_admin'
           ? status.clientAdminActivationAvailable : invitation.accountChoice ? status.spokespersonActivationAvailable : status.fixedEmailActivationAvailable)
           ? 'Puedes completar la activación.' : 'Falta una condición para este tipo de acceso. No se ha activado ni consumido el enlace.'}</p>
         <details className={styles.details}><summary>Detalles de la comprobación</summary><pre>{JSON.stringify(status, null, 2)}</pre></details>
@@ -123,7 +127,8 @@ function EntraActivation() {
       <div className={styles.safetyNote}>
         <ShieldCheck size={18} aria-hidden="true" />
         <div><strong>Tú confirmas la activación</strong><p>Abrir o comprobar este enlace no lo consume.</p>
-          {(invitation.role === 'client_admin' || invitation.accountChoice) && <p>Al activar, la cuenta seleccionada quedará vinculada al rol y la empresa de esta invitación. No se reasignará ningún perfil existente por correo.</p>}
+          {invitation.role === 'master_config' ? <p>Al activar, la cuenta seleccionada recibirá acceso maestro global, sin empresa asignada. No se cambiará el rol de un perfil existente.</p>
+            : (invitation.role === 'client_admin' || invitation.accountChoice) && <p>Al activar, la cuenta seleccionada quedará vinculada al rol y la empresa de esta invitación. No se reasignará ningún perfil existente por correo.</p>}
         </div>
       </div>
     </>}
