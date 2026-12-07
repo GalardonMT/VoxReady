@@ -1,0 +1,9 @@
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+.tabs button { display: inline-flex; align-items: center; gap: 8px; }
+.content > :global(.canvas-content) { padding: 0; }
+.form .acknowledgement { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0; line-height: 1.6; }
+.acknowledgement input { margin-top: 5px; flex-shrink: 0; }
+.section { margin-top: 20px; }
+.section h3 { margin-bottom: 12px; }
+.form { max-width: 720px; }
+.form label { display: block; margin-bottom: 12px; }

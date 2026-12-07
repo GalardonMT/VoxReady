@@ -14,7 +14,7 @@ import client_store
 
 
 CLIENT_COLUMNS = (
-    "id", "name", "status", "createdAt", "updatedAt", "isDeleted", "deletedAt",
+    "id", "name", "status", "createdAt", "updatedAt", "isDeleted", "deletedAt", "description",
 )
 
 
@@ -32,12 +32,16 @@ class ClientCursor:
 
     def execute(self, sql, *params):
         normalized = " ".join(sql.split()).lower()
-        if "from dbo.app_user" in normalized:
+        if normalized.startswith("select id,client_id,role from dbo.app_user"):
             self.mode = "profile"
+        elif normalized.startswith("select id from dbo.client with"):
+            self.duplicate_id = next((row[0] for row in self.clients.values()
+                                      if row[1].strip().casefold() == params[0].strip().casefold()), None)
+            self.mode = "duplicate_client"
         elif normalized.startswith("insert into dbo.client"):
-            client_id, name, status = params
+            client_id, name, status, description = params
             now = datetime.now(timezone.utc)
-            self.clients[client_id] = (client_id, name, status, now, now, False, None)
+            self.clients[client_id] = (client_id, name, status, now, now, False, None, description)
             self.insert_count += 1
             self.mode = "insert"
         elif normalized.startswith("select id,name from dbo.client"):
@@ -49,12 +53,12 @@ class ClientCursor:
             self.client_query_count += 1
             self.mode = "client"
         elif "from dbo.client where is_deleted=0" in normalized:
-            self.description = [(column,) for column in CLIENT_COLUMNS]
+            self.description = [(column,) for column in (*CLIENT_COLUMNS, "hasActiveAdmin")]
             requested_status = params[0] if params else None
             values = list(self.clients.values())
             if requested_status:
                 values = [row for row in values if row[2] == requested_status]
-            self.selected_clients = sorted(values, key=lambda row: (row[1].casefold(), row[0]))
+            self.selected_clients = sorted([(*row, False) for row in values], key=lambda row: (row[1].casefold(), row[0]))
             self.client_query_count += 1
             self.mode = "clients"
         else:
@@ -62,6 +66,8 @@ class ClientCursor:
         return self
 
     def fetchone(self):
+        if self.mode == "duplicate_client":
+            return (self.duplicate_id,) if self.duplicate_id else None
         if self.mode == "profile":
             return self.actor_id, self.actor_client_id, self.role
         if self.mode == "client":
@@ -307,7 +313,7 @@ def test_spokesperson_cannot_open_client_admin_spokesperson_list(monkeypatch):
 def _add_client(cursor, name="Empresa existente"):
     client_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc)
-    cursor.clients[client_id] = (client_id, name, "active", now, now, False, None)
+    cursor.clients[client_id] = (client_id, name, "active", now, now, False, None, None)
     return client_id
 
 

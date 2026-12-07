@@ -15,6 +15,7 @@ async function diagnosticFetch(url: string, options: RequestInit) {
 }
 
 export type PendingRole = 'client_admin' | 'spokesperson';
+export type InvitationRole = PendingRole | 'master_config';
 export type PendingAccess = {
   id: string; clientId: string; role: PendingRole; displayName: string;
   email: string | null; createdAt: string; expiresAt: string | null;
@@ -22,13 +23,14 @@ export type PendingAccess = {
   accountChoice: boolean;
 };
 
-export type InvitationInspection = { role: PendingRole; expiresAt: string; activationAvailable: boolean;
+export type InvitationInspection = { role: InvitationRole; expiresAt: string; activationAvailable: boolean;
   accountChoice: boolean; message: string };
 export type IdentityStatus = { tokenValidated: boolean; stableIdentifierPresent: boolean; scopeValidated: boolean;
   emailClaimPresent: boolean; emailVerifiedBooleanTrue: boolean; activationAvailable: boolean;
   verifiedPrimaryEmailClaimPresent: boolean; verifiedSecondaryEmailClaimPresent: boolean;
   emailDomainOwnerVerifiedBooleanTrue: boolean;
   clientAdminActivationAvailable: boolean; spokespersonActivationAvailable: boolean;
+  masterConfigActivationAvailable?: boolean;
   fixedEmailActivationAvailable: boolean;
   emailProofConfigurationConfirmed: boolean; legacyReviewConfirmed: boolean };
 
@@ -45,7 +47,7 @@ export async function inspectInvitation(token: string): Promise<InvitationInspec
   return body as InvitationInspection;
 }
 
-async function identityRequest<T>(path: string, bearer: string, body?: { token: string }): Promise<T> {
+async function identityRequest<T>(path: string, bearer: string, body?: { token: string; acknowledgeGlobalAccess?: boolean }): Promise<T> {
   const options: RequestInit = {
     method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}), cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit',
@@ -67,9 +69,10 @@ export async function checkDirectoryIdentity(bearer: string, graphBearer: string
     cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit',
   });
 }
-export function completeInvitation(token: string, bearer: string) {
+export function completeInvitation(token: string, bearer: string, acknowledgeGlobalAccess = false) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('El enlace no es válido.');
-  return identityRequest<{ userId: string; clientId: string; role: PendingRole }>('complete', bearer, { token });
+  return identityRequest<{ userId: string; clientId: string | null; role: InvitationRole }>('complete', bearer,
+    { token, ...(acknowledgeGlobalAccess ? { acknowledgeGlobalAccess: true } : {}) });
 }
 const base = (clientId: string) => `/api/master/clients/${encodeURIComponent(clientId)}/pending-accesses`;
 export const pendingAccessService = {

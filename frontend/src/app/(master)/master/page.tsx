@@ -9,7 +9,7 @@ import { TopicCatalogView } from '../../../components/master/TopicCatalogView';
 import { MasterTopicEditorView } from '../../../components/master/MasterTopicEditorView';
 import { MicrolessonManagerView } from '../../../components/master/MicrolessonManagerView';
 import { MetricsEditorView } from '../../../components/master/MetricsEditorView';
-import { ClientManagerView } from '../../../components/master/ClientManagerView';
+import { UsersManagerView } from '../../../components/master/UsersManagerView';
 import { useI18n } from '../../../context/I18nContext';
 import { useAuth } from '../../../context/AuthContext';
 import { ProtectedRoute } from '../../../components/auth/ProtectedRoute';
@@ -70,7 +70,7 @@ function MasterContent() {
         {masterScreen === 'm5' && <MasterTopicEditorView key={`${user.userId}:${selectedTopicId || 'new'}`} topicId={selectedTopicId}
           onCreated={setSelectedTopicId} onBack={() => handleMasterNavigate('m4')} />}
         {masterScreen === 'm6' && <MicrolessonManagerView />}
-        {masterScreen === 'm8' && <ClientManagerView />}
+        {masterScreen === 'm8' && <UsersManagerView />}
       </main>
     </div>
   );

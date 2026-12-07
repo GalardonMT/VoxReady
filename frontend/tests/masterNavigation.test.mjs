@@ -25,6 +25,12 @@ const view = props => renderToStaticMarkup(React.createElement(compiledModule.ex
   activeScreen: 'm1', labelingEnabled: true, onNavigate() {}, ...props,
 }));
 
+test('the master navigation unifies user management under Usuarios', () => {
+  const html = view({ activeScreen: 'm8' });
+  assert.match(html, /aria-current="page"[^>]*>[\s\S]*?Usuarios/);
+  assert.doesNotMatch(html, />Clientes<\/span>/);
+});
+
 test('disabled labeling removes the queue entry while preserving the other evaluation screens', () => {
   assert.match(view(), /Cola de Etiquetado/);
   const disabled = view({ labelingEnabled: false });

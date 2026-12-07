@@ -185,6 +185,7 @@ def identity_status(identity):
             'emailDomainOwnerVerifiedBooleanTrue': identity.claims.get('xms_edov') is True,
             'activationAvailable': admin_ready,
             'clientAdminActivationAvailable': admin_ready,
+            'masterConfigActivationAvailable': admin_ready and enabled('VOXREADY_MASTER_ACCESS_ENABLED') and enabled('VOXREADY_PENDING_ACCESS_ENABLED'),
             'spokespersonActivationAvailable': admin_ready,
             'fixedEmailActivationAvailable': ready,
             'emailProofConfigurationConfirmed': enabled('VOXREADY_ENTRA_EMAIL_PROOF_CONFIRMED'),

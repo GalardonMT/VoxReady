@@ -116,8 +116,8 @@ El worker mantiene su despliegue actual en Azure.
 
 ### Variables públicas en `.env` de la raíz (Docker)
 ```env
-NEXT_PUBLIC_API_URL=https://ca-backend-api.victoriousmushroom-8081606f.eastus2.azurecontainerapps.io
-NEXT_PUBLIC_BACKEND_API_URL=https://ca-backend-api.victoriousmushroom-8081606f.eastus2.azurecontainerapps.io
+NEXT_PUBLIC_API_URL=https://ca-backend-api.wittywater-6601cc91.westus.azurecontainerapps.io/v1
+NEXT_PUBLIC_BACKEND_API_URL=https://ca-backend-api.wittywater-6601cc91.westus.azurecontainerapps.io/v1
 NEXT_PUBLIC_DEV_AUTH=false
 VOXREADY_DOCKER_API_URL=http://localhost:8000/v1
 VOXREADY_DOCKER_REDIRECT_URI=http://localhost:3000
@@ -165,6 +165,104 @@ La suspensión bloquea las solicitudes protegidas; los enlaces SAS de grabacione
 ya emitidos pueden seguir funcionando hasta su vencimiento.
 
 ---
+
+## Invitaciones y dominio de la empresa
+
+El destino de las invitaciones se configura en el **frontend** mediante:
+
+```env
+NEXT_PUBLIC_INVITATION_BASE_URL=https://vox-ready.vercel.app
+```
+
+Este es también el valor predeterminado si la variable está vacía o no existe.
+El enlace apunta a ese dominio aunque el maestro abra el panel desde localhost
+u otro dominio. La API entrega `/activate/#<token>`; el token permanece en el
+fragmento del enlace. El enlace vence a las 48 horas y generar otro invalida el anterior.
+
+Al entregar el código a la empresa:
+
+1. Publicar el frontend en su dominio, por ejemplo `https://entrenamiento.empresa.cl`.
+2. Establecer `NEXT_PUBLIC_INVITATION_BASE_URL=https://entrenamiento.empresa.cl`
+   en las variables del proyecto de Vercel o en el proveedor que compile el frontend.
+   Usar solo el origen HTTPS, sin `/activate`, otras rutas, parámetros ni fragmentos.
+3. Configurar `NEXT_PUBLIC_API_URL` con la API del ambiente de destino, incluyendo
+   `/v1` si se utiliza ese prefijo. El sitio que recibe la invitación debe utilizar
+   una API con acceso a la base donde se generó el enlace y al mismo tenant de Entra.
+4. Configurar `NEXT_PUBLIC_AZURE_REDIRECT_URI` con la URL de retorno del nuevo
+   sitio y registrar esa URL exacta como redirección SPA en Microsoft Entra.
+   Si también existe `NEXT_PUBLIC_REDIRECT_URI`, tiene prioridad y debe apuntar
+   al mismo sitio. Incorporar el nuevo origen en `CORS_ORIGINS` del backend.
+5. Volver a compilar y desplegar el frontend. Las variables `NEXT_PUBLIC_*`
+   se incorporan durante la compilación: cambiar solo el entorno de ejecución
+   o reiniciar el contenedor no actualiza los enlaces ya compilados.
+
+En Docker Compose, definir la variable en el `.env` de la raíz y ejecutar
+`./docker.ps1 up` para reconstruir. El Dockerfile también admite el argumento
+`--build-arg NEXT_PUBLIC_INVITATION_BASE_URL=https://entrenamiento.empresa.cl`.
+Para ejecutar Next.js sin Docker, definirla en `frontend/.env.local` y reiniciar
+el servidor de desarrollo, o volver a ejecutar `npm run build` si es producción.
+Para una prueba completamente local se permite `http://localhost:3000`,
+configurando también la API, el retorno y Entra para ese ambiente.
+
+En el panel maestro, **Ver voceros** y **Gestionar voceros** se habilitan cuando
+la API confirma que la empresa tiene un administrador cliente no eliminado con
+identidad vinculada en `entra_identity` o incluido en `legacy_access_profile`.
+Una empresa nueva o una invitación pendiente no habilita esas acciones.
+Después de activar al administrador, volver desde Accesos pendientes o pulsar
+**Actualizar** en Empresas para consultar el estado. Desplegar primero el backend
+que entrega `hasActiveAdmin` y después el frontend; si falta ese campo, los botones
+permanecen deshabilitados. Este ajuste no requiere una migración adicional.
+
+## Gestión de usuarios y nuevos maestros
+
+En el panel maestro, **Usuarios** reúne Clientes, Voceros y Maestros. Clientes
+conserva la gestión de empresas y sus administradores; Voceros permite seleccionar
+una empresa y consultar o preparar sus invitaciones. **Invitar vocero** abre los
+accesos de esa empresa con las opciones Vocero y Administrador cliente, incluso
+si todavía no tiene un administrador activo. **Ver voceros** requiere que el
+administrador cliente haya activado su acceso. Maestros lista las cuentas
+globales existentes y permite crear invitaciones sin empresa asignada.
+
+Solo un `master_config` autorizado puede crear o reemplazar invitaciones de
+maestros. La persona invitada elige su cuenta con Entra y recibe acceso global
+al activar. El flujo exige confirmar el alcance antes de crear el acceso,
+generar/reemplazar el enlace, copiarlo y activarlo. El envío es manual; no se
+envían correos automáticamente. El rol de perfiles existentes no se modifica.
+
+La función requiere la migración aditiva `backend/migrations/004_master_access.sql`,
+que crea únicamente `dbo.master_access`, con claves, restricciones e índice único
+para hashes de tokens. No crea usuarios, no cambia roles ni modifica las tablas
+de invitaciones de clientes. No se ejecuta al arrancar la aplicación.
+
+Después de revisar el destino y la recuperación de la base, ejecutar en la
+consola del contenedor del backend actualizado, reemplazando el nombre de la base:
+
+```sh
+python scripts/prepare_master_access.py --apply --expected-database NOMBRE_DE_LA_BASE
+python scripts/prepare_master_access.py --verify-only
+```
+
+`--verify-only` consulta metadatos sin escribir. `--apply` exige que `DB_NAME()`
+coincida con el destino indicado y rechaza reemplazar una tabla ya existente.
+Para una tabla ya creada, usar solo `--verify-only`.
+
+Publicar primero el backend y después el frontend, manteniendo el alta de maestros
+deshabilitada durante el despliegue. Tras obtener `MASTER_ACCESS_SCHEMA_OK` y tener
+ambos componentes actualizados, configurar en el backend:
+
+```env
+VOXREADY_MASTER_ACCESS_ENABLED=true
+```
+
+También deben estar habilitadas las invitaciones y la identidad Entra existentes.
+El valor predeterminado es `false`: con la función deshabilitada o sin su esquema,
+se pueden consultar los maestros existentes, pero no crear nuevos accesos.
+La activación exige también la confirmación explícita del acceso global en la API;
+un frontend antiguo no puede activar maestros sin esa confirmación. Los enlaces usan
+el mismo `NEXT_PUBLIC_INVITATION_BASE_URL` y duran 48 horas, son de un solo uso y
+se invalidan al reemplazarlos. Probar con una identidad nueva autorizada y verificar
+que llega al panel maestro; una cuenta con perfil previo recibe un conflicto y
+conserva su rol.
 
 ## 📄 Licencia
 

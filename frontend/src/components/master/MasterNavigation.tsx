@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { BookOpen, Building2, ChartNoAxesCombined, ChevronDown, ClipboardCheck, Layers, LayoutDashboard, ListChecks, PencilLine, Target, type LucideIcon } from 'lucide-react';
+import { BookOpen, UsersRound, ChartNoAxesCombined, ChevronDown, ClipboardCheck, Layers, LayoutDashboard, ListChecks, PencilLine, Target, type LucideIcon } from 'lucide-react';
 import type { MasterScreen } from './MasterDashboard';
 import { useI18n } from '../../context/I18nContext';
 import styles from './MasterNavigation.module.css';
@@ -118,7 +118,7 @@ export function MasterNavigation({ activeScreen, labelingEnabled, onNavigate }: 
         );
       })}
       <button type="button" className={styles.tab} aria-current={activeScreen === 'm8' ? 'page' : undefined} onClick={() => navigate('m8')}>
-        <Building2 size={18} aria-hidden="true" /><span>Clientes</span>
+        <UsersRound size={18} aria-hidden="true" /><span>Usuarios</span>
       </button>
     </div>
   );

@@ -4,12 +4,13 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Clock3, Copy, KeyRound, Link2, ShieldCheck, UserPlus, UsersRound } from 'lucide-react';
 import type { ClientInfo } from '../../types/api';
 import { pendingAccessService, type PendingAccess, type PendingRole } from '../../services/pendingAccessService';
+import { buildInvitationUrl, invitationOrigin } from '../../services/invitationUrl';
 
 const states = { pending: 'Sin enlace', invited: 'Enlace vigente', expired: 'Enlace vencido', activated: 'Activado' };
 
-export function PendingAccessView({ client, onBack }: { client: ClientInfo; onBack: () => void }) {
+export function PendingAccessView({ client, onBack, initialRole = 'client_admin', backLabel = 'Volver a clientes' }: { client: ClientInfo; onBack: () => void; initialRole?: PendingRole; backLabel?: string }) {
   const [items, setItems] = useState<PendingAccess[]>([]);
-  const [role, setRole] = useState<PendingRole>('client_admin');
+  const [role, setRole] = useState<PendingRole>(initialRole);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(true);
   const [available, setAvailable] = useState(false);
@@ -45,8 +46,9 @@ export function PendingAccessView({ client, onBack }: { client: ClientInfo; onBa
     if (convert && !window.confirm('El vocero podrá elegir su cuenta de Entra con el nuevo enlace. El enlace anterior quedará invalidado y el correo anterior se conservará como referencia. ¿Continuar?')) return;
     setBusy(true); setError(''); setLink(''); setNotice('');
     try {
+      const origin = invitationOrigin();
       const result = await pendingAccessService.invitation(client.id, item.id, convert);
-      setLink(new URL(result.activationPath, window.location.origin).href);
+      setLink(buildInvitationUrl(result.activationPath, origin));
       setItems(current => current.map(row => row.id === item.id ? { ...row, expiresAt: result.expiresAt,
         accountChoice: result.accountChoice, state: 'invited' } : row));
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo generar el enlace.'); }
@@ -59,7 +61,7 @@ export function PendingAccessView({ client, onBack }: { client: ClientInfo; onBa
   }
 
   return <div className="canvas-content client-detail-page">
-    <button type="button" className="client-back" disabled={busy} onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> Volver a clientes</button>
+    <button type="button" className="client-back" disabled={busy} onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> {backLabel}</button>
     <div className="client-detail-heading"><div><p className="client-eyebrow">GESTIÓN DE CLIENTES <span>/</span> {client.name}</p><h2>Accesos de la empresa</h2><p>Administra las invitaciones y el acceso de sus usuarios.</p></div>
       <div className="client-heading-icon"><KeyRound size={24} aria-hidden="true" /></div></div>
     <p className={`client-info-banner ${activationAvailable ? '' : 'is-warning'}`} role="status"><Clock3 size={18} aria-hidden="true" /><span>{activationAvailable

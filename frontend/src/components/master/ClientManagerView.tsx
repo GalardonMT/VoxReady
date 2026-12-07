@@ -11,6 +11,7 @@ import { PendingAccessView } from './PendingAccessView';
 import { useI18n } from '../../context/I18nContext';
 
 const statusLabels: Record<ClientStatus, string> = { active: 'Activo', suspended: 'Suspendido' };
+const activationHint = 'El administrador cliente debe activar su acceso para ver o gestionar voceros.';
 
 function errorMessage(cause: unknown, fallback: string): string {
   if (cause instanceof ApiError && cause.problem.status === 403) {
@@ -199,11 +200,13 @@ export const ClientManagerView: React.FC = () => {
   };
 
   const openManagement = (client: ClientInfo) => {
+    if (client.hasActiveAdmin !== true) return;
     setShowForm(false); setManagedClient(client); setManageSearch(''); setManageError(''); setNotice('');
     void loadManageCandidates(client);
   };
 
   const openSpokespersons = (client: ClientInfo) => {
+    if (client.hasActiveAdmin !== true) return;
     setShowForm(false);
     setManagedClient(null);
     setViewedClient(client);
@@ -237,7 +240,7 @@ export const ClientManagerView: React.FC = () => {
   };
 
   if (accessClient) {
-    return <PendingAccessView key={accessClient.id} client={accessClient} onBack={() => setAccessClient(null)} />;
+    return <PendingAccessView key={accessClient.id} client={accessClient} onBack={() => { setAccessClient(null); void load(); }} />;
   }
   if (viewedClient) {
     return <ClientSpokespersonsView key={viewedClient.id} client={viewedClient} onBack={() => setViewedClient(null)} />;
@@ -293,17 +296,19 @@ export const ClientManagerView: React.FC = () => {
       </fieldset>
     </form>}
 
-    <section className="card" aria-labelledby="client-list-title"><div className="master-heading"><h3 id="client-list-title">Empresas</h3></div>
+    <section className="card" aria-labelledby="client-list-title"><div className="master-heading"><h3 id="client-list-title">Empresas</h3>
+      <button type="button" className="btn ghost" disabled={loading} onClick={() => void load()}>{loading ? 'Actualizando…' : 'Actualizar'}</button></div>
       <label htmlFor="client-filter">Buscar por nombre<input id="client-filter" className="field" type="search" value={filter} onChange={event => { setFilter(event.target.value); setPage(1); }} /></label>
       {loading ? <p role="status">Cargando clientes…</p> : loadError ? <div className="master-error" role="alert"><p>{loadError}</p><button type="button" className="btn ghost" onClick={() => void load()}>Reintentar</button></div>
         : filteredClients.length === 0 ? <p>No hay clientes que coincidan con la búsqueda.</p> : <div className="master-table-wrap client-table-wrap"><table className="master-table">
           <thead><tr><th>Nombre</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{visibleClients.map(client => <tr key={client.id}>
-            <td>{client.name}{client.description && <p className="legend">{client.description}</p>}</td><td><span className={`client-status ${client.status ?? 'active'}`}>{statusLabels[client.status ?? 'active']}</span></td>
+            <td>{client.name}{client.description && <p className="legend">{client.description}</p>}
+              {client.hasActiveAdmin !== true && <p className="legend" id={`client-activation-${client.id}`}>{activationHint} Prepáralo en «Accesos pendientes».</p>}</td><td><span className={`client-status ${client.status ?? 'active'}`}>{statusLabels[client.status ?? 'active']}</span></td>
             <td><details name="client-actions" className="client-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}><summary aria-label={`Acciones para ${client.name}`}><EllipsisVertical size={19} aria-hidden="true" /></summary><div className="client-menu-actions" onClick={event => { if ((event.target as HTMLElement).closest('button')) event.currentTarget.closest('details')?.removeAttribute('open'); }}>
               <button type="button" onClick={() => { setShowForm(false); setManagedClient(null); setEditingClient(client); setDescription(client.description || ''); setFormError(''); }}><FilePenLine size={16} aria-hidden="true" />Editar descripción</button>
               <button type="button" onClick={() => setAccessClient(client)}><KeyRound size={16} aria-hidden="true" />Accesos pendientes</button>
-              <button type="button" onClick={() => openSpokespersons(client)}><Users size={16} aria-hidden="true" />{t.clientSpokespersons.view}</button>
-              <button type="button" disabled={manageSaving} onClick={() => openManagement(client)}><UserRoundCog size={16} aria-hidden="true" />Gestionar voceros</button>
+              <button type="button" disabled={client.hasActiveAdmin !== true} aria-describedby={client.hasActiveAdmin !== true ? `client-activation-${client.id}` : undefined} onClick={() => openSpokespersons(client)}><Users size={16} aria-hidden="true" />{t.clientSpokespersons.view}</button>
+              <button type="button" disabled={manageSaving || client.hasActiveAdmin !== true} aria-describedby={client.hasActiveAdmin !== true ? `client-activation-${client.id}` : undefined} onClick={() => openManagement(client)}><UserRoundCog size={16} aria-hidden="true" />Gestionar voceros</button>
               <button type="button" className={client.status === 'suspended' ? '' : 'client-menu-danger'} disabled={changingStatus} onClick={() => void changeStatus(client)}>{client.status === 'suspended' ? <PlayCircle size={16} aria-hidden="true" /> : <PauseCircle size={16} aria-hidden="true" />}{client.status === 'suspended' ? 'Reactivar' : 'Suspender'}</button>
             </div></details></td>
           </tr>)}</tbody></table></div>}
