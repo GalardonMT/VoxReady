@@ -67,6 +67,14 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
   const [policy, setPolicy] = useState(setup?.retentionPolicy || defaultPolicy);
   const [submitting, setSubmitting] = useState(false);
   const [consentError, setConsentError] = useState('');
+  const lifetime = useRef({ active: false });
+  const consentPending = useRef(false);
+
+  useEffect(() => {
+    const scope = { active: true };
+    lifetime.current = scope;
+    return () => { scope.active = false; };
+  }, []);
 
   // Función para listar cámaras y micrófonos con etiquetas
   const enumerateUserDevices = async () => {
@@ -406,39 +414,44 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
   }, [selectedVideoId, selectedAudioId]);
 
   const isTechnicalReady = cameraActive && micPassed && lightPassed;
-  const isEnabled = chk1 && chk2 && chkHeadphones && isTechnicalReady && !submitting;
+  const isEnabled = Boolean(setup?.sessionId) && chk1 && chk2 && chkHeadphones && isTechnicalReady && !submitting;
 
   const handleBegin = async () => {
-    if (!isEnabled) return;
+    if (!isEnabled || !setup?.sessionId || consentPending.current || !lifetime.current.active) return;
+    const scope = lifetime.current;
+    consentPending.current = true;
     setSubmitting(true);
     setConsentError('');
     try {
-      if (setup?.sessionId) {
-        await sessionFlowService.grantConsent(setup.sessionId, policy.version);
-      }
+      await sessionFlowService.grantConsent(setup.sessionId, policy.version);
+      if (!scope.active) return;
       if (onBegin) {
         onBegin();
       } else if (onNavigate) {
         onNavigate('u4');
       }
     } catch (cause) {
+      if (!scope.active) return;
       if (cause instanceof ApiError && cause.problem?.title === 'policy_version_changed') {
         try {
           if (setup?.sessionId) {
             const updated = await sessionFlowService.getSession(setup.sessionId);
+            if (!scope.active) return;
             setPolicy(updated.retentionPolicy);
             setChk1(false);
             setChk2(false);
           }
         } catch {}
       }
-      setConsentError(cause instanceof Error ? cause.message : 'No se pudo registrar el consentimiento.');
+      if (scope.active) setConsentError(cause instanceof Error ? cause.message : 'No se pudo registrar el consentimiento.');
     } finally {
-      setSubmitting(false);
+      consentPending.current = false;
+      if (scope.active) setSubmitting(false);
     }
   };
 
   const handleCancel = () => {
+    lifetime.current.active = false;
     if (onCancel) {
       onCancel();
     } else if (onNavigate) {

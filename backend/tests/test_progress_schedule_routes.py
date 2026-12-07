@@ -2,11 +2,37 @@
 from datetime import date
 from pathlib import Path
 import sys
+import pytest
+from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import main
 from schemas.schedule import ScheduleCreateRequest, ScheduleUpdateRequest
+
+
+@pytest.mark.parametrize('prefix', ['', '/v1'])
+@pytest.mark.parametrize('payload', [None, {'scenarioId': '22112233-4455-6677-8899-aabbccddeeff'}])
+def test_schedule_start_accepts_reviewed_scenario_or_legacy_empty_body(monkeypatch, prefix, payload):
+    claims = {'sub': 'authenticated-actor'}
+    calls = []
+    monkeypatch.setitem(main.app.dependency_overrides, main.verify_token, lambda: claims)
+    monkeypatch.setattr(main.schedule_store, 'start_schedule', lambda *args, **kwargs: calls.append((args, kwargs)) or {'sessionId': 'session-a'})
+    with TestClient(main.app) as client:
+        response = client.post(f'{prefix}/me/schedule/schedule-a/start', **({'json': payload} if payload else {}))
+    assert response.status_code == 201
+    assert calls[0][0] == (main.SQL_CONN_STR, claims, 'schedule-a')
+    assert calls[0][1] == ({'expected_scenario_id': payload['scenarioId']} if payload else {})
+
+
+@pytest.mark.parametrize('payload', [{'scenarioId': 'invalid'}, {'scenarioId': '22112233-4455-6677-8899-aabbccddeeff', 'userId': 'other'}])
+def test_schedule_start_rejects_invalid_ids_and_extra_actor_fields(monkeypatch, payload):
+    monkeypatch.setitem(main.app.dependency_overrides, main.verify_token, lambda: {'sub': 'actor'})
+    def unexpected(*_args, **_kwargs):
+        pytest.fail('Invalid body reached the schedule store')
+    monkeypatch.setattr(main.schedule_store, 'start_schedule', unexpected)
+    with TestClient(main.app) as client:
+        assert client.post('/me/schedule/schedule-a/start', json=payload).status_code == 422
 
 
 def _route_methods(path):

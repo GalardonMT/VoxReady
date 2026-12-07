@@ -90,7 +90,7 @@ export const en = {
       noArea: "No data",
       progressError: "Could not load your progress.",
       sugT: "Recently practiced scenarios",
-      sugHelp: "Your two most recent distinct scenarios. You can start another practice directly from here.",
+      sugHelp: "Your two most recently practiced distinct scenarios. Review the details before continuing to consent and practice.",
       catalog: "View full catalog →",
       loading: "Loading your practices…",
       loadingHelp: "Preparing your results, scenarios, and microlessons.",

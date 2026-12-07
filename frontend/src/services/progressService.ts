@@ -104,9 +104,10 @@ export const progressService = {
       { method: 'POST' }
     );
   },
-  startSchedule(id: string) {
+  startSchedule(id: string, scenarioId?: string) {
     return apiFetch<StartedSchedule>(`/me/schedule/${encodeURIComponent(id)}/start`, {
-      method: 'POST'
+      method: 'POST',
+      ...(scenarioId ? { body: JSON.stringify({ scenarioId }) } : {}),
     });
   }
 };
