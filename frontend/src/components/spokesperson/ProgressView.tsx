@@ -21,6 +21,7 @@ import {
   isSchedulableDate,
   localDateKey
 } from '../../services/progressModel';
+import { SpokespersonLoadingView } from './SpokespersonLoadingView';
 
 interface ProgressViewProps {
   onNavigate: (screen: VoceroScreen, extra?: string) => void;
@@ -308,6 +309,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onSessio
       setBusyId('');
     }
   };
+
+  if (progressLoading) {
+    return <div className="canvas-content"><SpokespersonLoadingView title={d.loading} description={d.loadingHelp} /></div>;
+  }
 
   return (
     <div className="canvas-content">

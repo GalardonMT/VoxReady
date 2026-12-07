@@ -492,9 +492,12 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
                         s.created_at,
                         s.status,
                         COALESCE(r.overall_score, 0) AS overall_score,
-                        CASE WHEN r.id IS NOT NULL THEN 1 ELSE 0 END AS has_report
+                        CASE WHEN r.id IS NOT NULL THEN 1 ELSE 0 END AS has_report,
+                        COALESCE(s.finished_at, r.generated_at, s.updated_at, s.created_at) AS practiced_at,
+                        t.context AS scenario_description
                     FROM session s
                     LEFT JOIN scenario sc ON s.scenario_id = sc.id
+                    LEFT JOIN topic t ON t.id = sc.topic_id
                     LEFT JOIN report r ON r.session_id = s.id AND r.is_current = 1
                     WHERE (s.is_deleted IS NULL OR s.is_deleted = 0)
                 """
@@ -513,7 +516,7 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
                     query += " AND s.client_id = ?"
                     params.append(profile['client_id'])
 
-                query += " ORDER BY s.created_at DESC"
+                query += " ORDER BY practiced_at DESC, s.created_at DESC, s.id DESC"
 
                 cur.execute(query, params)
                 rows = cur.fetchall()
@@ -525,6 +528,14 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
                         if hasattr(created_val, "isoformat")
                         else str(created_val or datetime.now(timezone.utc).isoformat())
                     )
+                    practiced_val = row[7]
+                    if isinstance(practiced_val, datetime):
+                        practiced_utc = (practiced_val.replace(tzinfo=timezone.utc)
+                                         if practiced_val.tzinfo is None
+                                         else practiced_val.astimezone(timezone.utc))
+                        practiced_at = practiced_utc.isoformat().replace('+00:00', 'Z')
+                    else:
+                        practiced_at = iso_date
                     score_val = int(round(float(row[5] or 0)))
                     sessions_list.append({
                         "sessionId": str(row[0]),
@@ -533,8 +544,10 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
                         "scenario_id": str(row[1]) if row[1] else "crisis-voceria-01",
                         "scenarioTitle": str(row[2] or "Simulación de Vocería en Crisis"),
                         "scenario_title": str(row[2] or "Simulación de Vocería en Crisis"),
+                        "scenarioDescription": str(row[8]).strip() if row[8] else None,
                         "createdAt": iso_date,
                         "created_at": iso_date,
+                        "practicedAt": practiced_at,
                         "status": str(row[4] or "completed"),
                         "overallScore": score_val,
                         "overall_score": score_val,

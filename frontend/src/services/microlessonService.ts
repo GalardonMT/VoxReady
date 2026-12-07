@@ -99,7 +99,7 @@ export const microlessonService = {
     return apiFetch('/microlessons');
   },
   recommendations(): Promise<MicrolessonRecommendations> {
-    return apiFetch('/microlessons/recommendations');
+    return apiFetch('/microlessons/recommendations', { cache: 'no-store' });
   },
   detail(microlessonId: string): Promise<SpokespersonMicrolessonDetail> {
     return apiFetch(`/microlessons/${id(microlessonId)}`);

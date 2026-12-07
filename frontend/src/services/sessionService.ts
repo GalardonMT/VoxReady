@@ -400,10 +400,10 @@ export const sessionService = {
           metrics: m as Record<string, unknown>
         };
       }
-    } catch (e) {
-      console.warn('Error fetching raw coach report, falling back to mock:', e);
+    } catch (error) {
+      throw error;
     }
-    return INITIAL_REPORT;
+    throw new Error('El informe de esta sesión aún no está disponible.');
   },
 
   /**
@@ -435,34 +435,8 @@ export const sessionService = {
    * Obtiene el listado histórico de sesiones completadas del usuario autenticado
    */
   async getUserSessions(status: string = 'completed'): Promise<SessionHistoryItem[]> {
-    try {
-      const res = await apiFetch<SessionHistoryItem[]>(`/api/sessions/my?status=${encodeURIComponent(status)}`);
-      if (Array.isArray(res)) {
-        return res;
-      }
-      return [];
-    } catch (e) {
-      console.warn('Error al obtener historial de sesiones del usuario, usando respaldo:', e);
-      return [
-        {
-          sessionId: 'session-crisis-001',
-          scenarioId: 'crisis-voceria-01',
-          scenarioTitle: 'Retiro Masivo de Alimentos Infantiles',
-          createdAt: new Date(Date.now() - 3600000 * 24).toISOString(),
-          status: 'completed',
-          overallScore: 84,
-          hasReport: true
-        },
-        {
-          sessionId: 'session-crisis-002',
-          scenarioId: 'crisis-operativa-02',
-          scenarioTitle: 'Interrupción Crítica de Plataforma Transaccional',
-          createdAt: new Date(Date.now() - 3600000 * 72).toISOString(),
-          status: 'completed',
-          overallScore: 78,
-          hasReport: true
-        }
-      ];
-    }
+    const res = await apiFetch<SessionHistoryItem[]>(`/api/sessions/my?status=${encodeURIComponent(status)}`, { cache: 'no-store' });
+    if (!Array.isArray(res)) throw new Error('El historial de sesiones no tiene el formato esperado.');
+    return res;
   }
 };

@@ -4,8 +4,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../context/I18nContext';
 import { useAuth } from '../../context/AuthContext';
 import { sessionFlowService, type CatalogScenario, type SessionSetup } from '../../services/sessionFlowService';
+import { ApiError } from '../../services/apiClient';
 import type { VoceroScreen } from './HomePracticeView';
 import { masterTopicLabels } from '../../services/masterTopicService';
+import { SpokespersonLoadingView } from './SpokespersonLoadingView';
 
 const categories = [
   { value: '', label: 'Todos' },
@@ -36,9 +38,15 @@ export const ScenarioCatalog: React.FC<Props> = ({ onSelected, focusScenarioId }
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
+      const listCatalog = () => sessionFlowService.listScenarios({ category, q: search.trim(), page, pageSize: 9 });
       const request = focusScenarioId
-        ? sessionFlowService.getScenario(focusScenarioId).then(item => ({ items: [item], total: 1 }))
-        : sessionFlowService.listScenarios({ category, q: search.trim(), page, pageSize: 9 });
+        ? sessionFlowService.getScenario(focusScenarioId)
+          .then(item => ({ items: [item], total: 1 }))
+          .catch(async cause => {
+            if (!(cause instanceof ApiError) || cause.problem.status !== 404) throw cause;
+            return listCatalog();
+          })
+        : listCatalog();
       request
         .then((data) => {
           if (!active) return;
@@ -59,10 +67,7 @@ export const ScenarioCatalog: React.FC<Props> = ({ onSelected, focusScenarioId }
       pendingKey.current = { scenarioId: scenario.id, key: crypto.randomUUID() };
     }
     try {
-      await sessionFlowService.getScenario(scenario.id);
-      const created = await sessionFlowService.createSession(scenario.id, pendingKey.current.key, user.preferredLanguage);
-      const setup = await sessionFlowService.getSession(created.sessionId);
-      if (!setup.questions.length) throw new Error('La sesión no tiene preguntas disponibles.');
+      const setup = await sessionFlowService.prepareSession(scenario.id, pendingKey.current.key, user.preferredLanguage);
       pendingKey.current = null;
       onSelected(setup);
     } catch (cause) {
@@ -73,7 +78,6 @@ export const ScenarioCatalog: React.FC<Props> = ({ onSelected, focusScenarioId }
   };
 
   return <div className="canvas-content">
-    {focusScenarioId && <div className="card" style={{ marginBottom: 16 }}><strong>Escenario de la microlección</strong><p className="legend">Solo se muestra si sigue asignado y disponible para tu empresa.</p></div>}
     <div style={{ display: 'flex', gap: 10, marginBottom: 20, alignItems: 'center', flexWrap: 'wrap' }}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {categories.map((item) => <button type="button" key={item.value}
@@ -85,7 +89,7 @@ export const ScenarioCatalog: React.FC<Props> = ({ onSelected, focusScenarioId }
         onChange={(event) => { setLoading(true); setError(''); setSearch(event.target.value); setPage(1); }} />
     </div>
     {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
-    {loading ? <p>Cargando escenarios…</p> : items.length === 0 ? <p>No hay escenarios disponibles.</p> :
+    {loading ? <SpokespersonLoadingView title="Cargando escenarios…" description="Buscando los escenarios disponibles para tu empresa." /> : items.length === 0 ? <p>No hay escenarios disponibles.</p> :
       <div className="grid3">{items.map((scenario) => <div className="card" key={scenario.id} style={{ display: 'flex', flexDirection: 'column' }}>
         <h4>{scenario.title}</h4>
         <p style={{ flex: 1 }}>{scenario.context}</p>

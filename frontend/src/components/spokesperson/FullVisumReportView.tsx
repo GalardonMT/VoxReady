@@ -17,6 +17,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
 }) => {
   const [report, setReport] = useState<FullVisumReport | null>(null);
   const [loading, setLoading] = useState(true);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [showVideoModal, setShowVideoModal] = useState(false);
   const [videoUrl, setVideoUrl] = useState<string>('');
   const [videoLoading, setVideoLoading] = useState(false);
@@ -24,18 +25,20 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
   const [activeTab, setActiveTab] = useState<'visum' | 'metrics' | 'judge' | 'transcript'>('visum');
 
   useEffect(() => {
+    let active = true;
     async function loadReport() {
       try {
         const data = await sessionService.getFullVisumReport(sessionId);
-        setReport(data);
+        if (active) setReport(data);
       } catch (e) {
         console.warn('Error cargando informe completo Visum:', e);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
-    loadReport();
-  }, [sessionId]);
+    void loadReport();
+    return () => { active = false; };
+  }, [sessionId, retryNonce]);
 
   const activeSessionId = report?.sessionId || sessionId;
   const audio = report?.metrics?.audio;
@@ -171,6 +174,20 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
         </div>
       </div>
     );
+  }
+
+  if (!report) {
+    return <div className="canvas-content">
+      <div className="card" role="alert">
+        <h3>No se pudo cargar el informe completo</h3>
+        <p>El informe de esta sesión aún no está disponible o hubo un problema al consultarlo.</p>
+        <button type="button" className="btn pri" onClick={() => {
+          setLoading(true);
+          setRetryNonce(current => current + 1);
+        }}>Reintentar</button>
+        <button type="button" className="btn ghost" onClick={() => onNavigate('u6', sessionId)}>Volver a la evaluación</button>
+      </div>
+    </div>;
   }
 
   return (
