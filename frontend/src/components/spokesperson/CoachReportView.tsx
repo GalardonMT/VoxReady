@@ -21,23 +21,27 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
   const [showVideoModal, setShowVideoModal] = useState(false);
   const [report, setReport] = useState<CoachReport | null>(null);
   const [loading, setLoading] = useState(true);
+  const [reportError, setReportError] = useState('');
+  const [retryNonce, setRetryNonce] = useState(0);
   const [videoUrl, setVideoUrl] = useState<string>('');
   const [videoLoading, setVideoLoading] = useState(false);
   const [videoError, setVideoError] = useState<string>('');
 
   useEffect(() => {
+    let active = true;
     async function loadReport() {
       try {
         const data = await sessionService.getCoachReport(sessionId);
-        setReport(data);
+        if (active) setReport(data);
       } catch (e) {
-        console.warn('Error cargando coach report:', e);
+        if (active) setReportError(e instanceof Error ? e.message : 'No se pudo cargar la evaluación.');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
-    loadReport();
-  }, [sessionId]);
+    void loadReport();
+    return () => { active = false; };
+  }, [sessionId, retryNonce]);
 
   const activeSessionId = report?.sessionId || sessionId;
   const audioMetrics = (report?.metrics as any)?.audio;
@@ -137,6 +141,21 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
         </div>
       </div>
     );
+  }
+
+  if (!report) {
+    return <div className="canvas-content">
+      <div className="card" role="alert">
+        <h3>No se pudo cargar la evaluación</h3>
+        <p>{reportError || 'El informe de esta sesión aún no está disponible.'}</p>
+        <button type="button" className="btn pri" onClick={() => {
+          setReportError('');
+          setLoading(true);
+          setRetryNonce(current => current + 1);
+        }}>Reintentar</button>
+        <button type="button" className="btn ghost" onClick={() => onNavigate('u7')}>Volver a mi progreso</button>
+      </div>
+    </div>;
   }
 
   return (

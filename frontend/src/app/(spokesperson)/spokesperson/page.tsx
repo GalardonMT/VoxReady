@@ -112,6 +112,14 @@ function SpokespersonContent() {
     }
   };
 
+  const handleSessionSelected = (setup: SessionSetup) => {
+    setSelectedSession({ setup, userId: user.userId, clientId: user.clientId });
+    setActiveSessionId(setup.sessionId);
+    setActiveScenarioId(setup.scenarioId);
+    setVoceroScreen('u3');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const voceroNavItems: SectionNavigationItem<VoceroScreen>[] = [
     { id: 'u1', label: 'Inicio', icon: House },
     { id: 'u2', label: 'Catálogo', icon: ClipboardList },
@@ -131,18 +139,13 @@ function SpokespersonContent() {
       />
 
       <main className="canvas">
-        {voceroScreen === 'u1' && <HomePracticeView onNavigate={handleVoceroNavigate} />}
+        {voceroScreen === 'u1' && <HomePracticeView key={`${user.userId}:${user.clientId}`} onNavigate={handleVoceroNavigate} onSessionStart={handleSessionSelected} />}
         {voceroScreen === 'u2' && (
           <ScenarioCatalog
             key={`${user.userId}:${user.clientId}`}
             focusScenarioId={practiceScenarioId}
             onNavigate={handleVoceroNavigate}
-            onSelected={(setup) => {
-              setSelectedSession({ setup, userId: user.userId, clientId: user.clientId });
-              setActiveSessionId(setup.sessionId);
-              setActiveScenarioId(setup.scenarioId);
-              setVoceroScreen('u3');
-            }}
+            onSelected={handleSessionSelected}
           />
         )}
         {voceroScreen === 'u3' && (

@@ -818,7 +818,9 @@ export interface SessionHistoryItem {
   sessionId: string;
   scenarioId: string;
   scenarioTitle: string;
+  scenarioDescription?: string | null;
   createdAt: string;
+  practicedAt?: string;
   status: string;
   overallScore: number;
   hasReport: boolean;

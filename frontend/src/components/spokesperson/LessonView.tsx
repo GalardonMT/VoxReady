@@ -5,6 +5,7 @@ import type { MicrolessonCatalog, SpokespersonMicrolesson, SpokespersonMicroless
 import { microlessonService } from '../../services/microlessonService';
 import { chooseLesson, groupMicrolessons } from '../../services/microlessonPresentation';
 import { practiceScenario, shouldShowVideo } from '../../services/microlessonRules';
+import { SpokespersonLoadingView } from './SpokespersonLoadingView';
 
 interface LessonViewProps {
   lessonReference?: string;
@@ -126,7 +127,10 @@ export const LessonView: React.FC<LessonViewProps> = ({ lessonReference, onBack,
       if (retryItem) void openLesson(retryItem);
       else { setLoading(true); setRetryNonce(current => current + 1); }
     }}>Reintentar</button></div>}
-    {(loading || detailLoading) && <p role="status">Cargando microlecciones…</p>}
+    {(loading || detailLoading) && <SpokespersonLoadingView
+      title={detailLoading ? 'Abriendo microlección…' : 'Cargando microlecciones…'}
+      description={detailLoading ? 'Preparando el contenido de la microlección.' : 'Buscando las microlecciones disponibles para ti.'}
+    />}
     {!loading && !detailLoading && !selected && <>
       {!error && catalog.items.length === 0 && catalog.history.length === 0 && <div className="card"><p>No hay microlecciones activas disponibles para tu empresa.</p></div>}
       {sections.filter(section => section.items.length > 0).map(section => <section key={section.title} className="microlesson-section" aria-label={section.title}>

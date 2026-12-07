@@ -58,6 +58,13 @@ export const sessionFlowService = {
   getSession(id: string) {
     return apiFetch<SessionSetup>(`/sessions/${encodeURIComponent(id)}`);
   },
+  async prepareSession(scenarioId: string, idempotencyKey: string, language: string) {
+    await sessionFlowService.getScenario(scenarioId);
+    const created = await sessionFlowService.createSession(scenarioId, idempotencyKey, language);
+    const setup = await sessionFlowService.getSession(created.sessionId);
+    if (!setup.questions.length) throw new Error('La sesión no tiene preguntas disponibles.');
+    return setup;
+  },
   grantConsent(id: string, policyVersion: string) {
     return apiFetch<{ sessionId: string; status: string; consentId: string }>(`/sessions/${encodeURIComponent(id)}/consent`, {
       method: 'POST',
