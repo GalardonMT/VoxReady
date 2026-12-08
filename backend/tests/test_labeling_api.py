@@ -1,7 +1,7 @@
 """HTTP contract tests for Tarea 4 of the labeling queue."""
 
-from contextlib import contextmanager
-from datetime import datetime, timezone
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timedelta, timezone
 import sys
 import uuid
 
@@ -96,7 +96,7 @@ def list_payload():
             "lease": {"state": "available", "ownerCode": None, "expiresAt": None},
             "latestReview": None,
         }],
-        "total": 1, "limit": 10,
+        "total": 1, "limit": 10, "page": 1, "totalPages": 1, "unfilteredTotal": 1,
     }
 
 
@@ -146,6 +146,105 @@ def test_query_validation_is_problem_json(client):
     assert response.headers["content-type"].startswith("application/problem+json")
 
 
+@pytest.mark.parametrize("path", ["/api/master/labeling-cases", "/v1/api/master/labeling-cases"])
+def test_query_options_and_pagination_metadata_reach_both_aliases(client, monkeypatch, path):
+    calls = []
+    def capture(_cursor, **options):
+        calls.append(options)
+        return {"items": [], "total": 23, "unfilteredTotal": 30,
+                "limit": 10, "page": 4, "totalPages": 3}
+    monkeypatch.setattr(labeling_api.labeling_store, "list_cases", capture)
+    response = client.get(path, headers=auth(), params={
+        "status": "reviewed", "page": 4, "limit": 10, "q": "VOC-12AB",
+        "queueReason": "critical", "from": "2026-12-01", "to": "2026-12-07", "sort": "score_asc",
+    })
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "total": 23, "unfilteredTotal": 30,
+                               "limit": 10, "page": 4, "totalPages": 3}
+    assert calls == [{"status": "reviewed", "page": 4, "limit": 10, "q": "VOC-12AB",
+                      "queue_reason": "critical", "period_from": "2026-12-01", "period_to": "2026-12-07",
+                      "sort": "score_asc", "actor_id": ACTOR_ID}]
+
+
+def test_existing_query_keeps_default_options_and_item_contract(client, monkeypatch):
+    calls = []
+    def capture(_cursor, **options):
+        calls.append(options)
+        return list_payload()
+    monkeypatch.setattr(labeling_api.labeling_store, "list_cases", capture)
+    response = client.get("/api/master/labeling-cases?status=pending&limit=10", headers=auth())
+    assert response.status_code == 200
+    assert response.json()["items"][0]["speakerCode"] == "VOC-12345678"
+    assert response.json()["items"][0]["session"]["finishedAt"].endswith("Z")
+    assert calls[0] == {"status": "pending", "limit": 10, "page": 1, "q": None,
+                       "queue_reason": None, "period_from": None, "period_to": None,
+                       "sort": "date_desc", "actor_id": ACTOR_ID}
+
+
+@pytest.mark.parametrize("params,field", [
+    ({"page": "0"}, "page"), ({"page": "1.5"}, "page"), ({"page": "2147483648"}, "page"),
+    ({"limit": "11"}, "limit"), ({"status": "all"}, "status"), ({"sort": "injected"}, "sort"),
+    ({"queueReason": "all"}, "queueReason"), ({"q": "a" * 121}, "q"), ({"q": "\x00"}, "q"),
+    ({"from": "2026-02-30"}, "from"), ({"to": "2026-1-01"}, "to"),
+    ({"from": "2026-12-07", "to": "2026-12-01"}, "to"), ({"to": "9999-12-31"}, "to"),
+])
+def test_invalid_list_parameters_have_field_specific_problem_details(client, params, field):
+    response = client.get("/api/master/labeling-cases", headers=auth(), params=params)
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/problem+json")
+    problem = response.json()
+    assert problem["code"] == "VALIDATION_ERROR"
+    assert problem["context"]["fieldErrors"][0]["field"] == "query." + field
+
+
+def test_list_options_are_documented_in_openapi(client):
+    openapi = client.get("/openapi.json").json()
+    operation = openapi["paths"]["/api/master/labeling-cases"]["get"]
+    parameters = {item["name"]: item["schema"] for item in operation["parameters"]}
+    assert {"status", "limit", "page", "q", "queueReason", "from", "to", "sort"} <= parameters.keys()
+    assert parameters["page"]["default"] == 1
+    assert set(parameters["sort"]["enum"]) == labeling_api.labeling_store.LIST_SORTS
+    response = openapi["components"]["schemas"]["LabelingCaseList"]
+    assert {"items", "total", "limit", "page", "totalPages", "unfilteredTotal"} == set(response["required"])
+
+
+@pytest.mark.parametrize("status", ["pending", "reviewed"])
+def test_http_list_serializes_actual_store_page_and_naive_sql_dates_as_utc(client, monkeypatch, status):
+    from test_labeling_query import QueryCursor, population
+    cursor = QueryCursor(population(status))
+    monkeypatch.setattr(labeling_api, "_LABELING_DB", lambda: nullcontext(cursor))
+    try:
+        response = client.get("/api/master/labeling-cases", headers=auth(), params={"status": status, "page": 3})
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["total"] == payload["unfilteredTotal"] == 23
+        assert [item["caseNumber"] for item in payload["items"]] == ["3", "2", "1"]
+        assert payload["page"] == payload["totalPages"] == 3
+        for item in payload["items"]:
+            assert item["session"]["finishedAt"].endswith("Z")
+            assert item["report"]["generatedAt"].endswith("Z")
+            if status == "reviewed":
+                assert item["latestReview"]["submittedAt"].endswith("Z")
+    finally:
+        cursor.db.close()
+
+
+def test_detail_marks_sql_utc_dates_explicitly_for_the_chilean_calendar(client, monkeypatch):
+    payload = list_payload()["items"][0]
+    naive = NOW.replace(tzinfo=None)
+    payload["session"].update(startedAt=naive, finishedAt=naive)
+    payload["report"]["generatedAt"] = naive
+    payload.update(contentRevision=1, sourceStatus="complete", sourceIssues=[], snapshotSchemaVersion=1,
+                   rubric={"rubricVersionId": CASE_ID, "areas": []}, metricGroups=[],
+                   recording={"availability": "unavailable", "durationSeconds": None}, currentReview=None)
+    monkeypatch.setattr(labeling_api.labeling_store, "get_case_detail", lambda *_args, **_kwargs: payload)
+    response = client.get(f"/api/master/labeling-cases/{CASE_ID}", headers=auth())
+    assert response.status_code == 200
+    assert response.json()["session"]["finishedAt"].endswith("Z")
+    assert response.json()["session"]["startedAt"].endswith("Z")
+    assert response.json()["report"]["generatedAt"].endswith("Z")
+
+
 def test_store_conflict_has_stable_problem_contract(client, monkeypatch):
     def conflict(*_args, **_kwargs):
         raise labeling_api.labeling_store.LabelingStoreError(
@@ -176,6 +275,47 @@ def test_review_creation_and_idempotent_replay(client, monkeypatch):
     replay = client.post(url, headers=auth(), json=valid_review_request())
     assert replay.status_code == 200
     assert replay.json()["reviewId"] == review_payload()["reviewId"]
+
+
+@pytest.mark.parametrize("prefix", ["", "/v1"])
+@pytest.mark.parametrize("sql_date", [NOW.replace(tzinfo=None), NOW.astimezone(timezone(timedelta(hours=-3)))])
+def test_lease_creation_and_renewal_serialize_instants_in_utc(client, monkeypatch, prefix, sql_date):
+    def acquire(*_args, **_kwargs):
+        return {"caseId": CASE_ID, "leaseToken": "x" * 32, "leaseGeneration": 1,
+                "contentRevision": 1, "expiresAt": sql_date + timedelta(minutes=20),
+                "serverTime": sql_date, "readOnly": False}
+    monkeypatch.setattr(labeling_api.labeling_store, "acquire_lease", acquire)
+    for body in ({"leaseToken": None, "leaseGeneration": None}, {"leaseToken": "x" * 32, "leaseGeneration": 1}):
+        response = client.post(prefix + f"/api/master/labeling-cases/{CASE_ID}/lease", headers=auth(), json=body)
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["serverTime"] == "2026-10-27T14:04:30Z"
+        assert payload["expiresAt"] == "2026-10-27T14:24:30Z"
+        start = datetime.fromisoformat(payload["serverTime"])
+        end = datetime.fromisoformat(payload["expiresAt"])
+        assert end - start == timedelta(minutes=20)
+
+
+@pytest.mark.parametrize("prefix", ["", "/v1"])
+def test_saved_review_replay_and_history_match_case_dates_in_utc(client, monkeypatch, prefix):
+    saved = {**review_payload(), "submittedAt": NOW.replace(tzinfo=None)}
+    replays = iter((False, True))
+    monkeypatch.setattr(labeling_api.labeling_store, "submit_review",
+                        lambda *_args, **_kwargs: {"replayed": next(replays), "review": saved})
+    monkeypatch.setattr(labeling_api.labeling_store, "list_reviews",
+                        lambda *_args, **_kwargs: {"items": [saved], "total": 1})
+    case = list_payload()["items"][0]
+    case.update(status="reviewed", latestReview={key: saved[key] for key in ("reviewId", "reviewNo", "reviewerCode", "submittedAt")})
+    monkeypatch.setattr(labeling_api.labeling_store, "list_cases", lambda *_args, **_kwargs: {**list_payload(), "items": [case]})
+    base = prefix + f"/api/master/labeling-cases/{CASE_ID}/reviews"
+    for status in (201, 200):
+        response = client.post(base, headers=auth(), json=valid_review_request())
+        assert response.status_code == status
+        assert response.json()["submittedAt"] == "2026-10-27T14:04:30Z"
+    history = client.get(base, headers=auth())
+    listing = client.get(prefix + "/api/master/labeling-cases?status=reviewed", headers=auth())
+    assert history.status_code == listing.status_code == 200
+    assert history.json()["items"][0]["submittedAt"] == listing.json()["items"][0]["latestReview"]["submittedAt"] == "2026-10-27T14:04:30Z"
 
 
 def test_review_rejects_server_owned_fields(client):

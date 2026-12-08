@@ -5,7 +5,6 @@ import {
   formatDuration,
   labelingAlerts,
   prepareLabelingCases,
-  preserveLabelingSelection,
 } from '../src/services/labelingModel.ts';
 
 function labelingCase(index, status = 'pending', finishedAt) {
@@ -42,27 +41,22 @@ function labelingCase(index, status = 'pending', finishedAt) {
   };
 }
 
-test('pending cases are newest first and capped at ten cards', () => {
+test('pending cases keep the server order and are capped at ten cards', () => {
   const items = Array.from({ length: 12 }, (_, index) => labelingCase(index + 1));
   const prepared = prepareLabelingCases({ items, total: 12, limit: 10 }, 'pending');
   assert.equal(prepared.length, 10);
-  assert.equal(prepared[0].caseNumber, '8812');
-  assert.equal(prepared.at(-1).caseNumber, '8803');
+  assert.equal(prepared[0].caseNumber, '8801');
+  assert.equal(prepared.at(-1).caseNumber, '8810');
 });
-test('reviewed cases use latest review time and exclude cases from another state', () => {
+test('reviewed cases preserve a custom server order and exclude another state', () => {
   const older = labelingCase(1, 'reviewed', '2026-10-10T10:00:00Z');
   const newer = labelingCase(2, 'reviewed', '2026-10-20T10:00:00Z');
   const pending = labelingCase(3, 'pending', '2026-10-30T10:00:00Z');
   const prepared = prepareLabelingCases({ items: [older, pending, newer], total: 2, limit: 10 }, 'reviewed');
-  assert.deepEqual(prepared.map(item => item.caseId), [newer.caseId, older.caseId]);
+  assert.deepEqual(prepared.map(item => item.caseId), [older.caseId, newer.caseId]);
 });
-test('empty lists remain empty and selection is preserved only while the case exists', () => {
+test('empty lists remain empty without generating fallback cases', () => {
   assert.deepEqual(prepareLabelingCases({ items: [], total: 0, limit: 10 }, 'pending'), []);
-  const first = labelingCase(1);
-  const second = labelingCase(2, 'reviewed');
-  assert.equal(preserveLabelingSelection(second.caseId, [first], [second]), second.caseId);
-  assert.equal(preserveLabelingSelection('missing', [first], [second]), first.caseId);
-  assert.equal(preserveLabelingSelection('missing', [], []), null);
 });
 
 test('card formatting exposes local date, duration, score alerts and critical areas', () => {

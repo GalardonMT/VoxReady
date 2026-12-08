@@ -8,17 +8,23 @@ never appear in audit details or return values outside lease responses.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import uuid
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 LEASE_MINUTES = 20
 MAX_LIST_LIMIT = 10
+MAX_LIST_PAGE = 2_147_483_647
+LIST_SORTS = {"date_desc", "date_asc", "score_asc", "score_desc", "speaker_asc", "speaker_desc"}
+QUEUE_REASONS = {"critical", "borderline", "disparity", "routine"}
+QUEUE_TIME_ZONE = "America/Santiago"
 AREA_LABELS = {
     "expression": "Expresión",
     "voice": "Tono de voz",
@@ -64,20 +70,6 @@ def _uuid(value, field):
         raise LabelingStoreError(
             "INVALID_IDENTIFIER", f"{field} debe ser UUID.", status=422
         ) from None
-
-
-def _limit(value):
-    if isinstance(value, bool):
-        raise LabelingStoreError("INVALID_LIMIT", "limit no es válido.", status=422)
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
-        raise LabelingStoreError("INVALID_LIMIT", "limit no es válido.", status=422) from None
-    if parsed < 1 or parsed > MAX_LIST_LIMIT:
-        raise LabelingStoreError(
-            "INVALID_LIMIT", f"limit debe estar entre 1 y {MAX_LIST_LIMIT}.", status=422
-        )
-    return parsed
 
 
 def _naive_utc(value):
@@ -283,6 +275,15 @@ def _case_payload(row, actor_id, now, *, detail=False):
     session_duration = None
     if started is not None and finished is not None and finished >= started:
         session_duration = round((finished - started).total_seconds(), 3)
+    elif row.get("recording_duration_seconds") is not None:
+        # Historical sessions can lack timestamps. Use persisted evidence,
+        # without manufacturing start/end dates or altering stored records.
+        try:
+            recorded_duration = Decimal(str(row["recording_duration_seconds"]))
+        except InvalidOperation:
+            recorded_duration = None
+        if recorded_duration is not None and recorded_duration.is_finite() and recorded_duration > 0:
+            session_duration = _wire_number(recorded_duration)
     payload = {
         "caseId": str(row["case_id"]),
         "caseNumber": str(row["case_number"]),
@@ -364,11 +365,19 @@ SELECT {top}
        current_review.review_no AS current_review_no,
        current_review.reviewer_id AS current_reviewer_id,
        current_review.submitted_at AS current_submitted_at
+       {projection}
+  {destination}
+"""
+
+_CASE_JOINS = """
   FROM dbo.labeling_case AS lc
   JOIN dbo.client AS c ON c.id=lc.client_id
   JOIN dbo.[session] AS s ON s.id=lc.session_id AND s.is_deleted=0
   JOIN dbo.scenario AS sc ON sc.id=s.scenario_id
   JOIN dbo.report AS r ON r.id=lc.report_id
+"""
+
+_CASE_REVIEWS = """
   OUTER APPLY (
       SELECT TOP 1 lr.id,lr.review_no,lr.reviewer_id,lr.submitted_at
         FROM dbo.labeling_review AS lr
@@ -382,6 +391,8 @@ SELECT {top}
        ORDER BY cr.review_no DESC,cr.id DESC
   ) AS current_review
 """
+
+_CASE_SELECT += _CASE_JOINS + _CASE_REVIEWS
 
 
 def _case_visibility_clause(status):
@@ -406,8 +417,7 @@ def count_cases(cursor, *, status):
     cursor.execute(
         f"""/* labeling:list:count */
         SELECT COUNT_BIG(*)
-          FROM dbo.labeling_case AS lc
-          JOIN dbo.[session] AS s ON s.id=lc.session_id AND s.is_deleted=0
+          {_CASE_JOINS}
          WHERE lc.status=?{visibility}""",
         status,
     )
@@ -415,32 +425,227 @@ def count_cases(cursor, *, status):
     return int(total_row[0] or 0) if total_row else 0
 
 
-def list_cases(cursor, *, status, limit=10, actor_id=None, now=None):
-    """List at most ten pending or reviewed cases with stable ordering."""
+def _query_error(field, message):
+    raise LabelingStoreError(
+        "VALIDATION_ERROR", "La solicitud no cumple el contrato.", status=422,
+        context={"fieldErrors": [{"field": f"query.{field}", "message": message}]},
+    )
+
+
+def _query_integer(value, field, maximum):
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= maximum:
+        _query_error(field, f"Debe ser un entero entre 1 y {maximum}.")
+    return value
+
+
+def _calendar_date(value, field):
+    if value is None:
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        _query_error(field, "Usa una fecha válida con formato YYYY-MM-DD.")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        _query_error(field, "La fecha no existe.")
+
+
+def _day_start_utc(day, zone):
+    """First existing local instant, including a gap or overlap at midnight."""
+    midnight = datetime.combine(day, time.min)
+
+    def candidates(wall):
+        return [wall.replace(tzinfo=zone, fold=fold).astimezone(timezone.utc) for fold in (0, 1)]
+
+    def valid(wall):
+        return [instant for instant in candidates(wall)
+                if instant.astimezone(zone).replace(tzinfo=None) == wall]
+
+    instants = valid(midnight)
+    if instants:
+        return min(instants).replace(tzinfo=None)
+    # Round trips bracket the gap. Find the first valid local second rather
+    # than adding 24 hours or assuming every change advances the clock by 1h.
+    after = [instant.astimezone(zone).replace(tzinfo=None) for instant in candidates(midnight)]
+    after = [wall for wall in after if wall.date() == day and wall > midnight]
+    if not after:
+        raise ValueError("El día local no tiene un inicio representable.")
+    low, high = 0, int((min(after) - midnight).total_seconds())
+    while low < high:
+        middle = (low + high) // 2
+        if valid(midnight + timedelta(seconds=middle)):
+            high = middle
+        else:
+            low = middle + 1
+    return min(valid(midnight + timedelta(seconds=low))).replace(tzinfo=None)
+
+
+def _list_date_bounds(period_from, period_to):
+    start = _calendar_date(period_from, "from")
+    end = _calendar_date(period_to, "to")
+    if start and end and start > end:
+        _query_error("to", "La fecha final debe ser igual o posterior a la inicial.")
+    if start is None and end is None:
+        return None, None
+    try:
+        zone = ZoneInfo(QUEUE_TIME_ZONE)
+    except ZoneInfoNotFoundError:
+        raise LabelingStoreError(
+            "DEPENDENCY_UNAVAILABLE", "No está disponible la zona horaria de Chile.", status=503,
+        ) from None
+    bounds = []
+    for field, day in (("from", start), ("to", end)):
+        try:
+            if field == "to" and day is not None:
+                day += timedelta(days=1)
+            bounds.append(_day_start_utc(day, zone) if day is not None else None)
+        except (OverflowError, ValueError):
+            _query_error(field, "La fecha está fuera del rango admitido.")
+    return tuple(bounds)
+
+
+def _speaker_code_sql(cursor):
+    """Match the driver's UUID text representation without changing public codes.
+
+    pyodbc can return strings or UUID objects; string casing is driver-owned.
+    Probe the same SQL type used by speaker_id before hashing ASCII varchar.
+    """
+    probe = "abcdef01-abcd-4abc-8abc-abcdef012345"
+    cursor.execute("/* labeling:list:uuid-format */ SELECT CAST(? AS uniqueidentifier)", probe)
+    row = cursor.fetchone()
+    rendered = str(row[0]) if row else ""
+    if rendered == probe:
+        casing = "LOWER"
+    elif rendered == probe.upper():
+        casing = "UPPER"
+    else:
+        raise LabelingStoreError("DEPENDENCY_UNAVAILABLE", "Formato UUID SQL no compatible.", status=503)
+    return (
+        "'VOC-' + LEFT(CONVERT(varchar(64),HASHBYTES('SHA2_256',"
+        f"'voxready-labeling-v1:' + {casing}(CONVERT(varchar(36),s.user_id))),2),8)"
+    )
+
+
+def _list_predicate(*, q, queue_reason, date_column, start, end):
+    clauses, params = [], []
+    if q:
+        # CHARINDEX treats %, _, [ and apostrophes as literal text.
+        branches = ["CHARINDEX(?,speaker_code COLLATE Latin1_General_100_CI_AS)>0",
+                    "CHARINDEX(?,scenario_title COLLATE Latin1_General_100_CI_AI)>0"]
+        params.extend((q, q))
+        number = q.removeprefix("#")
+        if re.fullmatch(r"[0-9]+", number) and int(number) <= 9_223_372_036_854_775_807:
+            branches.append("case_number=?")
+            params.append(int(number))
+        clauses.append("(" + " OR ".join(branches) + ")")
+    if queue_reason is not None:
+        clauses.append("queue_reason=?")
+        params.append(queue_reason)
+    if start is not None:
+        clauses.append(f"{date_column}>=?")
+        params.append(start)
+    if end is not None:
+        clauses.append(f"{date_column}<?")
+        params.append(end)
+    return " AND ".join(clauses) or "1=1", params
+
+
+def _list_order(status, sort):
+    column = "session_finished_at" if status == "pending" else "latest_submitted_at"
+    direction = "ASC" if sort == "date_asc" else "DESC"
+    tie = f"case_id {direction}" if status == "pending" else f"latest_review_id {direction},case_id {direction}"
+    by_date = f"CASE WHEN {column} IS NULL THEN 1 ELSE 0 END,{column} {direction},{tie}"
+    if sort.startswith("score_"):
+        score_direction = "ASC" if sort == "score_asc" else "DESC"
+        return f"CASE WHEN overall_score IS NULL THEN 1 ELSE 0 END,overall_score {score_direction}," + by_date
+    if sort.startswith("speaker_"):
+        speaker_direction = "ASC" if sort == "speaker_asc" else "DESC"
+        return f"speaker_code COLLATE Latin1_General_100_BIN2 {speaker_direction}," + by_date
+    return by_date
+
+
+def list_cases(cursor, *, status, limit=10, page=1, q=None, queue_reason=None,
+               period_from=None, period_to=None, sort="date_desc", actor_id=None, now=None):
+    """Page a single materialized queue population; never mutate stored cases."""
     if status not in {"pending", "reviewed"}:
-        raise LabelingStoreError("INVALID_STATUS", "status no es válido.", status=422)
-    limit = _limit(limit)
+        _query_error("status", "Estado no válido.")
+    _query_integer(limit, "limit", MAX_LIST_LIMIT)
+    _query_integer(page, "page", MAX_LIST_PAGE)
+    if q is not None and (not isinstance(q, str) or len(q) > 120 or "\x00" in q):
+        _query_error("q", "Usa hasta 120 caracteres sin caracteres nulos.")
+    q = q.strip() if q else None
+    if queue_reason is not None and queue_reason not in QUEUE_REASONS:
+        _query_error("queueReason", "Motivo no válido.")
+    if sort not in LIST_SORTS:
+        _query_error("sort", "Orden no válido.")
+    start, end = _list_date_bounds(period_from, period_to)
     actor = _uuid(actor_id, "actorId") if actor_id else None
     clock = _database_now(cursor, now)
-    visibility = _case_visibility_clause(status)
-    total = count_cases(cursor, status=status)
-    order = (
-        "lc.session_finished_at DESC,lc.id DESC"
-        if status == "pending"
-        else "latest.submitted_at DESC,latest.id DESC"
+    code = _speaker_code_sql(cursor)
+    # A local table holds full row values, not only IDs: subsequent reviews or
+    # deletions cannot change the DTOs relative to their counts in this response.
+    # The random identifier is generated internally, never from query input.
+    table = "#labeling_queue_" + uuid.uuid4().hex
+    # ODBC prepares parameterized batches in an inner scope. A temp table
+    # created there disappears before the page query. Create its empty shape
+    # with a parameter-free batch, then populate it with bound parameters.
+    create_table = (
+        "/* labeling:list:create */ "
+        + _CASE_SELECT.format(top="TOP (0)", projection=f",{code} AS speaker_code", destination=f"INTO {table}")
     )
-    sql = (
-        f"/* labeling:list:{status} */ "
-        + _CASE_SELECT.format(top="TOP (?)")
-        + f" WHERE lc.status=?{visibility} ORDER BY {order}"
+    materialize = (
+        f"/* labeling:list:{status} */ INSERT INTO {table} "
+        + _CASE_SELECT.format(top="", projection=f",{code} AS speaker_code", destination="")
+        + f" WHERE lc.status=?{_case_visibility_clause(status)}"
     )
-    cursor.execute(sql, limit, status)
-    items = [_case_payload(row, actor, clock) for row in _rows(cursor)]
-    if status == "reviewed" and any(item["latestReview"] is None for item in items):
-        raise LabelingStoreError(
-            "CORRUPT_CASE", "Existe un caso revisado sin revisión.", status=503
-        )
-    return {"items": items, "total": total, "limit": limit}
+    failed = True
+    try:
+        cursor.execute(create_table)
+        cursor.execute(materialize, status)
+        if status == "reviewed":
+            cursor.execute(f"/* labeling:list:integrity */ SELECT COUNT_BIG(*) FROM {table} WHERE latest_review_id IS NULL")
+            if cursor.fetchone()[0]:
+                raise LabelingStoreError("CORRUPT_CASE", "Existe un caso revisado sin revisión.", status=503)
+        date_column = "session_finished_at" if status == "pending" else "latest_submitted_at"
+        predicate, params = _list_predicate(q=q, queue_reason=queue_reason,
+                                          date_column=date_column, start=start, end=end)
+        # Counts, including an empty or out-of-range page, and rows all read
+        # the same immutable local table. ROW_NUMBER also provides one final
+        # ordering for ties instead of re-sorting the returned page in Python.
+        sql = f"""/* labeling:list:page */
+        WITH matched AS (SELECT *,CASE WHEN {predicate} THEN 1 ELSE 0 END AS matches FROM {table}),
+        ranked AS (SELECT *,ROW_NUMBER() OVER (ORDER BY {_list_order(status, sort)}) AS page_row
+                   FROM matched WHERE matches=1)
+        SELECT totals.total,totals.unfiltered_total,paged.*
+          FROM (SELECT COUNT_BIG(CASE WHEN matches=1 THEN 1 END) AS total,
+                       COUNT_BIG(*) AS unfiltered_total FROM matched) AS totals
+          LEFT JOIN ranked AS paged ON paged.page_row>? AND paged.page_row<=?
+         ORDER BY paged.page_row"""
+        cursor.execute(sql, *params, (page - 1) * limit, page * limit)
+        rows = _rows(cursor)
+        if not rows:
+            raise LabelingStoreError("CORRUPT_CASE", "Faltan los totales de la consulta.", status=503)
+        total, unfiltered = int(rows[0]["total"]), int(rows[0]["unfiltered_total"])
+        items = []
+        for row in rows:
+            if row["case_id"] is None:
+                continue
+            if row["speaker_code"] != _pseudonym("VOC", row["speaker_id"]):
+                raise LabelingStoreError("CORRUPT_CASE", "El código de vocero SQL no coincide.", status=503)
+            items.append(_case_payload(row, actor, clock))
+        result = {"items": items, "total": total, "limit": limit, "page": page,
+                "totalPages": (total + limit - 1) // limit, "unfilteredTotal": unfiltered}
+        failed = False
+        return result
+    finally:
+        # Even validation/corrupt snapshots must not leave temporary tables on
+        # a pooled connection. DROP has no effect on persistent domain tables.
+        try:
+            cursor.execute(f"DROP TABLE IF EXISTS {table}")
+        except Exception:
+            # Preserve a failing query's original error; its owning database
+            # context rolls back and closes the connection (and local tables).
+            if not failed:
+                raise
 
 
 def get_case_detail(cursor, case_id, *, actor_id=None, now=None):
@@ -450,7 +655,7 @@ def get_case_detail(cursor, case_id, *, actor_id=None, now=None):
     clock = _database_now(cursor, now)
     sql = (
         "/* labeling:detail */ "
-        + _CASE_SELECT.format(top="")
+        + _CASE_SELECT.format(top="", projection="", destination="")
         + " WHERE lc.id=?"
     )
     cursor.execute(sql, case_id)

@@ -7,40 +7,13 @@ const REASON_LABELS: Record<LabelingCase['queueReason'], string> = {
   routine: 'Muestreo de control',
 };
 
-function timestamp(value: string | null | undefined): number {
-  if (!value) return Number.NEGATIVE_INFINITY;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
-}
 export function prepareLabelingCases(
   response: LabelingCaseListResponse,
   status: LabelingCaseStatus,
 ): LabelingCase[] {
-  const items = response.items.filter(item => item.status === status);
-  return [...items]
-    .sort((left, right) => {
-      const leftDate = status === 'pending'
-        ? timestamp(left.session.finishedAt)
-        : timestamp(left.latestReview?.submittedAt);
-      const rightDate = status === 'pending'
-        ? timestamp(right.session.finishedAt)
-        : timestamp(right.latestReview?.submittedAt);
-      return rightDate - leftDate || right.caseId.localeCompare(left.caseId);
-    })
-    .slice(0, 10);
+  // The API owns the selected order and pagination. Keep its order intact.
+  return response.items.filter(item => item.status === status).slice(0, Math.min(response.limit, 10));
 }
-export function preserveLabelingSelection(
-  selectedCaseId: string | null,
-  pending: LabelingCase[],
-  reviewed: LabelingCase[],
-): string | null {
-  const all = [...pending, ...reviewed];
-  if (selectedCaseId && all.some(item => item.caseId === selectedCaseId)) {
-    return selectedCaseId;
-  }
-  return pending[0]?.caseId ?? reviewed[0]?.caseId ?? null;
-}
-
 export function labelingReasonLabel(item: LabelingCase): string {
   if (item.queueReason === 'critical' && item.criticalAreas.length > 0) {
     return `${REASON_LABELS.critical} · ${item.criticalAreas.map(area => area.label).join(', ')}`;

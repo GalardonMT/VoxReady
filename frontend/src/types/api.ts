@@ -582,6 +582,7 @@ export interface ActionableRecommendation {
 }
 
 export type LabelingCaseStatus = 'pending' | 'reviewed';
+export type LabelingCaseSort = 'date_desc' | 'date_asc' | 'score_asc' | 'score_desc' | 'speaker_asc' | 'speaker_desc';
 export type LabelingQueueReason = 'critical' | 'borderline' | 'disparity' | 'routine';
 export type LabelingLeaseState = 'available' | 'owned' | 'locked_by_other' | 'expired' | 'not_claimable';
 
@@ -635,6 +636,9 @@ export interface LabelingCaseListResponse {
   items: LabelingCase[];
   total: number;
   limit: number;
+  page: number;
+  totalPages: number;
+  unfilteredTotal: number;
 }
 
 export interface LabelingRubricArea {
