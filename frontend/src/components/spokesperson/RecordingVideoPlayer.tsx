@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Play, Pause, RotateCcw, RotateCw, Volume1, Volume2, VolumeX, Maximize, Minimize, LoaderCircle } from 'lucide-react';
+import styles from './RecordingVideoPlayer.module.css';
 
 interface RecordingVideoPlayerProps {
   src: string;
@@ -36,7 +38,6 @@ export const RecordingVideoPlayer: React.FC<RecordingVideoPlayerProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const progressBarRef = useRef<HTMLDivElement | null>(null);
 
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(expectedDuration || 0);
@@ -47,13 +48,6 @@ export const RecordingVideoPlayer: React.FC<RecordingVideoPlayerProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
-  const [showControls, setShowControls] = useState<boolean>(true);
-  const [isDragging, setIsDragging] = useState<boolean>(false);
-  const [hoverTime, setHoverTime] = useState<number | null>(null);
-  const [hoverPosition, setHoverPosition] = useState<number>(0);
-
-  const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   const validExpectedDuration =
     typeof expectedDuration === 'number' && Number.isFinite(expectedDuration) && expectedDuration >= 1
       ? expectedDuration
@@ -115,10 +109,8 @@ export const RecordingVideoPlayer: React.FC<RecordingVideoPlayerProps> = ({
   const handleTimeUpdate = () => {
     const video = videoRef.current;
     if (!video) return;
-    if (!isDragging) {
-      setCurrentTime(video.currentTime);
-      onPositionChange?.(video.currentTime);
-    }
+    setCurrentTime(video.currentTime);
+    onPositionChange?.(video.currentTime);
 
     // Calcular buffer progresivo
     if (video.buffered && video.buffered.length > 0) {
@@ -157,63 +149,13 @@ export const RecordingVideoPlayer: React.FC<RecordingVideoPlayerProps> = ({
     onPositionChange?.(nextTime);
   }, [effectiveDuration, onPositionChange]);
 
-  // Manejo de timeline y scrubber
-  const seekToPosition = useCallback(
-    (clientX: number) => {
-      const progressBar = progressBarRef.current;
-      const video = videoRef.current;
-      if (!progressBar || !video || effectiveDuration <= 0) return;
-
-      const rect = progressBar.getBoundingClientRect();
-      const clickX = Math.max(0, Math.min(rect.width, clientX - rect.left));
-      const percentage = clickX / rect.width;
-      const newTime = percentage * effectiveDuration;
-
-      video.currentTime = newTime;
-      setCurrentTime(newTime);
-    },
-    [effectiveDuration]
-  );
-
-  const handleProgressBarMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    setIsDragging(true);
-    seekToPosition(e.clientX);
-  };
-
-  const handleMouseMove = useCallback(
-    (e: MouseEvent) => {
-      if (isDragging) {
-        seekToPosition(e.clientX);
-      }
-    },
-    [isDragging, seekToPosition]
-  );
-
-  const handleMouseUp = useCallback(() => {
-    if (isDragging) {
-      setIsDragging(false);
-    }
-  }, [isDragging]);
-
-  useEffect(() => {
-    if (isDragging) {
-      window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp);
-      return () => {
-        window.removeEventListener('mousemove', handleMouseMove);
-        window.removeEventListener('mouseup', handleMouseUp);
-      };
-    }
-  }, [isDragging, handleMouseMove, handleMouseUp]);
-
-  // Tooltip con preview de tiempo al pasar el mouse por la barra
-  const handleProgressHover = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (effectiveDuration <= 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const hoverX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-    const pct = hoverX / rect.width;
-    setHoverTime(pct * effectiveDuration);
-    setHoverPosition(hoverX);
+  const seekTo = (seconds: number) => {
+    const video = videoRef.current;
+    if (!video || effectiveDuration <= 0) return;
+    const nextTime = Math.max(0, Math.min(effectiveDuration, seconds));
+    video.currentTime = nextTime;
+    setCurrentTime(nextTime);
+    onPositionChange?.(nextTime);
   };
 
   // Volumen
@@ -232,7 +174,9 @@ export const RecordingVideoPlayer: React.FC<RecordingVideoPlayerProps> = ({
     if (!video) return;
     if (isMuted) {
       video.muted = false;
-      video.volume = volume || 1;
+      const restoredVolume = volume || 1;
+      video.volume = restoredVolume;
+      setVolume(restoredVolume);
       setIsMuted(false);
     } else {
       video.muted = true;
@@ -256,66 +200,36 @@ export const RecordingVideoPlayer: React.FC<RecordingVideoPlayerProps> = ({
     const container = containerRef.current;
     if (!container) return;
 
-    if (!document.fullscreenElement) {
-      container.requestFullscreen?.().catch(() => {});
-      setIsFullscreen(true);
-    } else {
+    if (document.fullscreenElement === container) {
       document.exitFullscreen?.().catch(() => {});
-      setIsFullscreen(false);
+    } else if (!document.fullscreenElement) {
+      container.requestFullscreen?.().catch(() => {});
     }
   };
 
   useEffect(() => {
     const handleFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      setIsFullscreen(document.fullscreenElement === containerRef.current);
     };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
   }, []);
 
-  // Ocultar controles automáticamente cuando está reproduciendo
-  const handleUserActivity = () => {
-    setShowControls(true);
-    if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
-    if (isPlaying) {
-      hideTimeoutRef.current = setTimeout(() => {
-        setShowControls(false);
-      }, 2500);
+  // Los atajos pertenecen al reproductor enfocado, sin interceptar campos o botones.
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (event.altKey || event.ctrlKey || event.metaKey ||
+        target.closest('input, textarea, select, button, a, [contenteditable]')) return;
+    switch (event.code) {
+      case 'Space': event.preventDefault(); togglePlay(); break;
+      case 'ArrowLeft': event.preventDefault(); skipSeconds(-5); break;
+      case 'ArrowRight': event.preventDefault(); skipSeconds(5); break;
+      case 'KeyM': event.preventDefault(); toggleMute(); break;
+      case 'KeyF': event.preventDefault(); toggleFullscreen(); break;
     }
   };
 
-  // Atajos de teclado
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignorar si el usuario está escribiendo en un input
-      if (['input', 'textarea', 'select'].includes((e.target as HTMLElement)?.tagName?.toLowerCase())) {
-        return;
-      }
-
-      if (e.code === 'Space') {
-        e.preventDefault();
-        togglePlay();
-      } else if (e.code === 'ArrowLeft') {
-        e.preventDefault();
-        skipSeconds(-5);
-      } else if (e.code === 'ArrowRight') {
-        e.preventDefault();
-        skipSeconds(5);
-      } else if (e.code === 'KeyM') {
-        e.preventDefault();
-        toggleMute();
-      } else if (e.code === 'KeyF') {
-        e.preventDefault();
-        toggleFullscreen();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [skipSeconds, toggleMute, togglePlay]);
-
   useEffect(() => () => {
-    if (hideTimeoutRef.current) clearTimeout(hideTimeoutRef.current);
     const video = videoRef.current;
     if (video) {
       video.pause();
@@ -328,397 +242,79 @@ export const RecordingVideoPlayer: React.FC<RecordingVideoPlayerProps> = ({
   const bufferPercent = effectiveDuration > 0 ? (bufferedEnd / effectiveDuration) * 100 : 0;
 
   return (
-    <div
-      ref={containerRef}
-      onMouseMove={handleUserActivity}
-      onMouseEnter={() => setShowControls(true)}
-      onMouseLeave={() => {
-        if (isPlaying) setShowControls(false);
-      }}
-      style={{
-        position: 'relative',
-        width: '100%',
-        background: '#000000',
-        borderRadius: isFullscreen ? '0px' : '12px',
-        overflow: 'hidden',
-        boxShadow: '0 10px 40px rgba(0, 0, 0, 0.6)',
-        userSelect: 'none',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center'
-      }}
-    >
-      <video
-        ref={videoRef}
-        playsInline
-        preload="auto"
-        onClick={togglePlay}
-        onLoadedMetadata={handleLoadedMetadata}
-        onTimeUpdate={handleTimeUpdate}
-        onPlay={() => {
-          setIsPlaying(true);
-          setIsBuffering(false);
-          handleUserActivity();
-        }}
-        onPause={() => {
-          setIsPlaying(false);
-          setShowControls(true);
-        }}
-        onEnded={() => {
-          setIsPlaying(false);
-          setShowControls(true);
-        }}
-        onWaiting={() => setIsBuffering(true)}
-        onPlaying={() => setIsBuffering(false)}
-        onError={onPlaybackError}
-        style={{
-          width: '100%',
-          display: 'block',
-          maxHeight: isFullscreen ? '100vh' : '500px',
-          background: '#000',
-          cursor: 'pointer'
-        }}
-      >
-        <source src={src} type={contentType} />
-        Tu navegador no soporta la reproducción de video HTML5.
-      </video>
-
-      {/* Botón Central de Play cuando está pausado */}
-      {!isPlaying && !isBuffering && (
-        <div
-          onClick={togglePlay}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: 'rgba(0, 0, 0, 0.3)',
-            cursor: 'pointer',
-            transition: 'background 0.2s ease'
-          }}
+    <div ref={containerRef} className={styles.player} role="region" aria-label="Reproductor de grabación"
+      tabIndex={0} onKeyDown={handleKeyDown} aria-keyshortcuts="Space ArrowLeft ArrowRight M F"
+      title="Atajos al enfocar el reproductor: espacio para pausar, flechas para saltar, M para sonido y F para pantalla completa">
+      <div className={styles.media}>
+        <video
+          ref={videoRef} playsInline preload="auto" onClick={togglePlay}
+          onLoadedMetadata={handleLoadedMetadata} onTimeUpdate={handleTimeUpdate}
+          onPlay={() => { setIsPlaying(true); setIsBuffering(false); }}
+          onPause={() => setIsPlaying(false)} onEnded={() => setIsPlaying(false)}
+          onWaiting={() => setIsBuffering(true)} onPlaying={() => setIsBuffering(false)}
+          onError={onPlaybackError}
         >
-          <div
-            style={{
-              width: '64px',
-              height: '64px',
-              borderRadius: '50%',
-              background: '#4f46e5',
-              color: '#ffffff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)',
-              transform: 'scale(1)',
-              transition: 'transform 0.15s ease'
-            }}
-          >
-            <span style={{ fontSize: '24px', marginLeft: '3px' }}>▶</span>
+          <source src={src} type={contentType} />
+          Tu navegador no soporta la reproducción de video HTML5.
+        </video>
+        {!isPlaying && !isBuffering && (
+          <button type="button" className={styles.centerPlay} onClick={togglePlay} aria-label="Reproducir grabación">
+            <Play aria-hidden="true" size={26} fill="currentColor" />
+          </button>
+        )}
+        {isBuffering && (
+          <div className={styles.buffering} role="status">
+            <LoaderCircle className={styles.spinner} size={32} aria-hidden="true" />
+            <span>Cargando fragmento…</span>
           </div>
-        </div>
-      )}
-
-      {/* Indicador de buffering */}
-      {isBuffering && (
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: 'rgba(0, 0, 0, 0.45)',
-            pointerEvents: 'none',
-            gap: '10px'
-          }}
-        >
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              border: '3px solid rgba(129, 140, 248, 0.25)',
-              borderTopColor: '#818cf8',
-              borderRadius: '50%',
-              animation: 'spin 0.8s linear infinite'
-            }}
-          />
-          <span style={{ fontSize: '12px', color: '#cbd5e1' }}>Cargando fragmento...</span>
-          <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-        </div>
-      )}
-
-      {/* Barra de Controles Inferior */}
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          background: 'linear-gradient(to top, rgba(15, 23, 42, 0.95) 0%, rgba(15, 23, 42, 0.65) 60%, transparent 100%)',
-          padding: '16px 18px 12px 18px',
-          opacity: showControls || !isPlaying ? 1 : 0,
-          pointerEvents: showControls || !isPlaying ? 'auto' : 'none',
-          transition: 'opacity 0.25s ease',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '8px'
-        }}
-      >
-        {/* Barra de Progreso y Scrubber */}
-        <div
-          ref={progressBarRef}
-          onMouseDown={handleProgressBarMouseDown}
-          onMouseMove={handleProgressHover}
-          onMouseLeave={() => setHoverTime(null)}
-          style={{
-            position: 'relative',
-            width: '100%',
-            height: '8px',
-            background: 'rgba(255, 255, 255, 0.2)',
-            borderRadius: '999px',
-            cursor: 'pointer',
-            padding: '2px 0'
-          }}
-        >
-          {/* Buffer */}
-          <div
-            style={{
-              position: 'absolute',
-              top: 0,
-              bottom: 0,
-              left: 0,
-              width: `${Math.min(100, bufferPercent)}%`,
-              background: 'rgba(255, 255, 255, 0.3)',
-              borderRadius: '999px',
-              pointerEvents: 'none'
-            }}
-          />
-
-          {/* Progreso actual */}
-          <div
-            style={{
-              position: 'absolute',
-              top: 0,
-              bottom: 0,
-              left: 0,
-              width: `${Math.min(100, Math.max(0, progressPercent))}%`,
-              background: '#4f46e5',
-              borderRadius: '999px',
-              pointerEvents: 'none'
-            }}
-          />
-
-          {/* Manija del Scrubber */}
-          <div
-            style={{
-              position: 'absolute',
-              top: '50%',
-              left: `${Math.min(100, Math.max(0, progressPercent))}%`,
-              transform: 'translate(-50%, -50%)',
-              width: '14px',
-              height: '14px',
-              borderRadius: '50%',
-              background: '#ffffff',
-              boxShadow: '0 2px 6px rgba(0, 0, 0, 0.4)',
-              pointerEvents: 'none'
-            }}
-          />
-
-          {/* Tooltip de Hover */}
-          {hoverTime !== null && (
-            <div
-              style={{
-                position: 'absolute',
-                bottom: '16px',
-                left: `${hoverPosition}px`,
-                transform: 'translateX(-50%)',
-                background: 'rgba(15, 23, 42, 0.95)',
-                color: '#f8fafc',
-                fontSize: '11px',
-                fontWeight: 600,
-                padding: '3px 7px',
-                borderRadius: '4px',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                pointerEvents: 'none',
-                whiteSpace: 'nowrap',
-                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)'
-              }}
-            >
-              {formatTime(hoverTime)}
+        )}
+      </div>
+      <div className={styles.controls} role="group" aria-label="Controles de reproducción">
+        <div className={styles.timelineRow}>
+          <div className={styles.timeline}>
+            <div className={styles.timelineTrack} aria-hidden="true">
+              <div className={styles.buffer} style={{ width: `${Math.min(100, bufferPercent)}%` }} />
+              <div className={styles.progress} style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }} />
             </div>
-          )}
-        </div>
-
-        {/* Fila de Botones y Tiempo */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            fontSize: '13px'
-          }}
-        >
-          {/* Lado izquierdo: Play/Pausa, +/- 5s y Tiempos */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <button
-              type="button"
-              onClick={togglePlay}
-              aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-              style={{
-                background: 'rgba(255, 255, 255, 0.12)',
-                border: 'none',
-                borderRadius: '6px',
-                color: '#ffffff',
-                width: '32px',
-                height: '32px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                fontSize: '14px'
-              }}
-            >
-              {isPlaying ? '⏸' : '▶'}
-            </button>
-
-            {/* Retroceder 5 segundos */}
-            <button
-              type="button"
-              onClick={() => skipSeconds(-5)}
-              title="Retroceder 5 segundos (←)"
-              style={{
-                background: 'transparent',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                borderRadius: '6px',
-                color: '#cbd5e1',
-                padding: '4px 8px',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              ↺ 5s
-            </button>
-
-            {/* Avanzar 5 segundos */}
-            <button
-              type="button"
-              onClick={() => skipSeconds(5)}
-              title="Avanzar 5 segundos (→)"
-              style={{
-                background: 'transparent',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                borderRadius: '6px',
-                color: '#cbd5e1',
-                padding: '4px 8px',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                cursor: 'pointer'
-              }}
-            >
-              5s ↻
-            </button>
-
-            {/* Indicador de Tiempo Real: Tiempo Actual / Tiempo Total */}
-            <div style={{ display: 'flex', alignItems: 'center', marginLeft: '6px' }}>
-              <span
-                style={{
-                  color: '#ffffff',
-                  fontWeight: 700,
-                  fontSize: '13px',
-                  fontVariantNumeric: 'tabular-nums',
-                  letterSpacing: '0.2px'
-                }}
-              >
-                {formatTime(currentTime)}
-              </span>
-              <span style={{ color: 'rgba(255, 255, 255, 0.45)', margin: '0 5px', fontSize: '13px' }}>/</span>
-              <span
-                style={{
-                  color: '#94a3b8',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  fontVariantNumeric: 'tabular-nums',
-                  letterSpacing: '0.2px'
-                }}
-              >
-                {effectiveDuration > 0 ? formatTime(effectiveDuration) : '--:--'}
-              </span>
-            </div>
+            <input type="range" min="0" max={effectiveDuration || 1} step="0.1"
+              value={Math.min(currentTime, effectiveDuration)} disabled={effectiveDuration <= 0}
+              onChange={event => seekTo(Number(event.target.value))}
+              aria-label="Posición de reproducción"
+              aria-valuetext={`${formatTime(currentTime)} de ${formatTime(effectiveDuration)}`} />
           </div>
-
-          {/* Lado derecho: Volumen, Velocidad y Pantalla completa */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            {/* Control de Volumen */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <button
-                type="button"
-                onClick={toggleMute}
-                aria-label={isMuted ? 'Activar sonido' : 'Silenciar'}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#cbd5e1',
-                  cursor: 'pointer',
-                  fontSize: '15px',
-                  padding: '4px'
-                }}
-              >
-                {isMuted || volume === 0 ? '🔇' : volume < 0.5 ? '🔉' : '🔊'}
+          <span className={styles.time} aria-label="Tiempo de reproducción">
+            <strong>{formatTime(currentTime)}</strong><span> / </span>{effectiveDuration > 0 ? formatTime(effectiveDuration) : '--:--'}
+          </span>
+        </div>
+        <div className={styles.controlRow}>
+          <div className={styles.transport} role="group" aria-label="Reproducción y tiempo">
+            <button type="button" onClick={togglePlay} aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
+              title={isPlaying ? 'Pausar' : 'Reproducir'}>
+              {isPlaying ? <Pause aria-hidden="true" size={18} fill="currentColor" /> : <Play aria-hidden="true" size={18} fill="currentColor" />}
+            </button>
+            <button type="button" onClick={() => skipSeconds(-5)} aria-label="Retroceder 5 segundos" title="Retroceder 5 segundos">
+              <RotateCcw aria-hidden="true" size={17} /><span>5s</span>
+            </button>
+            <button type="button" onClick={() => skipSeconds(5)} aria-label="Avanzar 5 segundos" title="Avanzar 5 segundos">
+              <RotateCw aria-hidden="true" size={17} /><span>5s</span>
+            </button>
+          </div>
+          <div className={styles.settings} role="group" aria-label="Sonido y visualización">
+            <div className={styles.volume}>
+              <button type="button" onClick={toggleMute} aria-label={isMuted ? 'Activar sonido' : 'Silenciar'}
+                title={isMuted ? 'Activar sonido' : 'Silenciar'}>
+                {isMuted || volume === 0 ? <VolumeX aria-hidden="true" size={19} /> : volume < .5 ? <Volume1 aria-hidden="true" size={19} /> : <Volume2 aria-hidden="true" size={19} />}
               </button>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={isMuted ? 0 : volume}
-                onChange={handleVolumeChange}
-                style={{
-                  width: '60px',
-                  height: '4px',
-                  accentColor: '#818cf8',
-                  cursor: 'pointer'
-                }}
-              />
+              <input type="range" min="0" max="1" step="0.05" value={isMuted ? 0 : volume}
+                onChange={handleVolumeChange} aria-label="Volumen" aria-valuetext={`${Math.round((isMuted ? 0 : volume) * 100)} %`} />
             </div>
-
-            {/* Selector de velocidad de reproducción */}
-            <button
-              type="button"
-              onClick={cyclePlaybackRate}
-              title="Velocidad de reproducción"
-              style={{
-                background: playbackRate !== 1 ? 'rgba(99, 102, 241, 0.25)' : 'rgba(255, 255, 255, 0.08)',
-                border: `1px solid ${playbackRate !== 1 ? 'rgba(129, 140, 248, 0.4)' : 'rgba(255, 255, 255, 0.12)'}`,
-                borderRadius: '6px',
-                color: playbackRate !== 1 ? '#a5b4fc' : '#cbd5e1',
-                padding: '4px 8px',
-                fontSize: '11px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                letterSpacing: '0.3px'
-              }}
-            >
+            <button type="button" className={styles.speed} onClick={cyclePlaybackRate}
+              aria-label={`Velocidad de reproducción: ${playbackRate}x`} title="Cambiar velocidad de reproducción">
               {playbackRate}x
             </button>
-
-            {/* Pantalla completa */}
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
-              title="Pantalla completa (F)"
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: '#cbd5e1',
-                cursor: 'pointer',
-                fontSize: '15px',
-                padding: '4px'
-              }}
-            >
-              {isFullscreen ? '⤦' : '⛶'}
+            <button type="button" onClick={toggleFullscreen} aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+              title={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}>
+              {isFullscreen ? <Minimize aria-hidden="true" size={19} /> : <Maximize aria-hidden="true" size={19} />}
             </button>
           </div>
         </div>

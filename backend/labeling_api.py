@@ -18,14 +18,16 @@ from fastapi.routing import APIRoute
 try:
     import labeling_store
     from schemas.labeling import (
-        LabelingCaseDetail, LabelingCaseList, LeaseRequest, LeaseResponse,
+        LabelingCaseDetail, LabelingCaseList, LabelingCaseSort, LabelingQueueReason,
+        LeaseRequest, LeaseResponse,
         ProblemDetails, QualitySummaryResponse, RecordingUrlResponse,
         ReleaseLeaseRequest, ReviewListResponse, ReviewRequest, ReviewResponse,
     )
 except ImportError:
     from backend import labeling_store
     from backend.schemas.labeling import (
-        LabelingCaseDetail, LabelingCaseList, LeaseRequest, LeaseResponse,
+        LabelingCaseDetail, LabelingCaseList, LabelingCaseSort, LabelingQueueReason,
+        LeaseRequest, LeaseResponse,
         ProblemDetails, QualitySummaryResponse, RecordingUrlResponse,
         ReleaseLeaseRequest, ReviewListResponse, ReviewRequest, ReviewResponse,
     )
@@ -193,29 +195,50 @@ def _authorized(request: Request):
     return profile
 
 
-def _list_cases(request: Request, status: str = Query("pending", pattern="^(pending|reviewed)$"), limit: int = Query(10, ge=1, le=10)):
+def _list_cases(
+    request: Request,
+    status: str = Query("pending", pattern="^(pending|reviewed)$"),
+    limit: int = Query(10, ge=1, le=10),
+    page: int = Query(1, ge=1, le=2147483647, description="Página desde 1; fuera del total devuelve items vacío."),
+    q: str | None = Query(None, max_length=120, description="Número de caso, código del vocero o título del escenario."),
+    queue_reason: LabelingQueueReason | None = Query(None, alias="queueReason"),
+    period_from: str | None = Query(
+        None, alias="from", pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        description="Primer día incluido, YYYY-MM-DD en America/Santiago.",
+    ),
+    period_to: str | None = Query(
+        None, alias="to", pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        description="Último día completo incluido, YYYY-MM-DD en America/Santiago.",
+    ),
+    sort: LabelingCaseSort = Query(
+        "date_desc", description="Fecha de sesión en pendientes y de revisión en revisadas; puntaje IA original o código de vocero.",
+    ),
+):
     profile = _authorized(request)
     with _LABELING_DB() as cursor:
-        return labeling_store.list_cases(cursor, status=status, limit=limit, actor_id=_actor(profile))
+        return _utc_values(labeling_store.list_cases(
+            cursor, status=status, limit=limit, page=page, q=q, queue_reason=queue_reason,
+            period_from=period_from, period_to=period_to, sort=sort, actor_id=_actor(profile),
+        ))
 
 
 def _case_detail(case_id: uuid.UUID, request: Request):
     profile = _authorized(request)
     with _LABELING_DB() as cursor:
-        return labeling_store.get_case_detail(cursor, case_id, actor_id=_actor(profile))
+        return _utc_values(labeling_store.get_case_detail(cursor, case_id, actor_id=_actor(profile)))
 
 
 def _acquire_lease(case_id: uuid.UUID, payload: LeaseRequest, request: Request):
     profile = _authorized(request)
     with _LABELING_DB() as cursor:
-        return labeling_store.acquire_lease(
+        return _utc_values(labeling_store.acquire_lease(
             cursor,
             case_id,
             _actor(profile),
             lease_token=payload.leaseToken,
             lease_generation=payload.leaseGeneration,
             allow_reviewed=True,
-        )
+        ))
 
 
 def _release_lease(case_id: uuid.UUID, payload: ReleaseLeaseRequest, request: Request):
@@ -252,13 +275,13 @@ def _submit_review(case_id: uuid.UUID, payload: ReviewRequest, request: Request,
     with _LABELING_DB() as cursor:
         result = labeling_store.submit_review(cursor, case_id, _actor(profile), payload)
     response.status_code = 200 if result["replayed"] else 201
-    return result["review"]
+    return _utc_values(result["review"])
 
 
 def _list_reviews(case_id: uuid.UUID, request: Request):
     _authorized(request)
     with _LABELING_DB() as cursor:
-        return labeling_store.list_reviews(cursor, case_id)
+        return _utc_values(labeling_store.list_reviews(cursor, case_id))
 
 
 def _quality_summary(request: Request, period_from: datetime | None = Query(None, alias="from"), period_to: datetime | None = Query(None, alias="to"), current_reviews_only: bool = Query(True, alias="currentReviewsOnly")):

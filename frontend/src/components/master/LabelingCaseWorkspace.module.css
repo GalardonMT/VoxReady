@@ -1,0 +1,47 @@
+.workspace { container: labeling-workspace / inline-size; width: 100%; min-width: 0; color: var(--ink); }
+.caseHeader { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.caseHeading { flex: 1 1 340px; min-width: 0; }
+.eyebrow { display: block; margin-bottom: 6px; color: color-mix(in srgb, var(--ink) 76%, var(--muted)); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.caseHeading h1 { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 700; }
+.caseContext { margin-top: 8px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.caseMeta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 9px; color: color-mix(in srgb, var(--ink) 76%, var(--muted)); font-size: 12px; line-height: 1.5; }
+.caseReason { flex: 0 1 300px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--accent2) 28%, var(--line)); border-radius: 10px; background: color-mix(in srgb, var(--accent2) 6%, var(--panel)); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.statusRow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin: 16px 0 24px; font-size: 12px; line-height: 1.5; }
+.leaseStatus { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 7px; background: var(--soft); font-weight: 500; font-variant-numeric: tabular-nums; }
+.leaseStatus::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent2); }
+.leaseStatus[data-read-only="true"]::before { background: var(--muted); }
+.sessionDate { color: color-mix(in srgb, var(--ink) 76%, var(--muted)); }
+.notice, .conflict { padding: 12px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); color: var(--ink); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.errorText { color: var(--danger); font-size: 12px; line-height: 1.5; }
+.comparisonGrid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 24px; margin-bottom: 28px; }
+.recordingPanel, .rubricPanel, .metricGroup { min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.panelTitle { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.4; }
+.panelDescription { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: color-mix(in srgb, var(--ink) 76%, var(--muted)); }
+.recordingSurface { width: 100%; min-width: 0; max-width: 960px; margin: 18px auto 0; }
+.recordingSurface > * { width: 100%; min-width: 0; }
+.rubricFields, .metricGrid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
+.rubricFields { margin-top: 18px; }
+.sectionTitle { margin: 0 0 14px; font-size: 17px; line-height: 1.4; font-weight: 700; }
+.metricGroup { margin-bottom: 16px; }
+.groupTitle { margin: 0 0 14px; font-size: 14px; line-height: 1.5; font-weight: 600; }
+.emptyMetrics { padding: 14px 16px; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); font-size: 13px; }
+.scoreField { display: grid; min-width: 0; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.scoreRow { display: grid; grid-template-columns: minmax(0, 1fr) 80px; align-items: center; gap: 8px; }
+.fieldLabel { grid-column: 1 / -1; font-size: 13px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.aiValue { min-width: 0; font-size: 12px; line-height: 1.5; color: color-mix(in srgb, var(--ink) 76%, var(--muted)); overflow-wrap: anywhere; }
+.scoreInput, .justification { min-width: 0; max-width: 100%; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); font: inherit; }
+.scoreInput { width: 80px; height: 36px; padding: 6px; text-align: center; font-size: 14px; font-weight: 600; }
+.justification { width: 100%; padding: 8px; font-size: 12px; }
+.scoreInput:focus-visible, .justification:focus-visible, .commentsArea:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+.fieldDifference { display: grid; gap: 2px; font-size: 11.5px; line-height: 1.5; color: color-mix(in srgb, var(--ink) 84%, var(--muted)); }
+.commentsLabel { display: block; margin: 24px 0 10px; font-size: 14px; font-weight: 600; line-height: 1.5; }
+.workspace .commentsArea { width: 100%; min-width: 0; min-height: 110px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.6; resize: vertical; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.history { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); }
+.historyRow { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; padding: 8px 0; font-size: 12px; line-height: 1.5; }
+@container labeling-workspace (min-width: 600px) {
+  .rubricFields, .metricGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container labeling-workspace (min-width: 1040px) {
+  .comparisonGrid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+}

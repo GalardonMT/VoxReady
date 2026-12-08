@@ -142,8 +142,18 @@ class ReadCursor:
         self.statements.append((statement, params))
         if "labeling:clock" in statement:
             self.row = (NOW,)
+        elif "labeling:list:uuid-format" in statement:
+            self.row = (params[0],)
         elif "labeling:list:count" in statement:
             self.row = (len(self.source_rows),)
+        elif "labeling:list:integrity" in statement:
+            self.row = (sum(row[27] is None for row in self.source_rows),)
+        elif "labeling:list:page" in statement:
+            self.description = [(column,) for column in ["total", "unfiltered_total", *CASE_COLUMNS, "speaker_code"]]
+            self.rows = [(len(self.source_rows), len(self.source_rows), *row,
+                          labeling_store._pseudonym("VOC", row[22])) for row in self.source_rows]
+        elif statement.startswith("DROP TABLE IF EXISTS"):
+            pass
         elif "labeling:list:" in statement or "labeling:detail" in statement:
             self.description = [(column,) for column in CASE_COLUMNS]
             self.rows = list(self.source_rows)
@@ -178,17 +188,19 @@ def test_pending_and_reviewed_lists_are_bounded_stable_and_exclusive():
     assert reviewed["items"][0]["latestReview"]["reviewNo"] == 1
     pending_sql = next(sql for sql, _ in pending_cursor.statements if "labeling:list:pending" in sql)
     reviewed_sql = next(sql for sql, _ in reviewed_cursor.statements if "labeling:list:reviewed" in sql)
-    assert "lc.status=?" in pending_sql and "lc.session_finished_at DESC,lc.id DESC" in pending_sql
+    assert "lc.status=?" in pending_sql
     assert "lc.source_status<>'ambiguous'" in pending_sql
     assert "lc.recording_evidence_path LIKE 'labeling-evidence/%'" in pending_sql
     assert "lc.recording_evidence_path NOT LIKE '%..%'" in pending_sql
     assert "DATALENGTH(lc.recording_sha256)=32" in pending_sql
     assert "LOWER(LTRIM(RTRIM(lc.recording_content_type))) LIKE 'video/%'" in pending_sql
-    assert "lc.status=?" in reviewed_sql and "latest.submitted_at DESC,latest.id DESC" in reviewed_sql
+    assert "lc.status=?" in reviewed_sql
     assert "lc.source_status<>'ambiguous'" not in reviewed_sql
-    pending_count_sql = next(sql for sql, _ in pending_cursor.statements if "labeling:list:count" in sql)
-    assert "lc.source_status<>'ambiguous'" in pending_count_sql
-    assert "DATALENGTH(lc.recording_sha256)=32" in pending_count_sql
+    pending_page_sql = next(sql for sql, _ in pending_cursor.statements if "labeling:list:page" in sql)
+    reviewed_page_sql = next(sql for sql, _ in reviewed_cursor.statements if "labeling:list:page" in sql)
+    assert "session_finished_at DESC,case_id DESC" in pending_page_sql
+    assert "latest_submitted_at DESC,latest_review_id DESC,case_id DESC" in reviewed_page_sql
+    assert not any("labeling:list:count" in sql for sql, _ in pending_cursor.statements)
     assert "UPDLOCK" not in pending_sql and "HOLDLOCK" not in pending_sql
     with pytest.raises(labeling_store.LabelingStoreError) as error:
         labeling_store.list_cases(ReadCursor([]), status="pending", limit=11, now=NOW)
@@ -215,6 +227,44 @@ def test_detail_normalizes_snapshot_and_exposes_no_personal_identity_or_blob_pat
     assert "labeling-evidence/" not in rendered
     sql = next(sql for sql, _ in cursor.statements if "labeling:detail" in sql)
     assert "UPDLOCK" not in sql and "HOLDLOCK" not in sql
+
+
+@pytest.mark.parametrize("status", ["pending", "reviewed"])
+@pytest.mark.parametrize("missing", ["start", "finish", "inverted"])
+def test_list_and_detail_use_recording_duration_when_session_interval_is_unavailable(status, missing):
+    row = list(case_row(status=status, reviewed=status == "reviewed"))
+    if missing == "start":
+        row[23] = None
+    elif missing == "finish":
+        row[5] = None
+    else:
+        row[23] = row[5] + timedelta(seconds=1)
+    row[20] = Decimal("20.011")
+    original = tuple(row)
+    listing = labeling_store.list_cases(ReadCursor([original]), status=status, now=NOW)["items"][0]
+    detail = labeling_store.get_case_detail(ReadCursor([original]), CASE_ID, now=NOW)
+    assert listing["session"]["durationSeconds"] == detail["session"]["durationSeconds"] == 20.011
+    assert detail["recording"]["durationSeconds"] == 20.011
+    assert detail["session"]["startedAt"] == row[23]
+    assert detail["session"]["finishedAt"] == row[5]
+    assert tuple(row) == original
+
+
+@pytest.mark.parametrize("duration", [None, Decimal("0"), Decimal("-1"), Decimal("NaN"), Decimal("Infinity")])
+def test_missing_session_interval_does_not_invent_a_duration(duration):
+    row = list(case_row())
+    row[23], row[20] = None, duration
+    item = labeling_store.list_cases(ReadCursor([tuple(row)]), status="pending", now=NOW)["items"][0]
+    assert item["session"]["durationSeconds"] is None
+
+
+@pytest.mark.parametrize("seconds", [0, 250])
+def test_valid_session_interval_takes_precedence_over_recording_duration(seconds):
+    row = list(case_row())
+    row[23] = row[5] - timedelta(seconds=seconds)
+    row[20] = Decimal("20.011")
+    detail = labeling_store.get_case_detail(ReadCursor([tuple(row)]), CASE_ID, now=NOW)
+    assert detail["session"]["durationSeconds"] == seconds
 
 
 def test_detail_marks_expired_lease_without_exposing_former_owner():

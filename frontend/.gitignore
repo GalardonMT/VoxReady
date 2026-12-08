@@ -12,6 +12,9 @@
 
 # testing
 /coverage
+/test-results/
+/playwright-report/
+!/tests/browser/fixtures/review-demo.webm
 
 # next.js
 /.next/

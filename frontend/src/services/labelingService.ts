@@ -1,7 +1,7 @@
 import { apiFetch } from './apiClient';
 import { prepareLabelingCases } from './labelingModel';
+import { labelingListUrl, type LabelingQueueOptions } from './labelingQueueModel';
 import type {
-  LabelingCase,
   LabelingCaseDetail,
   LabelingCaseListResponse,
   LabelingCaseStatus,
@@ -15,18 +15,15 @@ import type {
 
 const base = '/api/master/labeling-cases';
 
-export interface LabelingQueuePage {
-  items: LabelingCase[];
-  total: number;
-}
+export type LabelingQueuePage = LabelingCaseListResponse;
 
 export const labelingService = {
-  async list(status: LabelingCaseStatus, signal?: AbortSignal): Promise<LabelingQueuePage> {
+  async list(status: LabelingCaseStatus, signal?: AbortSignal, options: LabelingQueueOptions = {}): Promise<LabelingQueuePage> {
     const response = await apiFetch<LabelingCaseListResponse>(
-      `${base}?status=${status}&limit=10`,
-      { signal },
+      labelingListUrl(status, options),
+      { signal, cache: 'no-store' },
     );
-    return { items: prepareLabelingCases(response, status), total: response.total };
+    return { ...response, items: prepareLabelingCases(response, status) };
   },
 
   async listQueues(signal?: AbortSignal): Promise<{
