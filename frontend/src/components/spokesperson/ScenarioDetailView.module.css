@@ -82,20 +82,20 @@
   min-width: 220px;
   min-height: 48px;
   padding: 12px 18px;
-  border: 1px solid color-mix(in srgb, var(--accent2) 72%, var(--line));
+  border: 1px solid var(--accent2);
   border-radius: 9px;
-  background: color-mix(in srgb, var(--accent2) 4%, var(--panel));
-  color: var(--ink);
+  background: var(--accent2);
+  color: #fff;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
-.start > svg { flex-shrink: 0; color: var(--accent2); }
+.start > svg { flex-shrink: 0; color: #fff; }
 .start:hover:not(:disabled),
-.start:focus-visible { border-color: var(--accent2); background: color-mix(in srgb, var(--accent2) 8%, var(--panel)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent2) 12%, transparent), 0 0 18px color-mix(in srgb, var(--accent2) 15%, transparent); }
-.start:active:not(:disabled) { background: color-mix(in srgb, var(--accent2) 13%, var(--panel)); }
+.start:focus-visible { border-color: var(--accent2); background: var(--accent2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent2) 12%, transparent), 0 0 18px color-mix(in srgb, var(--accent2) 15%, transparent); }
+.start:active:not(:disabled) { background: var(--accent2); }
 .start:disabled,
 .back:disabled { opacity: 0.55; cursor: not-allowed; }
 .loading { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; color: var(--detail-secondary); font-size: 13px; }
