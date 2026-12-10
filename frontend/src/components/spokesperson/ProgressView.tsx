@@ -388,7 +388,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
       <div className="grid2" style={{ marginTop: '18px' }}>
         <div className="card">
           <div className="label">RECOMENDACIONES PARA TI</div>
-          {recommendationsLoading && <p role="status">Cargando tus microlecciones…</p>}
+          {recommendationsLoading && <SpokespersonLoadingView title="Cargando recomendaciones…" description="Buscando tus microlecciones asignadas." />}
           {recommendationsError && <ErrorBox message={recommendationsError} onRetry={loadRecommendations} />}
           {!recommendationsLoading && !recommendationsError && recommendations?.items.length === 0 && <div className="progress-empty-recommendations">
             <p>No tienes microlecciones asignadas por ahora.</p>
@@ -410,6 +410,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
           <div className="legend" style={{ margin: '-2px 0 10px' }}>
             Elige un día para revisar su actividad o agendar una práctica.
           </div>
+          {calendarLoading ? (
+            <SpokespersonLoadingView title="Cargando calendario…" description="Consultando tus prácticas y sesiones agendadas." />
+          ) : (
+          <>
           <div className="progress-symbols" aria-label="Simbología del calendario">
             <span><i className="progress-dot scheduled" /> Agendada</span>
             <span><i className="progress-dot completed" /> Realizada</span>
@@ -451,7 +455,6 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
             })}
           </div>
 
-          {calendarLoading && <p className="legend" role="status">Cargando calendario…</p>}
           {calendarError && <ErrorBox message={calendarError} onRetry={loadCalendar} />}
           {!calendarLoading && !calendarError && (
             <DayPanel
@@ -490,6 +493,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
             </div>
           )}
           {!canScheduleSelected && <p className="legend">Las fechas pasadas se conservan solo para consultar el historial.</p>}
+          </>
+          )}
         </div>
       </div>
 
@@ -688,31 +693,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
                 gap: '12px'
               }}
             >
-              {isLoadingSessions && sessions.length === 0 ? (
-                <div
-                  style={{
-                    padding: '40px 20px',
-                    textAlign: 'center',
-                    color: 'var(--muted)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: '12px'
-                  }}
-                >
-                  <div
-                    style={{
-                      width: '36px',
-                      height: '36px',
-                      border: '3px solid var(--line)',
-                      borderTopColor: 'var(--accent)',
-                      borderRadius: '50%',
-                      animation: 'spin 0.8s linear infinite'
-                    }}
-                  />
-                  <span style={{ fontSize: '13.5px' }}>Cargando sesiones de entrenamiento...</span>
-                  <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-                </div>
+              {isLoadingSessions ? (
+                <SpokespersonLoadingView title="Cargando historial…" description="Consultando tus sesiones de entrenamiento." />
               ) : filteredSessions.length === 0 ? (
                 <div
                   style={{

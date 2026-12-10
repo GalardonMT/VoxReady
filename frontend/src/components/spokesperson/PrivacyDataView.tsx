@@ -10,6 +10,8 @@ import type {
 import { ApiError } from '../../services/apiClient';
 import { deletionRequestService } from '../../services/deletionRequestService';
 import { sessionService } from '../../services/sessionService';
+import { useSuccessToast } from '../../context/ToastContext';
+import { LoadingView } from '../common/LoadingView';
 import {
   DELETION_MAX_REASON_LEN,
   formatDeletionScopeLabel,
@@ -40,9 +42,11 @@ function formatDateTime(iso: string | null): string {
 }
 
 export const PrivacyDataView: React.FC = () => {
+  const notifySuccess = useSuccessToast();
   const [requests, setRequests] = useState<SpokespersonDeletionRequest[]>([]);
   const [sessions, setSessions] = useState<SessionHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
 
   const [scope, setScope] = useState<DeletionRequestScope>('all_recordings');
@@ -50,7 +54,6 @@ export const PrivacyDataView: React.FC = () => {
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
-  const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -68,11 +71,12 @@ export const PrivacyDataView: React.FC = () => {
       );
     } finally {
       setLoading(false);
+      setHasLoaded(true);
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    void Promise.resolve().then(load);
   }, [load]);
 
   const validation = validateDeletionRequestDraft({
@@ -84,7 +88,6 @@ export const PrivacyDataView: React.FC = () => {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setFormError('');
-    setNotice('');
 
     if (!validation.valid || !validation.payload) {
       setFormError(validation.error || 'Revisa los datos antes de enviar la solicitud.');
@@ -104,7 +107,7 @@ export const PrivacyDataView: React.FC = () => {
       await deletionRequestService.createMine(validation.payload);
       setReason('');
       setSelectedSessionId('');
-      setNotice(
+      notifySuccess(
         'Solicitud registrada correctamente. Puedes seguir su estado en el historial inferior.',
       );
       await load();
@@ -114,6 +117,12 @@ export const PrivacyDataView: React.FC = () => {
       setSubmitting(false);
     }
   };
+
+  if (loading && !hasLoaded) return (
+    <div className="canvas-content" aria-busy="true">
+      <LoadingView title="Cargando privacidad…" description="Consultando tus solicitudes y sesiones disponibles." />
+    </div>
+  );
 
   return (
     <div className="canvas-content" style={{ maxWidth: '960px', margin: '0 auto' }}>
@@ -141,11 +150,6 @@ export const PrivacyDataView: React.FC = () => {
         </button>
       </div>
 
-      {notice && (
-        <p className="master-success" role="status" aria-live="polite">
-          {notice}
-        </p>
-      )}
 
       <section className="card" style={{ padding: '20px', marginBottom: '20px' }}>
         <h3 style={{ marginTop: 0, marginBottom: '6px' }}>Nueva solicitud de borrado</h3>
@@ -185,7 +189,6 @@ export const PrivacyDataView: React.FC = () => {
                   onChange={() => {
                     setScope('single_session');
                     setFormError('');
-                    setNotice('');
                   }}
                 />
                 <span>
@@ -219,7 +222,6 @@ export const PrivacyDataView: React.FC = () => {
                   onChange={() => {
                     setScope('all_recordings');
                     setFormError('');
-                    setNotice('');
                   }}
                 />
                 <span>
@@ -253,7 +255,6 @@ export const PrivacyDataView: React.FC = () => {
                   onChange={() => {
                     setScope('full_account');
                     setFormError('');
-                    setNotice('');
                   }}
                 />
                 <span>
@@ -331,9 +332,7 @@ export const PrivacyDataView: React.FC = () => {
         <h3 style={{ marginTop: 0, marginBottom: '12px' }}>Mis solicitudes registradas</h3>
 
         {loading ? (
-          <p role="status" className="legend">
-            Cargando solicitudes…
-          </p>
+          <LoadingView title="Actualizando solicitudes…" description="Consultando el estado de tus solicitudes de privacidad." />
         ) : loadError ? (
           <div className="master-error" role="alert">
             <p>{loadError}</p>

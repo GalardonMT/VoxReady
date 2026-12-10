@@ -10,6 +10,7 @@ import { QualityReviewPanel } from './QualityReviewPanel';
 import { LABELING_CASE_TARGET_KEY } from '../../services/qualityReviewModel';
 import type { MasterScreen } from './MasterDashboard';
 import { LoadingView } from '../common/LoadingView';
+import { useDangerToast, useSuccessToast } from '../../context/ToastContext';
 
 const categories = [
   { key: 'voice', title: 'Voz', icon: '◉', detail: 'Ritmo, pausas y dicción · Español' },
@@ -143,6 +144,8 @@ function MetricCard({ metric, editable, onChange }: {
 }
 
 export function MetricsEditorView({ onNavigate }: { onNavigate?: (screen: MasterScreen) => void }) {
+  const notifySuccess = useSuccessToast();
+  const notifyDanger = useDangerToast();
   const [published, setPublished] = useState<MetricsVersion | null>(null);
   const [draft, setDraft] = useState<MetricsVersion | null>(null);
   const [metrics, setMetrics] = useState<MetricDefinition[]>([]);
@@ -151,7 +154,6 @@ export function MetricsEditorView({ onNavigate }: { onNavigate?: (screen: Master
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -177,7 +179,6 @@ export function MetricsEditorView({ onNavigate }: { onNavigate?: (screen: Master
     setMetrics(current => current.map(metric => metric.key === key ? updateThreshold(metric, field, value) : metric));
     setReviewing(false);
     setConfirmDiscard(false);
-    setMessage('');
   };
 
   const handleConflict = async (cause: unknown) => {
@@ -199,47 +200,47 @@ export function MetricsEditorView({ onNavigate }: { onNavigate?: (screen: Master
   };
 
   const createDraft = async () => {
-    setBusy(true); setError(''); setMessage('');
+    setBusy(true); setError('');
     try {
       const next = await metricsService.createDraft();
       setDraft(next); setMetrics(next.metrics); setOpenCategory('voice');
-      setMessage(`Borrador ${next.versionLabel} creado. Puedes ajustar sus límites.`);
+      notifySuccess(`Borrador ${next.versionLabel} creado. Puedes ajustar sus límites.`);
     } catch (cause) { await handleConflict(cause); }
     finally { setBusy(false); }
   };
 
   const saveDraft = async () => {
     if (!draft || validationErrors.length) return;
-    setBusy(true); setError(''); setMessage('');
+    setBusy(true); setError('');
     try {
       const saved = await metricsService.saveDraft(draft, metrics);
       setDraft(saved); setMetrics(saved.metrics);
-      setMessage(`Borrador ${saved.versionLabel} guardado.`);
+      notifySuccess(`Borrador ${saved.versionLabel} guardado.`);
     } catch (cause) { await handleConflict(cause); }
     finally { setBusy(false); }
   };
 
   const publishDraft = async () => {
     if (!draft || unsaved || validationErrors.length) return;
-    setBusy(true); setError(''); setMessage('');
+    setBusy(true); setError('');
     try {
       const next = await metricsService.publishDraft(draft);
       setPublished(next); setDraft(null); setMetrics(next.metrics); setReviewing(false);
-      setMessage(`Versión ${next.versionLabel} publicada. Las versiones anteriores se conservan.`);
+      notifySuccess(`Versión ${next.versionLabel} publicada. Las versiones anteriores se conservan.`);
     } catch (cause) { await handleConflict(cause); }
     finally { setBusy(false); }
   };
 
   const discardDraft = async () => {
     if (!draft) return;
-    setBusy(true); setError(''); setMessage('');
+    setBusy(true); setError('');
     try {
       await metricsService.discardDraft(draft);
       setDraft(null);
       setMetrics(published?.metrics ?? []);
       setConfirmDiscard(false);
       setReviewing(false);
-      setMessage('Borrador descartado. Se muestran los límites de la versión publicada.');
+      notifyDanger('Borrador descartado. Se muestran los límites de la versión publicada.');
     } catch (cause) { await handleConflict(cause); }
     finally { setBusy(false); }
   };
@@ -266,7 +267,6 @@ export function MetricsEditorView({ onNavigate }: { onNavigate?: (screen: Master
       </div>
 
       {error && <div className={styles.errorBanner} role="alert">{error}</div>}
-      {message && <div className={styles.successBanner} role="status">{message}</div>}
 
       <div className={styles.toolbar}>
         <div><strong>{metrics.length} métricas</strong><span> · {categories.length} categorías · Voz en español</span></div>

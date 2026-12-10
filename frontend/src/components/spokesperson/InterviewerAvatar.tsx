@@ -7,7 +7,6 @@ interface InterviewerAvatarProps {
   questionIndex: number;
   turnKey?: string | number;
   isFollowUp?: boolean;
-  allowRepeat?: boolean;
   isPaused: boolean;
   onSpeechStart?: () => void;
   onSpeechEnd?: () => void;
@@ -20,7 +19,6 @@ export const InterviewerAvatar: React.FC<InterviewerAvatarProps> = ({
   questionIndex,
   turnKey,
   isFollowUp = false,
-  allowRepeat = true,
   isPaused,
   onSpeechStart,
   onSpeechEnd,
@@ -31,7 +29,6 @@ export const InterviewerAvatar: React.FC<InterviewerAvatarProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
 
   const onSpeechStartRef = useRef(onSpeechStart);
   onSpeechStartRef.current = onSpeechStart;
@@ -169,13 +166,6 @@ export const InterviewerAvatar: React.FC<InterviewerAvatarProps> = ({
     if (isLoading || isPaused) return;
     if (speechFinishedForKeyRef.current === effectiveTurnKey) return;
 
-    if (isMuted) {
-      const muteTimer = setTimeout(() => {
-        notifySpeechEndedOnce(effectiveTurnKey);
-      }, 250);
-      return () => clearTimeout(muteTimer);
-    }
-
     // Pequeño retardo de cortesía de 300ms para que la transición sea fluida
     const timer = setTimeout(() => {
       speakQuestion(questionText, effectiveTurnKey);
@@ -189,7 +179,7 @@ export const InterviewerAvatar: React.FC<InterviewerAvatarProps> = ({
       }
       setIsSpeaking(false);
     };
-  }, [effectiveTurnKey, questionText, isLoading, isMuted, isPaused, speakQuestion, clearSpeechWatchdog, notifySpeechEndedOnce]);
+  }, [effectiveTurnKey, questionText, isLoading, isPaused, speakQuestion, clearSpeechWatchdog]);
 
   // Si se pausa la sesión, detener de inmediato la locución
   useEffect(() => {
@@ -611,68 +601,6 @@ export const InterviewerAvatar: React.FC<InterviewerAvatarProps> = ({
             <span>En escucha</span>
           </>
         )}
-      </div>
-
-      {/* Botón flotante inferior derecho: Repetir pregunta / Silenciar */}
-      <div
-        style={{
-          position: 'absolute',
-          bottom: '10px',
-          right: '12px',
-          zIndex: 10,
-          display: 'flex',
-          gap: '6px'
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => speakQuestion(questionText, effectiveTurnKey)}
-          disabled={isPaused || isSpeaking || !allowRepeat}
-          title={!allowRepeat ? 'Disponible solo antes de iniciar tu respuesta' : 'Escuchar la pregunta de nuevo'}
-          style={{
-            background: 'rgba(15, 23, 42, 0.75)',
-            border: '1px solid rgba(255, 255, 255, 0.1)',
-            color: isSpeaking ? '#38bdf8' : '#cbd5e1',
-            borderRadius: '6px',
-            padding: '4px 8px',
-            fontSize: '11px',
-            cursor: isPaused || isSpeaking || !allowRepeat ? 'not-allowed' : 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            transition: 'all 0.2s ease',
-            opacity: isPaused || !allowRepeat ? 0.45 : 1
-          }}
-        >
-          <span>🔊</span>
-          <span>Repetir</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            if (!isMuted) {
-              if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                window.speechSynthesis.cancel();
-              }
-              notifySpeechEndedOnce(effectiveTurnKey);
-            }
-            setIsMuted((prev) => !prev);
-          }}
-          title={isMuted ? 'Activar voz del entrevistador' : 'Silenciar voz del entrevistador'}
-          style={{
-            background: 'rgba(15, 23, 42, 0.75)',
-            border: '1px solid rgba(255, 255, 255, 0.1)',
-            color: isMuted ? '#f87171' : '#94a3b8',
-            borderRadius: '6px',
-            padding: '4px 8px',
-            fontSize: '11px',
-            cursor: 'pointer',
-            transition: 'all 0.2s ease'
-          }}
-        >
-          {isMuted ? '🔇' : '🔉'}
-        </button>
       </div>
     </div>
   );

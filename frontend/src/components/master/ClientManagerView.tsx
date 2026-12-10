@@ -11,6 +11,7 @@ import { ClientRetentionPolicyView } from './ClientRetentionPolicyView';
 import { LoadingView } from '../common/LoadingView';
 import { PendingAccessView } from './PendingAccessView';
 import { useI18n } from '../../context/I18nContext';
+import { useDangerToast, useSuccessToast } from '../../context/ToastContext';
 
 const statusLabels: Record<ClientStatus, string> = { active: 'Activo', suspended: 'Suspendido' };
 const activationHint = 'El administrador cliente debe activar su acceso para ver o gestionar voceros.';
@@ -52,7 +53,7 @@ const SpokespersonSelector: React.FC<SelectorProps> = ({
       <input id={searchId} className="field" type="search" value={search} disabled={disabled || loading}
         onChange={event => onSearch(event.target.value)} placeholder="Nombre o correo" />
     </label>
-    {loading ? <p role="status">Cargando voceros…</p> : error ? <div className="master-error" role="alert">
+    {loading ? <LoadingView title="Cargando voceros…" description="Buscando las cuentas disponibles para esta empresa." /> : error ? <div className="master-error" role="alert">
       <p>{error}</p><button type="button" className="btn ghost" disabled={disabled} onClick={onRetry}>Reintentar</button>
     </div> : candidates.length === 0 ? <p className="spokesperson-empty">No hay voceros existentes para seleccionar.</p> : <>
       {availableCount === 0 && <p className="spokesperson-empty" role="status">
@@ -81,6 +82,8 @@ const SpokespersonSelector: React.FC<SelectorProps> = ({
 
 export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initialSearch = '' }) => {
   const { t } = useI18n();
+  const notifySuccess = useSuccessToast();
+  const notifyDanger = useDangerToast();
   const [clients, setClients] = useState<ClientInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -98,7 +101,6 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
   const [status, setStatus] = useState<ClientStatus>('active');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
-  const [notice, setNotice] = useState('');
   const [formCandidates, setFormCandidates] = useState<SpokespersonCandidate[]>([]);
   const [formCandidatesLoading, setFormCandidatesLoading] = useState(false);
   const [formCandidatesError, setFormCandidatesError] = useState('');
@@ -168,7 +170,7 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
   };
 
   const openCreate = () => {
-    setShowForm(true); setManagedClient(null); setEditingClient(null); setDescription(''); setFormError(''); setNotice('');
+    setShowForm(true); setManagedClient(null); setEditingClient(null); setDescription(''); setFormError('');
     void loadFormCandidates();
   };
 
@@ -180,11 +182,11 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
     event.preventDefault();
     const validation = validateClient(name, status);
     if (validation) { setFormError(validation); return; }
-    setSaving(true); setFormError(''); setNotice('');
+    setSaving(true); setFormError('');
     try {
       const saved = await clientService.create({ ...normalizeClient(name, status, formSpokespersonIds), description: description.trim() || null });
       setClients(current => [...current, saved].sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })));
-      setNotice(`Cliente “${saved.name}” registrado correctamente${formSpokespersonIds.length ? ' con sus voceros' : ''}.`);
+      notifySuccess(`Cliente “${saved.name}” registrado correctamente${formSpokespersonIds.length ? ' con sus voceros' : ''}.`);
       cancel();
     } catch (cause) {
       setFormError(errorMessage(cause, 'No se pudo registrar el cliente. Inténtalo nuevamente.'));
@@ -198,14 +200,14 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
     try {
       const updated = await clientService.setDescription(editingClient.id, description.trim() || null);
       setClients(current => current.map(item => item.id === updated.id ? { ...item, description: updated.description } : item));
-      setEditingClient(null); setDescription(''); setNotice('Descripción actualizada.');
+      setEditingClient(null); setDescription(''); notifySuccess('Descripción actualizada.');
     } catch (cause) { setFormError(errorMessage(cause, 'No se pudo actualizar la descripción.')); }
     finally { setSaving(false); }
   };
 
   const openManagement = (client: ClientInfo) => {
     if (client.hasActiveAdmin !== true) return;
-    setShowForm(false); setManagedClient(client); setManageSearch(''); setManageError(''); setNotice('');
+    setShowForm(false); setManagedClient(client); setManageSearch(''); setManageError('');
     void loadManageCandidates(client);
   };
 
@@ -219,11 +221,11 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
   const saveManagement = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!managedClient) return;
-    setManageSaving(true); setManageError(''); setNotice('');
+    setManageSaving(true); setManageError('');
     try {
       await clientService.linkSpokespersons(managedClient.id, manageSpokespersonIds);
       await loadManageCandidates(managedClient);
-      setNotice(`Voceros de “${managedClient.name}” actualizados correctamente.`);
+      notifySuccess(`Voceros de “${managedClient.name}” actualizados correctamente.`);
     } catch (cause) {
       setManageError(errorMessage(cause, 'No se pudieron vincular los voceros.'));
     } finally { setManageSaving(false); }
@@ -234,11 +236,12 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
     if (!window.confirm(next === 'suspended'
       ? `Suspender “${client.name}” bloqueará las solicitudes protegidas de sus usuarios, incluso con una sesión iniciada. ¿Continuar?`
       : `¿Reactivar “${client.name}”?`)) return;
-    setChangingStatus(true); setLoadError(''); setNotice('');
+    setChangingStatus(true); setLoadError('');
     try {
       const updated = await clientService.setStatus(client.id, next);
       setClients(current => current.map(item => item.id === updated.id ? { ...item, status: updated.status } : item));
-      setNotice(next === 'suspended' ? 'Empresa suspendida.' : 'Empresa reactivada.');
+      if (next === 'suspended') notifyDanger('Empresa suspendida.');
+      else notifySuccess('Empresa reactivada.');
     } catch (cause) { setLoadError(errorMessage(cause, 'No se pudo cambiar el estado.')); }
     finally { setChangingStatus(false); }
   };
@@ -258,7 +261,6 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
   return <div className="canvas-content">
     <div className="master-heading"><div><h2>Clientes</h2><p className="legend">Empresas registradas en VoxReady.</p></div>
       <button type="button" className="btn pri" disabled={showForm || saving} onClick={openCreate}>＋ Nuevo cliente</button></div>
-    {notice && <p className="master-success" role="status" aria-live="polite">{notice}</p>}
 
     {showForm && <form className="card client-editor" onSubmit={save} noValidate>
       <div className="master-heading"><h3>Registrar cliente</h3></div>

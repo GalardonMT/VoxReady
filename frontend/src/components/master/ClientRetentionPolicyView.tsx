@@ -11,6 +11,8 @@ import type {
 } from '../../types/api';
 import { ApiError } from '../../services/apiClient';
 import { retentionPolicyService } from '../../services/retentionPolicyService';
+import { useSuccessToast, useToast } from '../../context/ToastContext';
+import { LoadingView } from '../common/LoadingView';
 import {
   RETENTION_MAX_TERM_DAYS,
   RETENTION_MIN_TERM_DAYS,
@@ -48,6 +50,8 @@ export const ClientRetentionPolicyView: React.FC<{
   client: ClientInfo;
   onBack: () => void;
 }> = ({ client, onBack }) => {
+  const notifySuccess = useSuccessToast();
+  const showToast = useToast();
   const [policyData, setPolicyData] = useState<MasterRetentionPolicyResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -55,7 +59,6 @@ export const ClientRetentionPolicyView: React.FC<{
   const [termDaysInput, setTermDaysInput] = useState<string>('30');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const [notice, setNotice] = useState('');
   const [sweepRunning, setSweepRunning] = useState(false);
   const [sweepError, setSweepError] = useState('');
   const [sweepResult, setSweepResult] = useState<RetentionSweepSummary | null>(null);
@@ -176,7 +179,6 @@ export const ClientRetentionPolicyView: React.FC<{
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSaveError('');
-    setNotice('');
 
     if (!validation.valid || !validation.payload || !current) {
       setSaveError(validation.error || 'Revisa los valores de la política antes de guardar.');
@@ -202,11 +204,11 @@ export const ClientRetentionPolicyView: React.FC<{
       );
       setPolicyData(updated);
       syncDraft(updated);
-      setNotice(
-        updated.changed === false
-          ? `La empresa ya tenía activa la versión ${updated.current.version} con estos mismos parámetros.`
-          : `Política actualizada correctamente: versión ${updated.current.version} vigente desde ahora.`,
-      );
+      if (updated.changed === false) {
+        showToast(`La empresa ya tenía activa la versión ${updated.current.version} con estos mismos parámetros.`, 'info');
+      } else {
+        notifySuccess(`Política actualizada correctamente: versión ${updated.current.version} vigente desde ahora.`);
+      }
     } catch (cause) {
       setSaveError(errorMessage(cause, 'No se pudo actualizar la política de retención.'));
     } finally {
@@ -238,16 +240,9 @@ export const ClientRetentionPolicyView: React.FC<{
         </div>
       </div>
 
-      {notice && (
-        <p className="master-success" role="status" aria-live="polite">
-          {notice}
-        </p>
-      )}
 
       {loading ? (
-        <div className="card client-detail-card" role="status">
-          Cargando política de retención…
-        </div>
+        <LoadingView title="Cargando política de retención…" description="Consultando la configuración vigente de esta empresa." />
       ) : loadError ? (
         <div className="card client-detail-card master-error" role="alert">
           <p>{loadError}</p>
@@ -309,7 +304,6 @@ export const ClientRetentionPolicyView: React.FC<{
                         onChange={() => {
                           setKeep('full_recording');
                           setSaveError('');
-                          setNotice('');
                         }}
                       />
                       <span>
@@ -343,7 +337,6 @@ export const ClientRetentionPolicyView: React.FC<{
                         onChange={() => {
                           setKeep('metrics_only');
                           setSaveError('');
-                          setNotice('');
                         }}
                       />
                       <span>
@@ -374,7 +367,6 @@ export const ClientRetentionPolicyView: React.FC<{
                           onChange={(event) => {
                             setTermDaysInput(event.target.value);
                             setSaveError('');
-                            setNotice('');
                           }}
                           style={{ maxWidth: '200px', marginTop: '6px' }}
                         />
@@ -396,7 +388,6 @@ export const ClientRetentionPolicyView: React.FC<{
                             onClick={() => {
                               setTermDaysInput(String(days));
                               setSaveError('');
-                              setNotice('');
                             }}
                           >
                             {days} días
@@ -423,7 +414,6 @@ export const ClientRetentionPolicyView: React.FC<{
                       onClick={() => {
                         syncDraft(policyData);
                         setSaveError('');
-                        setNotice('');
                       }}
                     >
                       Restablecer
@@ -590,9 +580,7 @@ export const ClientRetentionPolicyView: React.FC<{
 
               <h4 style={{ margin: '0 0 8px' }}>Auditoría reciente de purgas</h4>
               {auditLoading ? (
-                <p className="legend" role="status">
-                  Cargando eventos de auditoría…
-                </p>
+                <LoadingView title="Cargando auditoría…" description="Consultando las purgas recientes de esta empresa." />
               ) : auditEvents.length === 0 ? (
                 <p className="spokesperson-empty">
                   Aún no hay purgas de video registradas para esta empresa.

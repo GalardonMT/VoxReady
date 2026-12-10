@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Role } from '../../types/api';
 import { userDirectoryService, userRoleLabels, type DirectoryScope, type DirectoryUser, type UserDirectoryPage, type UserOrder } from '../../services/userDirectoryService';
 import { Pagination } from './Pagination';
+import { LoadingView } from './LoadingView';
 import styles from './UserDirectory.module.css';
 
 export function UserDirectory({ scope, itemLabel, refreshKey = 0, actions }: {
@@ -36,6 +37,11 @@ export function UserDirectory({ scope, itemLabel, refreshKey = 0, actions }: {
   const refresh = () => { setLoading(true); setAttempt(value => value + 1); };
   const resetPage = () => { setLoading(true); setPage(1); };
 
+  if (loading && !data) return <LoadingView
+    title={`Cargando ${itemLabel}…`}
+    description="Consultando las cuentas y sus estados."
+  />;
+
   return <section className={styles.directory} aria-label={scope === 'master' ? 'Todos los usuarios' : 'Voceros de mi empresa'}>
     <div className="master-heading"><div>
       <h2>{scope === 'master' ? 'Todos los usuarios' : 'Voceros'}</h2>
@@ -63,7 +69,7 @@ export function UserDirectory({ scope, itemLabel, refreshKey = 0, actions }: {
       }}>Limpiar filtros</button>}
     </div>
     <div className={`card ${styles.results}`} aria-busy={loading}>
-      {loading ? <p className={styles.message} role="status">Cargando {itemLabel}…</p>
+      {loading ? <LoadingView title={`Actualizando ${itemLabel}…`} description="Consultando las cuentas y sus estados." />
         : error ? <div className={styles.message} role="alert"><p className="master-error">{error}</p><button type="button" className="btn" onClick={refresh}>Reintentar</button></div>
           : !data?.items.length ? <p className={styles.message} role="status">{query || role ? 'No hay coincidencias para estos filtros.' : 'No hay cuentas activadas para mostrar.'}</p>
             : <>
