@@ -5,6 +5,7 @@ import { useI18n } from '../../context/I18nContext';
 import { masterDashboardService } from '../../services/masterDashboardService';
 import { dashboardBars, dashboardNumber, dashboardQualityHasSmallSample } from '../../services/masterDashboardModel';
 import type { MasterDashboardResponse } from '../../types/api';
+import { LoadingView } from '../common/LoadingView';
 
 export type MasterScreen = 'm1' | 'm2' | 'm3' | 'm4' | 'm5' | 'm6' | 'm7' | 'm8';
 
@@ -45,6 +46,9 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({ onNavigate, la
   const version = data?.publishedVersion;
   const quality = data?.quality;
   const bars = distribution ? dashboardBars(distribution) : [];
+  if (loading) return <div className="canvas-content" aria-busy="true">
+    <LoadingView title="Cargando panel maestro…" description="Preparando el resumen y las métricas del proyecto." />
+  </div>;
   const stats: Array<{ label: string; value: string; sub: string; alert?: boolean; warning?: string }> = [
     { label: d.st[0], value: number(data?.activeClients), sub: d.activeClientsHelp },
     { label: d.st[1], value: number(week?.count), sub: !week ? d.weekHelp :
@@ -61,7 +65,6 @@ export const MasterDashboard: React.FC<MasterDashboardProps> = ({ onNavigate, la
 
   return (
     <div className="canvas-content" aria-busy={loading}>
-      {loading && <p role="status">{d.loading}</p>}
       {error && <div className="card" role="alert" style={{ marginBottom: '20px' }}>
         <p>{d.loadError}</p>
         <button type="button" className="btn ghost" onClick={retry}>{d.retry}</button>

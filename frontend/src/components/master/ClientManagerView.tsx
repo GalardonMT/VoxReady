@@ -7,6 +7,7 @@ import { ApiError } from '../../services/apiClient';
 import { clientService } from '../../services/clientService';
 import { normalizeClient, validateClient } from '../../services/clientRules';
 import { ClientSpokespersonsView } from './ClientSpokespersonsView';
+import { LoadingView } from '../common/LoadingView';
 import { PendingAccessView } from './PendingAccessView';
 import { useI18n } from '../../context/I18nContext';
 
@@ -81,6 +82,7 @@ export const ClientManagerView: React.FC = () => {
   const { t } = useI18n();
   const [clients, setClients] = useState<ClientInfo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
@@ -117,7 +119,7 @@ export const ClientManagerView: React.FC = () => {
     setLoading(true); setLoadError('');
     try { setClients(await clientService.list()); }
     catch (cause) { setLoadError(errorMessage(cause, 'No se pudo cargar la lista de clientes.')); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setHasLoaded(true); }
   }, []);
 
   const loadFormCandidates = useCallback(async () => {
@@ -145,7 +147,7 @@ export const ClientManagerView: React.FC = () => {
       .catch(cause => {
         if (active) setLoadError(errorMessage(cause, 'No se pudo cargar la lista de clientes.'));
       })
-      .finally(() => { if (active) setLoading(false); });
+      .finally(() => { if (active) { setLoading(false); setHasLoaded(true); } });
     return () => { active = false; };
   }, []);
 
@@ -246,6 +248,8 @@ export const ClientManagerView: React.FC = () => {
     return <ClientSpokespersonsView key={viewedClient.id} client={viewedClient} onBack={() => setViewedClient(null)} />;
   }
 
+  if (loading && !hasLoaded) return <LoadingView title="Cargando usuarios clientes…" description="Buscando las empresas y sus administradores." />;
+
   return <div className="canvas-content">
     <div className="master-heading"><div><h2>Clientes</h2><p className="legend">Empresas registradas en VoxReady.</p></div>
       <button type="button" className="btn pri" disabled={showForm || saving} onClick={openCreate}>＋ Nuevo cliente</button></div>
@@ -299,7 +303,7 @@ export const ClientManagerView: React.FC = () => {
     <section className="card" aria-labelledby="client-list-title"><div className="master-heading"><h3 id="client-list-title">Empresas</h3>
       <button type="button" className="btn ghost" disabled={loading} onClick={() => void load()}>{loading ? 'Actualizando…' : 'Actualizar'}</button></div>
       <label htmlFor="client-filter">Buscar por nombre<input id="client-filter" className="field" type="search" value={filter} onChange={event => { setFilter(event.target.value); setPage(1); }} /></label>
-      {loading ? <p role="status">Cargando clientes…</p> : loadError ? <div className="master-error" role="alert"><p>{loadError}</p><button type="button" className="btn ghost" onClick={() => void load()}>Reintentar</button></div>
+      {loading ? <LoadingView title="Actualizando clientes…" description="Consultando las empresas y sus administradores." /> : loadError ? <div className="master-error" role="alert"><p>{loadError}</p><button type="button" className="btn ghost" onClick={() => void load()}>Reintentar</button></div>
         : filteredClients.length === 0 ? <p>No hay clientes que coincidan con la búsqueda.</p> : <div className="master-table-wrap client-table-wrap"><table className="master-table">
           <thead><tr><th>Nombre</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{visibleClients.map(client => <tr key={client.id}>
             <td>{client.name}{client.description && <p className="legend">{client.description}</p>}

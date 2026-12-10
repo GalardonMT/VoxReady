@@ -9,6 +9,7 @@ import styles from './MetricsEditorView.module.css';
 import { QualityReviewPanel } from './QualityReviewPanel';
 import { LABELING_CASE_TARGET_KEY } from '../../services/qualityReviewModel';
 import type { MasterScreen } from './MasterDashboard';
+import { LoadingView } from '../common/LoadingView';
 
 const categories = [
   { key: 'voice', title: 'Voz', icon: '◉', detail: 'Ritmo, pausas y dicción · Español' },
@@ -243,7 +244,9 @@ export function MetricsEditorView({ onNavigate }: { onNavigate?: (screen: Master
     finally { setBusy(false); }
   };
 
-  if (loading) return <div className={styles.page} role="status">Cargando métricas desde la base de datos…</div>;
+  if (loading) return <div className="canvas-content">
+    <LoadingView title="Cargando editor de métricas…" description="Recuperando las métricas y sus versiones." />
+  </div>;
   if (!published && !draft) return <div className={styles.page}><h2>Editor de métricas</h2><p className={styles.error} role="alert">{error || 'No hay una versión publicada disponible.'}</p><button type="button" className="btn ghost" onClick={() => window.location.reload()}>Reintentar</button></div>;
 
   return (

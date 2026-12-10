@@ -36,6 +36,7 @@ test('Usuarios has one destination for each role and preserves clients as its in
     './ClientSpokespersonsView': {}, './PendingAccessView': {},
     './MasterUsersView': { MasterUsersView: () => React.createElement('div', null, 'MASTER_VIEW') },
     './UsersManagerView.module.css': {},
+    '../common/LoadingView': { LoadingView: () => React.createElement('div') },
   });
   const first = UsersManagerView();
   const html = renderToStaticMarkup(first);
@@ -61,6 +62,7 @@ test('a company without an active administrator can invite either role from Voce
     react: hooks,
     '../../services/pendingAccessService': {},
     '../../services/invitationUrl': {},
+    '../common/LoadingView': { LoadingView: () => React.createElement('div', { role: 'status' }) },
   });
   const { UsersManagerView } = load('../src/components/master/UsersManagerView.tsx', {
     react: hooks,
@@ -68,10 +70,11 @@ test('a company without an active administrator can invite either role from Voce
     './ClientManagerView': {}, './ClientSpokespersonsView': {},
     './PendingAccessView': { PendingAccessView }, './MasterUsersView': {},
     './UsersManagerView.module.css': {},
+    '../common/LoadingView': { LoadingView: () => React.createElement('div') },
   });
   const Voceros = elements(UsersManagerView()).find(node => typeof node.type === 'function' && node.type.name === 'SpokespersonManagement').type;
   function render() { index = 0; return Voceros(); }
-  values = [[company], '', false, '', 'select', 0];
+  values = [[company], '', false, true, '', 'select', 0];
   assert.equal(elements(render()).find(node => matches(node, 'Invitar vocero')).props.disabled, true);
   values[1] = company.id;
   const selected = render();
@@ -85,11 +88,11 @@ test('a company without an active administrator can invite either role from Voce
   assert.equal(panel.props.initialRole, 'spokesperson');
   assert.equal(panel.props.backLabel, 'Volver a voceros');
   panel.props.onBack();
-  assert.equal(values[4], 'select');
+  assert.equal(values[5], 'select');
   assert.equal(values[2], true);
-  assert.equal(values[5], 1);
+  assert.equal(values[6], 1);
 
-  values = []; index = 0;
+  values = [[], 'spokesperson', '', false, true]; index = 0;
   let access = PendingAccessView(panel.props);
   const role = elements(access).find(node => node.type === 'select');
   assert.equal(role.props.value, 'spokesperson');
@@ -103,7 +106,7 @@ test('a company without an active administrator can invite either role from Voce
 function masterView({ confirm = true, acknowledged = true, available = true, initialLink = '', items = [] } = {}) {
   const data = { masters: [{ id: 'actor', displayName: 'Maestro existente', email: 'actor@example.invalid' }],
     items, creationAvailable: available, activationAvailable: available };
-  const values = [data, 'Nuevo maestro', acknowledged, false, '', '', initialLink, '', 0];
+  const values = [data, 'Nuevo maestro', acknowledged, false, true, '', '', initialLink, '', 0];
   let index = 0;
   const calls = [];
   const prompts = [];
@@ -120,6 +123,7 @@ function masterView({ confirm = true, acknowledged = true, available = true, ini
     } },
     '../../services/invitationUrl': { invitationOrigin, buildInvitationUrl },
     './UsersManagerView.module.css': {},
+    '../common/LoadingView': { LoadingView: () => React.createElement('div') },
   }, {
     window: { confirm: message => { prompts.push(message); return confirm; } },
     navigator: { clipboard: { writeText: async value => { copied.push(value); } } },

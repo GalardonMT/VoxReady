@@ -9,6 +9,7 @@ import { ClientSpokespersonsView } from './ClientSpokespersonsView';
 import { PendingAccessView } from './PendingAccessView';
 import { MasterUsersView } from './MasterUsersView';
 import styles from './UsersManagerView.module.css';
+import { LoadingView } from '../common/LoadingView';
 
 type Section = 'clients' | 'spokespersons' | 'masters';
 
@@ -16,6 +17,7 @@ function SpokespersonManagement() {
   const [clients, setClients] = useState<ClientInfo[]>([]);
   const [clientId, setClientId] = useState('');
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState('');
   const [screen, setScreen] = useState<'select' | 'view' | 'invite'>('select');
   const [attempt, setAttempt] = useState(0);
@@ -25,7 +27,7 @@ function SpokespersonManagement() {
     let active = true;
     clientService.list().then(items => { if (active) { setClients(items); setError(''); } })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'No se pudieron cargar las empresas.'); })
-      .finally(() => { if (active) setLoading(false); });
+      .finally(() => { if (active) { setLoading(false); setHasLoaded(true); } });
     return () => { active = false; };
   }, [attempt]);
 
@@ -34,10 +36,12 @@ function SpokespersonManagement() {
     setScreen('select'); setLoading(true); setAttempt(value => value + 1);
   }} />;
 
+  if (loading && !hasLoaded) return <LoadingView title="Cargando usuarios voceros…" description="Buscando las empresas y sus accesos." />;
+
   return <div className="canvas-content">
     <div className="master-heading"><div><h2>Voceros</h2><p className="legend">Consulta los voceros e invita personas a una empresa.</p></div>
       <button type="button" className="btn ghost" disabled={loading} onClick={() => { setLoading(true); setAttempt(value => value + 1); }}>Actualizar</button></div>
-    {loading && <p role="status">Cargando empresas…</p>}
+    {loading && <LoadingView title="Actualizando empresas…" description="Consultando las empresas y sus accesos." />}
     {error && <p role="alert" className="master-error">{error}</p>}
     <section className={`card ${styles.form}`}>
       <label>Empresa<select className="field" value={clientId} disabled={loading || !!error} onChange={event => setClientId(event.target.value)}>

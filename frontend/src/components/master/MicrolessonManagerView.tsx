@@ -6,6 +6,7 @@ import { masterMicrolessonService } from '../../services/microlessonService';
 import { withClient } from '../../services/microlessonRules';
 import { latestAssignmentIds } from '../../services/microlessonPresentation';
 import { ApiError, NetworkError } from '../../services/apiClient';
+import { LoadingView } from '../common/LoadingView';
 
 const emptyForm: MicrolessonInput = {
   clientId: '', scenarioId: '', title: '', topicTag: '', durationMinutes: null,
@@ -33,6 +34,7 @@ export const MicrolessonManagerView: React.FC = () => {
   const [editing, setEditing] = useState<Microlesson | 'new' | null>(null);
   const [assigning, setAssigning] = useState<Microlesson | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'success' | 'error'>('loading');
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -51,7 +53,7 @@ export const MicrolessonManagerView: React.FC = () => {
     } catch (cause) {
       setLoadError(loadErrorMessage(cause));
       setLoadState('error');
-    }
+    } finally { setHasLoaded(true); }
   };
 
   useEffect(() => { void Promise.resolve().then(reload); }, [clientFilter, statusFilter]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -66,6 +68,10 @@ export const MicrolessonManagerView: React.FC = () => {
     } catch (cause) { setError(errorMessage(cause, 'No se pudo cambiar el estado.')); }
     finally { setBusyId(null); }
   };
+
+  if (loadState === 'loading' && !hasLoaded) return <div className="canvas-content">
+    <LoadingView title="Cargando microlecciones…" description="Buscando el contenido disponible para las empresas." />
+  </div>;
 
   return <div className="canvas-content">
     <div className="master-heading">
@@ -85,7 +91,7 @@ export const MicrolessonManagerView: React.FC = () => {
         <label>Cliente<select className="field" disabled={loadState !== 'success'} value={clientFilter} onChange={e => setClientFilter(e.target.value)}><option value="">Todos</option>{clients.map(client => <option key={client.id} value={client.id}>{client.name}</option>)}</select></label>
         <label>Estado<select className="field" disabled={loadState !== 'success'} value={statusFilter} onChange={e => setStatusFilter(e.target.value as LifecycleStatus | 'all')}><option value="all">Todos</option><option value="active">Activas</option><option value="archived">Archivadas</option></select></label>
       </div></div>
-      {loadState === 'loading' ? <p role="status">Cargando microlecciones…</p> : loadState === 'error' ? null : lessons.length === 0 ? <p>No hay microlecciones para estos filtros.</p> :
+      {loadState === 'loading' ? <LoadingView title="Cargando microlecciones…" description="Actualizando la lista de contenido." /> : loadState === 'error' ? null : lessons.length === 0 ? <p>No hay microlecciones para estos filtros.</p> :
         <div className="master-table-wrap"><table className="master-table"><thead><tr><th>Cliente</th><th>Escenario</th><th>Título y tema</th><th>Duración</th><th>Video</th><th>Estado</th><th>Acciones</th></tr></thead>
           <tbody>{lessons.map(lesson => <tr key={lesson.id}><td>{lesson.clientName}</td><td>{lesson.scenarioTitle}</td><td><strong>{lesson.title}</strong>{lesson.topicTag && <div className="legend">{lesson.topicTag}</div>}</td>
             <td>{lesson.durationMinutes ? `${lesson.durationMinutes} min` : '—'}</td><td>{lesson.hasVideo ? '✓ Sí' : '—'}</td><td><span className="tagm">{lesson.status === 'active' ? 'Activa' : 'Archivada'}</span></td>
@@ -164,7 +170,7 @@ const MicrolessonAssignmentPanel: React.FC<{ lesson: Microlesson; onClose: () =>
     <div className="master-heading"><div><h3>Asignar voceros</h3><p className="legend">{lesson.title} · {lesson.clientName}</p></div><button type="button" className="btn ghost" onClick={onClose}>Cerrar</button></div>
     {error && <div className="master-error" role="alert"><p>{error}</p><button type="button" className="btn" onClick={() => void reload()}>Reintentar</button></div>}
     {notice && <p className="master-success" role="status">{notice}</p>}
-    {loading ? <p role="status">Cargando voceros y asignaciones…</p> : <>
+    {loading ? <LoadingView title="Cargando asignaciones…" description="Buscando los voceros y sus microlecciones asignadas." /> : <>
       <div className="microlesson-assignment-form">
         <fieldset disabled={busy || !available.length}>
           <legend>Voceros de la empresa</legend>

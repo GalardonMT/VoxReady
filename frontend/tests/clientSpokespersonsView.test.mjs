@@ -32,6 +32,7 @@ function view({ people = [], selectedId = null, loading = false, error = '', pro
     '../../context/I18nContext': { useI18n: () => ({ t: es }) },
     '../../services/clientService': { clientService: {} },
     '../spokesperson/ProgressView': { ProgressSummary: () => React.createElement('div', null, 'Gráfico de progreso') },
+    '../common/LoadingView': { LoadingView: ({ title, description }) => React.createElement('div', { role: 'status' }, title, ' ', description) },
   };
   vm.runInNewContext(`(function(require,module,exports){${compiled}\n})`, {})(
     name => imports[name] ?? require(name), module, module.exports,

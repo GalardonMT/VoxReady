@@ -98,8 +98,6 @@
 .start:active:not(:disabled) { background: var(--accent2); }
 .start:disabled,
 .back:disabled { opacity: 0.55; cursor: not-allowed; }
-.loading { display: flex; align-items: center; gap: 10px; margin: 20px 0 0; color: var(--detail-secondary); font-size: 13px; }
-.loading > svg { flex-shrink: 0; }
 .loadError { display: flex; align-items: flex-start; flex-direction: column; gap: 16px; margin-top: 20px; color: var(--ink); font-size: 13px; line-height: 1.75; }
 .loadError p { margin: 0; }
 .spinner { animation: spin 1s linear infinite; }

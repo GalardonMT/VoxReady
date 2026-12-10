@@ -13,6 +13,7 @@ import { LabelingCaseWorkspace } from './LabelingCaseWorkspace';
 import { LabelingCaseCard } from './LabelingCaseCard';
 import { LABELING_CASE_TARGET_KEY } from '../../services/qualityReviewModel';
 import styles from './LabelingQueueView.module.css';
+import { LoadingView } from '../common/LoadingView';
 
 interface LabelingQueueViewProps {
   onNavigate?: (screen: MasterScreen) => void;
@@ -155,6 +156,10 @@ export const LabelingQueueView: React.FC<LabelingQueueViewProps> = () => {
 
   const outsideResults = showResults && activeCase && !page?.items.some(item => item.caseId === activeCase.caseId);
 
+  if (loading && result.key === '') return <div className="canvas-content">
+    <LoadingView title="Cargando cola de etiquetados…" description="Buscando los casos pendientes y revisados." />
+  </div>;
+
   return (
     <div className="canvas-content">
       <div className={styles.layout}>
@@ -224,10 +229,8 @@ export const LabelingQueueView: React.FC<LabelingQueueViewProps> = () => {
 
           <div aria-busy={loading || searchWaiting}>
           {!dateError && (loading || searchWaiting) ? (
-            <div className="box" role="status" style={{ padding: '14px', color: 'var(--muted)' }}>
-              Cargando casos…
-            </div>
-          ) : showResults && page?.items.length === 0 ? (
+            <LoadingView title="Cargando casos…" description="Actualizando los resultados de la cola." />
+          ) : showResults && page && page.items.length === 0 ? (
             <div className="box" style={{ padding: '14px', color: 'var(--muted)', fontSize: '12px' }}>
               {page.unfilteredTotal > 0 ? 'No hay casos que coincidan con los filtros.' : `No hay casos ${status === 'pending' ? 'pendientes' : 'revisados'}.`}
             </div>
@@ -281,7 +284,7 @@ export const LabelingQueueView: React.FC<LabelingQueueViewProps> = () => {
             />
           ) : (
             <div style={{ minHeight: '300px', display: 'grid', placeItems: 'center', color: 'var(--muted)' }}>
-              {loading ? 'Cargando detalle del caso…' : 'Selecciona un caso para revisar su información.'}
+              Selecciona un caso para revisar su información.
             </div>
           )}
         </section>
