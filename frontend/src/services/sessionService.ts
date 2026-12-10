@@ -108,24 +108,6 @@ export const sessionService = {
   },
 
   /**
-   * Registra el consentimiento informado del vocero
-   */
-  async grantConsent(sessionId: string): Promise<boolean> {
-    try {
-      await apiFetch(`/api/sessions/${sessionId}/consent`, {
-        method: 'POST',
-        body: JSON.stringify({
-          acceptAudioVideoRecording: true,
-          acceptAiEvaluation: true
-        })
-      });
-      return true;
-    } catch (error) {
-      throw error;
-    }
-  },
-
-  /**
    * Solicita una URL firmada SAS de Azure Blob Storage para subida directa (Zero-Proxy)
    */
   async getUploadUrl(sessionId: string, _extension: string = 'webm'): Promise<RecordingUrlResponse> {

@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
 from pydantic import Field, StringConstraints, field_validator
 from fastapi import FastAPI, HTTPException, Depends, Header, Query, Response, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from azure.storage.blob import BlobServiceClient, generate_blob_sas, BlobSasPermissions
@@ -29,6 +30,7 @@ import entra_access
 import client_scenarios as client_scenario_store
 import client_usage
 import master_dashboard_store
+import consent_store
 from schemas.master_dashboard import MasterDashboardResponse
 from schemas.scenario import ScenarioDetailResponse, ScenarioPageResponse
 from labeling_api import create_labeling_router, LabelingProblem
@@ -44,6 +46,15 @@ except ImportError:
 logger = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="VoxReady Backend API", version="1.0.0")
+
+
+@app.exception_handler(consent_store.ConsentProblem)
+def _consent_problem_handler(_request: Request, exc: consent_store.ConsentProblem):
+    return JSONResponse(
+        status_code=exc.status,
+        content=exc.to_payload(),
+        media_type="application/problem+json",
+    )
 
 # 1. Configuración de CORS
 origins = [
@@ -187,9 +198,16 @@ class CreateSessionRequest(BaseModel):
 class ConsentRequest(BaseModel):
     acceptRecording: bool | None = None
     acknowledgeDeletion: bool | None = None
-    acceptAudioVideoRecording: bool | None = None
-    acceptAiEvaluation: bool | None = None
-    policyVersion: str | None = "1.0"
+    policyVersion: str | None = None
+
+
+class RecordingUrlRequest(BaseModel):
+    contentType: str | None = None
+    durationSeconds: int | None = Field(default=None, ge=0, le=14400)
+
+
+ALLOWED_RECORDING_CONTENT_TYPES = {"video/webm", "video/mp4"}
+RECORDING_MAX_SIZE_BYTES = 524_288_000
 
 try:
     from schemas.session import TurnInterval, FinishSessionRequest, WorkerTriggerPayload
@@ -603,14 +621,28 @@ def get_session(session_id: str, user: dict = Depends(verify_token)):
 @app.post("/sessions/{session_id}/consent")
 @app.post("/v1/sessions/{session_id}/consent")
 @app.post("/api/sessions/{session_id}/consent")
-def grant_consent(session_id: str, payload: ConsentRequest, user: dict = Depends(verify_token)):
-    spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id)
-    return {
-        "sessionId": session_id,
-        "status": "consented",
-        "consentId": f"consent-{session_id}-{int(datetime.now(timezone.utc).timestamp())}",
-        "consentedAt": datetime.now(timezone.utc).isoformat()
-    }
+@app.post("/v1/api/sessions/{session_id}/consent")
+def grant_consent(
+    session_id: str,
+    payload: ConsentRequest,
+    request: Request,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers["Cache-Control"] = "no-store"
+    forwarded_for = (request.headers.get("x-forwarded-for") or "").split(",", 1)[0].strip()
+    client_ip = forwarded_for or (request.client.host if request.client else None)
+    user_agent = request.headers.get("user-agent")
+    return consent_store.record_consent(
+        SQL_CONN_STR,
+        user,
+        session_id,
+        accept_recording=payload.acceptRecording,
+        acknowledge_deletion=payload.acknowledgeDeletion,
+        policy_version=payload.policyVersion,
+        client_ip=client_ip,
+        user_agent=user_agent,
+    )
 
 class DevTokenRequest(BaseModel):
     email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=256)]
@@ -636,25 +668,51 @@ def create_dev_token(payload: DevTokenRequest):
 
 @app.put("/sessions/{session_id}/mock-upload")
 @app.put("/v1/sessions/{session_id}/mock-upload")
-def mock_upload(session_id: str):
+def mock_upload(session_id: str, user: dict = Depends(verify_token)):
+    if not DEV_AUTH or STORAGE_CONN_STR:
+        raise HTTPException(status_code=404, detail="Ruta de carga simulada no disponible.")
     return {"status": "uploaded"}
 
 @app.post("/sessions/{session_id}/recording-url")
 @app.post("/v1/sessions/{session_id}/recording-url")
 @app.post("/api/sessions/{session_id}/upload-url")
 @app.post("/v1/api/sessions/{session_id}/upload-url")
-def get_upload_sas_url(session_id: str, user: dict = Depends(verify_token)):
+def get_upload_sas_url(
+    session_id: str,
+    user: dict = Depends(verify_token),
+    payload: RecordingUrlRequest | None = None,
+):
     """Genera URL prefirmada temporal para subida directa desde el navegador (PUT)"""
+    if payload and payload.contentType is not None:
+        normalized_mime = payload.contentType.split(";", 1)[0].strip().lower()
+        if normalized_mime not in ALLOWED_RECORDING_CONTENT_TYPES:
+            raise consent_store.ConsentProblem(
+                400,
+                "invalid_content_type",
+                f"Tipo MIME de grabación no soportado: {payload.contentType}",
+            )
     access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id)
-    if access.get('status') != 'created':
+    current_status = str(access.get('status') or '').lower()
+    if current_status == 'created':
+        raise consent_store.ConsentProblem(
+            409,
+            "consent_required",
+            "No se puede grabar sin consentimiento biométrico previo.",
+        )
+    if current_status != 'consented':
         raise HTTPException(status_code=409, detail="La sesión ya no admite una nueva grabación.")
+    consent_store.require_recorded_consent(SQL_CONN_STR, access['id'])
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    expires_iso = expires_at.isoformat(timespec="seconds").replace("+00:00", "Z")
     if not STORAGE_CONN_STR:
         mock_url = f"http://localhost:8000/v1/sessions/{session_id}/mock-upload"
         return {
             "upload_url": mock_url,
             "uploadUrl": mock_url,
             "blob_name": f"recordings/{session_id}.webm",
-            "blobPath": f"recordings/{session_id}.webm"
+            "blobPath": f"recordings/{session_id}.webm",
+            "expiresAt": expires_iso,
+            "maxSizeBytes": RECORDING_MAX_SIZE_BYTES,
         }
 
     blob_name = f"recordings/{session_id}.webm"
@@ -669,10 +727,17 @@ def get_upload_sas_url(session_id: str, user: dict = Depends(verify_token)):
             blob_name=blob_name,
             account_key=account_key,
             permission=BlobSasPermissions(create=True),
-            expiry=datetime.now(timezone.utc) + timedelta(minutes=30)
+            expiry=expires_at
         )
         upload_url = f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{blob_name}?{sas_token}"
-        return {"upload_url": upload_url, "uploadUrl": upload_url, "blob_name": blob_name, "blobPath": blob_name}
+        return {
+            "upload_url": upload_url,
+            "uploadUrl": upload_url,
+            "blob_name": blob_name,
+            "blobPath": blob_name,
+            "expiresAt": expires_iso,
+            "maxSizeBytes": RECORDING_MAX_SIZE_BYTES,
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generando SAS token: {str(e)}")
 
@@ -768,8 +833,20 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
                         "analysisId": str(existing_job[0]),
                         "estimatedSeconds": 45,
                     }
-                if current_status != 'created':
+                if current_status == 'created':
+                    raise consent_store.ConsentProblem(
+                        409,
+                        "consent_required",
+                        "No se puede finalizar la sesión sin consentimiento biométrico previo.",
+                    )
+                if current_status != 'consented':
                     raise HTTPException(status_code=409, detail="La sesión no se puede finalizar en su estado actual.")
+                if not consent_store.has_recorded_consent(cur, session_uuid):
+                    raise consent_store.ConsentProblem(
+                        409,
+                        "consent_required",
+                        "No se encontró un registro de consentimiento biométrico válido para esta sesión.",
+                    )
 
                 # Crear registro en analysis_job
                 cur.execute("""
@@ -821,7 +898,7 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
 
                 conn.commit()
                 logger.info(f"Sesión {session_uuid} actualizada a 'analyzing' (Job: {job_id}, Turnos: {len(payload.turns or [])}) en Azure SQL.")
-        except HTTPException:
+        except (HTTPException, consent_store.ConsentProblem):
             raise
         except Exception as e_sql:
             logger.error("No se pudo preparar el análisis de forma transaccional: %s", type(e_sql).__name__)
@@ -993,7 +1070,7 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
                     s_status = (s_row[0] or "").lower()
                     if s_row[1]:
                         scenario_title = s_row[1]
-                    if s_status in ["created", "analyzing", "processing"]:
+                    if s_status in ["created", "consented", "analyzing", "processing"]:
                         raise HTTPException(
                             status_code=409,
                             detail="El análisis de la sesión no ha finalizado"

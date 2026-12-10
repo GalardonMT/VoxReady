@@ -23,6 +23,7 @@ from microlesson_assignment_migration import ASSIGNMENT_SCHEMA_STEPS, verify_ass
 from metrics_migration import migrate as migrate_metrics, verify as verify_metrics
 from rubric_migration import migrate as migrate_rubric, verify as verify_rubric
 from labeling_migration import migrate as migrate_labeling, verify as verify_labeling
+from consent_migration import migrate as migrate_consent, verify as verify_consent
 from seed_master_topics import connect, SeedError, SCENARIO_QUESTION_DDL, verify_link_schema
 
 REQUIRED = {
@@ -285,6 +286,7 @@ def main(argv=None):
                 ON assigned.question_id=q.id WHERE q.sort_order=0""")
             cursor.execute(SESSION_SCHEMA_DDL)
             cursor.execute(SESSION_INDEX_DDL)
+            migrate_consent(cursor)
             for ddl in PROGRESS_SCHEMA_STEPS:
                 cursor.execute(ddl)
             cursor.execute(USER_AREA_PROGRESS_BACKFILL_DML)
@@ -298,6 +300,7 @@ def main(argv=None):
             migrate_labeling(cursor)
         verify(cursor)
         verify_labeling(cursor, SeedError)
+        verify_consent(cursor, SeedError)
         if args.verify_only:
             connection.rollback()
         else:

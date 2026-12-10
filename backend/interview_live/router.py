@@ -79,10 +79,12 @@ def create_interview_live_router(
         )
         internal_session_id = str(access["id"])
         session_status = str(access.get("status") or "").lower()
-        if session_status not in ("created", "consented"):
+        if session_status != "consented":
             raise HTTPException(
                 status_code=409,
-                detail="La sesión ya no acepta nuevos turnos de entrevista.",
+                detail="Se requiere consentimiento biométrico registrado antes de enviar turnos de entrevista."
+                if session_status == "created"
+                else "La sesión ya no acepta nuevos turnos de entrevista.",
             )
 
         # 2. Validar tipo MIME y tamaño del audio recibido

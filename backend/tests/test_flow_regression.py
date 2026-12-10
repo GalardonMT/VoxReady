@@ -21,12 +21,13 @@ def authorized_session(monkeypatch):
         return {
             'id': '00112233-4455-6677-8899-aabbccddeeff',
             'scenario_id': '00112233-4455-6677-8899-aabbccddeeff',
-            'status': 'created',
+            'status': 'consented',
             'external_session_id': _session_id,
             'profile': {'id': 'test-user', 'client_id': 'test-client', 'role': 'spokesperson'},
         }
 
     monkeypatch.setattr(main.spokesperson_store, 'require_session_access', allow)
+    monkeypatch.setattr(main.consent_store, 'require_recorded_consent', lambda *_a, **_k: None)
 
 
 def test_dev_auth_contract(monkeypatch):
@@ -281,18 +282,34 @@ async def test_unauthorized_session_never_reaches_blob_or_worker(monkeypatch):
     def deny(*_args, **_kwargs):
         raise HTTPException(404, 'Sesión no encontrada.')
 
+    cursor = MagicMock()
+
+    @contextmanager
+    def fake_db(_connection_string):
+        yield cursor
+
     blob = MagicMock()
     worker = AsyncMock()
     monkeypatch.setattr(main.spokesperson_store, 'require_session_access', deny)
+    monkeypatch.setattr(main.spokesperson_store, 'owned_session', deny)
+    monkeypatch.setattr(main.consent_store.store, 'database', fake_db)
+    monkeypatch.setattr(
+        main.consent_store.store,
+        'resolve_user',
+        lambda *_a, **_k: {'id': 'other-user', 'client_id': 'other-client', 'role': 'spokesperson'},
+    )
     monkeypatch.setattr(main, 'BlobServiceClient', blob)
     monkeypatch.setattr(main, 'trigger_worker_analysis', worker)
     monkeypatch.setattr(main, 'STORAGE_CONN_STR', 'test-storage')
     user = {'sub': 'other-user'}
+    fake_request = SimpleNamespace(client=SimpleNamespace(host='127.0.0.1'), headers={})
+    fake_response = SimpleNamespace(headers={})
+    valid_consent = main.ConsentRequest(acceptRecording=True, acknowledgeDeletion=True, policyVersion='1.0')
     for call in (
         lambda: main.get_upload_sas_url('other-session', user),
         lambda: main.get_playback_sas_url('other-session', user),
         lambda: main.get_session_report('other-session', user),
-        lambda: main.grant_consent('other-session', main.ConsentRequest(), user),
+        lambda: main.grant_consent('other-session', valid_consent, fake_request, fake_response, user),
     ):
         with pytest.raises(HTTPException) as error:
             call()
@@ -300,6 +317,7 @@ async def test_unauthorized_session_never_reaches_blob_or_worker(monkeypatch):
     with pytest.raises(HTTPException) as error:
         await main.finish_session('other-session', main.FinishSessionRequest(), user)
     assert error.value.status_code == 404
+    cursor.execute.assert_not_called()
     blob.from_connection_string.assert_not_called()
     worker.assert_not_awaited()
 
