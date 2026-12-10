@@ -31,6 +31,7 @@ import pending_access
 import entra_access
 import client_scenarios as client_scenario_store
 import client_usage
+import user_directory
 import master_dashboard_store
 import consent_store
 import retention_store
@@ -278,8 +279,16 @@ def verify_token(authorization: str = Header(None)):
             if profile_id:
                 claims = entra_access.BoundClaims(identity, profile_id)
         profile = master_store.resolve_user(cursor, claims, allow_unassigned_master=True)
+        user_directory.require_active_account(cursor, profile)
         master_store.require_active_company(cursor, profile)
     return claims
+
+
+user_directory_router = user_directory.create_router(
+    verify_token=verify_token, database_factory=lambda: master_store.database(SQL_CONN_STR),
+)
+app.include_router(user_directory_router)
+app.include_router(user_directory_router, prefix='/v1')
 
 
 # 4. Esquemas de petición

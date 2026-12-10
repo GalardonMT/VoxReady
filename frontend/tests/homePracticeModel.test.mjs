@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recentDistinctScenarios, weakestArea } from '../src/services/homePracticeModel.ts';
+import { recentDistinctScenarios, truncateScenarioDescription, weakestArea } from '../src/services/homePracticeModel.ts';
 
 const session = (scenarioId, createdAt) => ({
   sessionId: `${scenarioId}-${createdAt}`,
@@ -10,6 +10,11 @@ const session = (scenarioId, createdAt) => ({
   status: 'completed',
   overallScore: 80,
   hasReport: true,
+});
+
+test('recent scenario descriptions show up to 250 characters before the ellipsis', () => {
+  assert.equal(truncateScenarioDescription('a'.repeat(250)), 'a'.repeat(250));
+  assert.equal(truncateScenarioDescription('a'.repeat(251)), `${'a'.repeat(250)}...`);
 });
 
 test('home shows the two most recently practiced distinct scenarios', () => {

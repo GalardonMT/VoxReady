@@ -17,6 +17,7 @@ import {
 } from '../../services/qualityReviewModel';
 import type { LabelingQualitySummary } from '../../types/api';
 import styles from './QualityReviewPanel.module.css';
+import { LoadingView } from '../common/LoadingView';
 
 interface QualityReviewPanelProps {
   mode: 'rubric' | 'metrics';
@@ -107,7 +108,7 @@ export function QualityReviewPanel({ mode, metricLabels = {}, onOpenCase }: Qual
         </label>
       </div>
 
-      {loading && <p className={styles.state} role="status">Cargando revisiones confirmadas…</p>}
+      {loading && <LoadingView title="Cargando revisión de calidad…" description="Consultando las revisiones confirmadas y sus resultados." />}
       {error && <p className={styles.error} role="alert">{error}</p>}
       {!loading && !error && summary && (
         <>

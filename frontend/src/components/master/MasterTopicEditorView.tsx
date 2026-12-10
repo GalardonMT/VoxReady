@@ -5,6 +5,7 @@ import { useI18n } from '../../context/I18nContext';
 import { masterTopicLabels as labels, masterTopicService as service } from '../../services/masterTopicService';
 import type { ClientInfo, LifecycleStatus, MasterAudience, MasterCategory, MasterDifficulty, MasterOptics,
   MasterQuestion, MasterScenarioFull, MasterScenarioInput, MasterTopicFull, MasterTopicInput } from '../../types/api';
+import { LoadingView } from '../common/LoadingView';
 
 type QuestionDraft = { id?: string; text: string };
 type TopicDraft = Omit<MasterTopicInput, 'questions'> & { questions: QuestionDraft[] };
@@ -57,7 +58,10 @@ export function MasterTopicEditorView({ topicId, onBack, onCreated }: Props) {
     finally { setBusy(false); }
   };
 
-  if (loading) return <div className="canvas-content" role="status">{d.loading}</div>;
+  if (loading) return <div className="canvas-content">
+    <LoadingView title={topicId ? 'Cargando tema y escenarios…' : 'Preparando nuevo tema…'}
+      description={topicId ? 'Recuperando el contenido y los escenarios asociados.' : 'Preparando el editor de temas.'} />
+  </div>;
   if (topicId && !topic) return <div className="canvas-content"><p role="alert">{error}</p><button type="button" className="btn" onClick={onBack}>{d.back}</button></div>;
 
   return <div className="canvas-content">

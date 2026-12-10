@@ -61,3 +61,9 @@ export const loginRedirectRequest = {
   scopes: ['openid', 'profile', 'email', ...(apiScope ? [apiScope] : [])],
   prompt: 'select_account' as const,
 };
+
+/** Invitations start with account creation; regular sign-in keeps account selection. */
+export const registrationRedirectRequest = {
+  ...loginRedirectRequest,
+  prompt: 'create' as const,
+};

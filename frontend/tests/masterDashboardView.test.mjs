@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
-import { dashboardBars, dashboardNumber } from '../src/services/masterDashboardModel.ts';
+import { dashboardBars, dashboardNumber, dashboardQualityHasSmallSample } from '../src/services/masterDashboardModel.ts';
 import { es } from '../src/locales/es.ts';
 import { en } from '../src/locales/en.ts';
 import { pt } from '../src/locales/pt.ts';
@@ -26,7 +26,8 @@ function view({ data = null, loading = false, error = false, lang = 'es', labeli
     react: mockReact,
     '../../context/I18nContext': { useI18n: () => ({ t: { es, en, pt }[lang], lang }) },
     '../../services/masterDashboardService': { masterDashboardService: {} },
-    '../../services/masterDashboardModel': { dashboardBars, dashboardNumber },
+    '../../services/masterDashboardModel': { dashboardBars, dashboardNumber, dashboardQualityHasSmallSample },
+    '../common/LoadingView': { LoadingView: ({ title }) => React.createElement('div', { role: 'status' }, title) },
   };
   vm.runInNewContext(`(function(require,module,exports){${compiled}\n})`, {})(
     name => imports[name] ?? require(name), compiledModule, compiledModule.exports,

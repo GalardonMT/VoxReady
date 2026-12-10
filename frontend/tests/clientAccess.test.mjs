@@ -69,6 +69,8 @@ function manager(clients) {
     '../../services/clientService': { clientService: {} },
     '../../services/clientRules': {},
     './ClientSpokespersonsView': {}, './ClientRetentionPolicyView': {}, './PendingAccessView': {},
+    './ClientSpokespersonsView': {}, './PendingAccessView': {},
+    '../common/LoadingView': { LoadingView: () => React.createElement('div') },
   });
   return renderToStaticMarkup(React.createElement(ClientManagerView));
 }
@@ -118,6 +120,7 @@ function pending() {
       calls++;
       return { activationPath: path, expiresAt: '2026-12-10T00:00:00Z', accountChoice: true };
     } } },
+    '../common/LoadingView': { LoadingView: () => React.createElement('div', { role: 'status' }) },
   });
   function render() {
     index = 0;

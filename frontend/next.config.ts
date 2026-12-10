@@ -10,6 +10,7 @@ if (fs.existsSync(path.join(rootDir, ".env"))) {
 }
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: ["192.168.100.10"],
   output: "export",
   images: {
     unoptimized: true,

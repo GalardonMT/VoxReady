@@ -8,14 +8,17 @@ import { ClientManagerView } from './ClientManagerView';
 import { ClientSpokespersonsView } from './ClientSpokespersonsView';
 import { PendingAccessView } from './PendingAccessView';
 import { MasterUsersView } from './MasterUsersView';
+import { AllUsersView } from './AllUsersView';
 import styles from './UsersManagerView.module.css';
+import { LoadingView } from '../common/LoadingView';
 
-type Section = 'clients' | 'spokespersons' | 'masters';
+type Section = 'all' | 'clients' | 'spokespersons' | 'masters';
 
 function SpokespersonManagement() {
   const [clients, setClients] = useState<ClientInfo[]>([]);
   const [clientId, setClientId] = useState('');
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState('');
   const [screen, setScreen] = useState<'select' | 'view' | 'invite'>('select');
   const [attempt, setAttempt] = useState(0);
@@ -25,7 +28,7 @@ function SpokespersonManagement() {
     let active = true;
     clientService.list().then(items => { if (active) { setClients(items); setError(''); } })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'No se pudieron cargar las empresas.'); })
-      .finally(() => { if (active) setLoading(false); });
+      .finally(() => { if (active) { setLoading(false); setHasLoaded(true); } });
     return () => { active = false; };
   }, [attempt]);
 
@@ -34,10 +37,12 @@ function SpokespersonManagement() {
     setScreen('select'); setLoading(true); setAttempt(value => value + 1);
   }} />;
 
+  if (loading && !hasLoaded) return <LoadingView title="Cargando usuarios voceros…" description="Buscando las empresas y sus accesos." />;
+
   return <div className="canvas-content">
     <div className="master-heading"><div><h2>Voceros</h2><p className="legend">Consulta los voceros e invita personas a una empresa.</p></div>
       <button type="button" className="btn ghost" disabled={loading} onClick={() => { setLoading(true); setAttempt(value => value + 1); }}>Actualizar</button></div>
-    {loading && <p role="status">Cargando empresas…</p>}
+    {loading && <LoadingView title="Actualizando empresas…" description="Consultando las empresas y sus accesos." />}
     {error && <p role="alert" className="master-error">{error}</p>}
     <section className={`card ${styles.form}`}>
       <label>Empresa<select className="field" value={clientId} disabled={loading || !!error} onChange={event => setClientId(event.target.value)}>
@@ -54,16 +59,19 @@ function SpokespersonManagement() {
 }
 
 export function UsersManagerView() {
-  const [section, setSection] = useState<Section>('clients');
+  const [section, setSection] = useState<Section>('all');
+  const [clientSearch, setClientSearch] = useState('');
   return <div className="canvas-content">
     <div className="master-heading"><div><h1>Usuarios</h1><p className="legend">Gestiona clientes, voceros y configuradores maestros.</p></div></div>
     <nav className={styles.tabs} aria-label="Tipos de usuarios">
-      <button type="button" className={`btn ${section === 'clients' ? 'pri' : 'ghost'}`} aria-pressed={section === 'clients'} onClick={() => setSection('clients')}><Building2 size={18} aria-hidden="true" />Clientes</button>
+      <button type="button" className={`btn ${section === 'all' ? 'pri' : 'ghost'}`} aria-pressed={section === 'all'} onClick={() => setSection('all')}><UsersRound size={18} aria-hidden="true" />Todos los usuarios</button>
+      <button type="button" className={`btn ${section === 'clients' ? 'pri' : 'ghost'}`} aria-pressed={section === 'clients'} onClick={() => { setClientSearch(''); setSection('clients'); }}><Building2 size={18} aria-hidden="true" />Clientes</button>
       <button type="button" className={`btn ${section === 'spokespersons' ? 'pri' : 'ghost'}`} aria-pressed={section === 'spokespersons'} onClick={() => setSection('spokespersons')}><UsersRound size={18} aria-hidden="true" />Voceros</button>
       <button type="button" className={`btn ${section === 'masters' ? 'pri' : 'ghost'}`} aria-pressed={section === 'masters'} onClick={() => setSection('masters')}><ShieldCheck size={18} aria-hidden="true" />Maestros</button>
     </nav>
     <div className={styles.content}>
-      {section === 'clients' && <ClientManagerView />}
+      {section === 'all' && <AllUsersView onManage={person => { setClientSearch(person.clientName || ''); setSection('clients'); }} />}
+      {section === 'clients' && <ClientManagerView key={clientSearch} initialSearch={clientSearch} />}
       {section === 'spokespersons' && <SpokespersonManagement />}
       {section === 'masters' && <MasterUsersView />}
     </div>

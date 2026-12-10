@@ -6,7 +6,7 @@ import { progressService, type ProgressResponse } from '../../services/progressS
 import { sessionService } from '../../services/sessionService';
 import { microlessonService } from '../../services/microlessonService';
 import { areaLabel } from '../../services/progressModel';
-import { recentDistinctScenarios, weakestArea } from '../../services/homePracticeModel';
+import { recentDistinctScenarios, truncateScenarioDescription, weakestArea } from '../../services/homePracticeModel';
 import type { SessionHistoryItem, SpokespersonMicrolesson } from '../../types/api';
 import { SpokespersonLoadingView } from './SpokespersonLoadingView';
 
@@ -141,7 +141,9 @@ export const HomePracticeView: React.FC<HomePracticeViewProps> = ({ onNavigate }
           ) : recentScenarios.map((scenario, index) => (
             <div className="scard" key={scenario.scenarioId} style={{ marginBottom: index === recentScenarios.length - 1 ? 0 : '12px' }}>
               <h4>{scenario.scenarioTitle}</h4>
-              <p className="ctx">{scenario.scenarioDescription?.trim() || d.noDescription}</p>
+              <p className="ctx">{scenario.scenarioDescription?.trim()
+                ? truncateScenarioDescription(scenario.scenarioDescription)
+                : d.noDescription}</p>
               <div className="meta">
                 <span className="tagm">{d.lastPractice}: {formatDate(scenario.practicedAt ?? scenario.createdAt)}</span>
                 {scenario.hasReport && <span className="tagm">{d.score}: {scenario.overallScore}</span>}

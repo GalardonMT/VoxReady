@@ -7,12 +7,13 @@ import type { ProgressResponse } from '../../services/progressService';
 import { clientService } from '../../services/clientService';
 import { useI18n } from '../../context/I18nContext';
 import { ProgressSummary } from '../spokesperson/ProgressView';
+import { LoadingView } from '../common/LoadingView';
 
 function errorMessage(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.message ? cause.message : fallback;
 }
 
-function SpokespersonDetail({ clientId, spokesperson }: {
+export function SpokespersonDetail({ clientId, spokesperson }: {
   clientId: string;
   spokesperson: ClientSpokesperson;
 }) {
@@ -51,7 +52,7 @@ function SpokespersonDetail({ clientId, spokesperson }: {
       <h3 id="client-spokesperson-detail-title">{d.detail} {displayName}</h3>
       <p className="legend">{spokesperson.email}</p>
     </div></div>
-    {loading ? <div className="card" role="status">{d.loadingProgress}</div>
+    {loading ? <LoadingView title={d.loadingProgress} description="Consultando las sesiones y evaluaciones del vocero." />
       : error ? <div className="card master-error" role="alert"><p>{error}</p><button type="button" className="btn ghost" onClick={() => void load()}>{d.retry}</button></div>
         : progress && <>
           <div className="card stat" style={{ marginBottom: '18px' }}>
@@ -106,7 +107,7 @@ export const ClientSpokespersonsView: React.FC<{
       <div className="client-heading-icon"><UsersRound size={24} aria-hidden="true" /></div></div>
     <section className="card client-detail-card" aria-labelledby="client-spokesperson-list-title">
       <div className="client-section-heading"><span className="client-section-icon"><UsersRound size={19} aria-hidden="true" /></span><div><h3 id="client-spokesperson-list-title">{d.list}</h3><p>Selecciona un vocero para revisar su actividad.</p></div>{!loading && !error && <span className="client-count">{spokespersons.length} {spokespersons.length === 1 ? 'vocero' : 'voceros'}</span>}</div>
-      {loading ? <p role="status">{d.loadingList}</p>
+      {loading ? <LoadingView title={d.loadingList} description="Buscando los voceros asociados a esta empresa." />
         : error ? <div className="master-error" role="alert"><p>{error}</p><button type="button" className="btn ghost" onClick={() => void load()}>{d.retry}</button></div>
           : spokespersons.length === 0 ? <p className="spokesperson-empty">{d.emptyList}</p>
             : <div className="master-table-wrap"><table className="master-table client-detail-table client-people-table">

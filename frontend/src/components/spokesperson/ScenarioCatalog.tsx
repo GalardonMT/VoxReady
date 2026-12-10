@@ -8,6 +8,7 @@ import { sessionFlowService, type CatalogScenario, type ScenarioDetail, type Ses
 import { createScenarioStarter, createScheduledScenarioStarter } from '../../services/scenarioStart';
 import { progressService } from '../../services/progressService';
 import { ScenarioDetailView, scenarioFlowError } from './ScenarioDetailView';
+import { SpokespersonLoadingView } from './SpokespersonLoadingView';
 import type { VoceroScreen } from './HomePracticeView';
 import { masterTopicLabels } from '../../services/masterTopicService';
 import styles from './ScenarioCatalog.module.css';
@@ -35,6 +36,7 @@ export const ScenarioCatalog: React.FC<Props> = ({ onSelected, initialScenarioId
   const [items, setItems] = useState<CatalogScenario[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(initialScenarioId ?? null);
   const [selectedScheduleId, setSelectedScheduleId] = useState<string | null>(scheduleId ?? null);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -74,7 +76,7 @@ export const ScenarioCatalog: React.FC<Props> = ({ onSelected, initialScenarioId
           setTotal(data.total);
         })
         .catch((cause) => { if (active) setError(scenarioFlowError(cause, 'No se pudo cargar el catálogo.')); })
-        .finally(() => { if (active) setLoading(false); });
+        .finally(() => { if (active) { setLoading(false); setHasLoaded(true); } });
     }, search ? 250 : 0);
     return () => { active = false; clearTimeout(timer); };
   }, [category, search, page, reload, user?.clientId, user?.userId]);
@@ -105,6 +107,10 @@ export const ScenarioCatalog: React.FC<Props> = ({ onSelected, initialScenarioId
     onBack={() => { if (!submitting.current) { setSelectedId(null); setSelectedScheduleId(null); setStartError(''); } }}
     onStart={scenario => void startScenario(scenario)} />;
 
+  if (loading && !hasLoaded) return <div className="canvas-content">
+    <SpokespersonLoadingView title="Cargando escenarios…" description="Buscando los escenarios disponibles para ti." />
+  </div>;
+
   return <div className={`canvas-content ${styles.catalog}`}>
     <header className={styles.heading}>
       <div><h1>Catálogo de escenarios</h1><p>Elige un escenario y revisa su contexto antes de practicar.</p></div>
@@ -127,7 +133,7 @@ export const ScenarioCatalog: React.FC<Props> = ({ onSelected, initialScenarioId
     {error && <div className={styles.error} role="alert"><p>{error}</p>
       <button type="button" className="btn" onClick={() => { setError(''); setLoading(true); setReload(value => value + 1); }}>Reintentar</button>
     </div>}
-    {loading ? <p className={styles.state} role="status">Cargando escenarios…</p> : error ? null : items.length === 0 ? <p className={styles.state}>No hay escenarios disponibles.</p> :
+    {loading ? <SpokespersonLoadingView title="Cargando escenarios…" description="Actualizando los resultados del catálogo." /> : error ? null : items.length === 0 ? <p className={styles.state}>No hay escenarios disponibles.</p> :
       <div className={styles.grid}>{items.map((scenario) => <article className={styles.card} key={scenario.id} aria-labelledby={`scenario-${scenario.id}-title`}>
         <div className={styles.cardTop}>
           <span className={styles.category}>{categories.find((item) => item.value === scenario.category)?.label}</span>

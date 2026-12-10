@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../context/I18nContext';
 import { masterTopicLabels as labels, masterTopicService as service } from '../../services/masterTopicService';
 import type { LifecycleStatus, MasterTopicListItem } from '../../types/api';
+import { LoadingView } from '../common/LoadingView';
 
 interface Props { onEdit: (topicId: string | null) => void }
 
@@ -13,6 +14,7 @@ export function TopicCatalogView({ onEdit }: Props) {
   const [topics, setTopics] = useState<MasterTopicListItem[]>([]);
   const [filter, setFilter] = useState<LifecycleStatus | 'all'>('active');
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState('');
   const [pending, setPending] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<MasterTopicListItem | null>(null);
@@ -22,7 +24,7 @@ export function TopicCatalogView({ onEdit }: Props) {
     let active = true;
     service.topics('all').then(items => { if (active) setTopics(items); })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : d.error); })
-      .finally(() => { if (active) setLoading(false); });
+      .finally(() => { if (active) { setLoading(false); setHasLoaded(true); } });
     return () => { active = false; };
   }, [revision, d.error]);
 
@@ -39,6 +41,10 @@ export function TopicCatalogView({ onEdit }: Props) {
   const clients = new Set(activeTopics.flatMap(topic => topic.clients.map(client => client.id)));
   const visible = topics.filter(topic => filter === 'all' || topic.status === filter);
 
+  if (loading && !hasLoaded) return <div className="canvas-content">
+    <LoadingView title="Cargando catálogo de temas…" description="Buscando los temas y escenarios disponibles." />
+  </div>;
+
   return <div className="canvas-content">
     <div className="master-heading">
       <h2>{d.catalog}</h2>
@@ -54,7 +60,7 @@ export function TopicCatalogView({ onEdit }: Props) {
       </div>
     </div>
     {error && <p role="alert" className="master-error">{error}</p>}
-    {loading ? <p role="status">{d.loading}</p> : visible.length === 0 ? <p>{d.empty}</p> :
+    {loading ? <LoadingView title="Cargando catálogo de temas…" description="Actualizando los temas y escenarios." /> : visible.length === 0 ? <p>{d.empty}</p> :
       <div className="card" style={{ overflowX: 'auto' }}><table className="master-table">
         <thead><tr>{[d.topic, d.parameters, d.bank, d.scenarios, d.actions].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
         <tbody>{visible.map(topic => <tr key={topic.id}>
