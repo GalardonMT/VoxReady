@@ -5,6 +5,7 @@ import { VoceroScreen } from './HomePracticeView';
 import { sessionService } from '../../services/sessionService';
 import { describeRecordingAvailability } from '../../services/retentionPolicyRules';
 import { FullVisumReport } from '../../types/api';
+import { DownloadReportButton } from '../common/DownloadReportButton';
 import { RecordingVideoPlayer } from './RecordingVideoPlayer';
 import { SpokespersonLoadingView } from './SpokespersonLoadingView';
 
@@ -181,6 +182,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
           <span>←</span> Volver a la Vista Previa
         </button>
         <div style={{ display: 'flex', gap: '8px' }}>
+          <DownloadReportButton sessionId={activeSessionId} />
           <button
             type="button"
             className="btn"

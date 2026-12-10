@@ -8,6 +8,7 @@ import { describeRecordingAvailability } from '../../services/retentionPolicyRul
 import { CoachReport } from '../../types/api';
 import { RecordingVideoPlayer } from './RecordingVideoPlayer';
 import { SpokespersonLoadingView } from './SpokespersonLoadingView';
+import { DownloadReportButton } from '../common/DownloadReportButton';
 
 interface CoachReportViewProps {
   onNavigate: (screen: VoceroScreen, extra?: string) => void;
@@ -139,6 +140,7 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
   return (
     <div className="canvas-content">
       {/* Global Evaluation Card */}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '12px' }}><DownloadReportButton sessionId={activeSessionId} /></div>
       <div className="card" style={{ marginBottom: '18px' }}>
         <div
           style={{

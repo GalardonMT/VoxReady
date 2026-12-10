@@ -60,6 +60,22 @@ def _score(value):
     return int(round(float(value)))
 
 
+def report_history(cursor, spokesperson_id, client_id, page, page_size=10):
+    """Page through completed sessions with a current report, without a date limit."""
+    cursor.execute(_COUNT_SQL, spokesperson_id, client_id)
+    row = cursor.fetchone()
+    total = int(row[0]) if row else 0
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    page = min(page, total_pages)
+    query = _SESSIONS_SQL.replace('SELECT TOP (?)', 'SELECT', 1) + '\nOFFSET ? ROWS FETCH NEXT ? ROWS ONLY'
+    cursor.execute(query, spokesperson_id, client_id, (page - 1) * page_size, page_size)
+    items = []
+    for row in cursor.fetchall():
+        item = _session_data(row, {})
+        items.append({key: item[key] for key in ('sessionId', 'scenarioTitle', 'completedAt', 'reportGeneratedAt', 'overallScore')})
+    return {'items': items, 'page': page, 'total': total, 'totalPages': total_pages}
+
+
 def _load_area_scores(cursor, report_ids):
     if not report_ids:
         return {}
