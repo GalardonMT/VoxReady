@@ -443,6 +443,74 @@ export interface MasterRetentionPolicyResponse {
   changed?: boolean;
 }
 
+export interface RetentionSweepItem {
+  sessionId: string;
+  internalSessionId: string;
+  clientId: string;
+  reason: 'metrics_only' | 'expired';
+  expiresAt: string | null;
+  policyVersion: string;
+  blobPaths: string[];
+  action: 'would_purge_media' | 'purged_media';
+  blobsDeleted?: number;
+  blobsMissing?: number;
+}
+
+export interface RetentionSweepLabelingItem {
+  caseId: string;
+  sessionId: string;
+  clientId: string;
+  caseStatus: string;
+  reason: string;
+  evidencePath: string;
+  action: 'would_purge_labeling_evidence' | 'purged_labeling_evidence';
+  blobOutcome?: 'deleted' | 'missing';
+}
+
+export interface RetentionSweepSummary {
+  status: 'completed' | 'completed_with_errors' | 'skipped_locked';
+  dryRun: boolean;
+  startedAt: string | null;
+  finishedAt?: string | null;
+  clientId: string | null;
+  batchSize: number;
+  labelingEvidenceMaxDays: number;
+  sessionsScanned: number;
+  sessionsEligible: number;
+  sessionsPurged: number;
+  blobsDeleted: number;
+  blobsAlreadyMissing: number;
+  labelingCasesScanned: number;
+  labelingEvidenceEligible: number;
+  labelingEvidencePurged: number;
+  labelingPendingPreserved: number;
+  errors: Array<{ scope: string; sessionId?: string; caseId?: string; error: string }>;
+  items: RetentionSweepItem[];
+  labelingItems: RetentionSweepLabelingItem[];
+}
+
+export interface RetentionAuditEventItem {
+  id: string;
+  clientId: string | null;
+  actorUserId: string | null;
+  actorName: string | null;
+  actorEmail: string | null;
+  eventType:
+    | 'retention_job_completed'
+    | 'retention_media_purged'
+    | 'retention_evidence_purged'
+    | string;
+  entityType: string | null;
+  entityId: string | null;
+  detail: Record<string, unknown>;
+  occurredAt: string | null;
+}
+
+export interface RetentionAuditListResponse {
+  items: RetentionAuditEventItem[];
+  total: number;
+}
+
 export interface RecordingUrlResponse {
   uploadUrl: string;
   blobPath: string;

@@ -113,6 +113,10 @@ test('report views and master client manager wire retention availability and edi
     new URL('../src/components/master/ClientManagerView.tsx', import.meta.url),
     'utf8',
   );
+  const retentionView = readFileSync(
+    new URL('../src/components/master/ClientRetentionPolicyView.tsx', import.meta.url),
+    'utf8',
+  );
 
   assert.match(coachReport, /describeRecordingAvailability/);
   assert.match(coachReport, /recordingState\.available/);
@@ -120,4 +124,8 @@ test('report views and master client manager wire retention availability and edi
   assert.match(visumReport, /recordingState\.available/);
   assert.match(clientManager, /ClientRetentionPolicyView/);
   assert.match(clientManager, /Política de retención/);
+  assert.match(retentionView, /Simular purga \(Dry-run\)/);
+  assert.match(retentionView, /Ejecutar purga de videos/);
+  assert.match(retentionView, /retentionPolicyService\.runSweep/);
+  assert.match(retentionView, /retentionPolicyService\.listRuns/);
 });

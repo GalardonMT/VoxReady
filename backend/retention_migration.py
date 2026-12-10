@@ -12,6 +12,12 @@ Builds directly on the existing ``dbo.retention_policy`` table by enforcing:
 import re
 
 RETENTION_ALLOWED_KEEP = ("full_recording", "metrics_only")
+RETENTION_ALLOWED_PURGE_REASONS = (
+    "metrics_only",
+    "expired",
+    "deletion_request",
+    "missing_blob",
+)
 RETENTION_MIN_TERM_DAYS = 1
 RETENTION_MAX_TERM_DAYS = 365
 
@@ -124,10 +130,73 @@ IF NOT EXISTS (
 """,
 )
 
+RETENTION_SESSION_COLUMN_STEPS = (
+    """
+IF OBJECT_ID(N'dbo.session', N'U') IS NULL
+    THROW 51027, 'Falta la tabla base dbo.session en Azure SQL.', 1;
+
+IF COL_LENGTH(N'dbo.session', N'media_purged_at') IS NULL
+    ALTER TABLE dbo.session ADD media_purged_at DATETIME2 NULL;
+IF COL_LENGTH(N'dbo.session', N'media_purge_reason') IS NULL
+    ALTER TABLE dbo.session ADD media_purge_reason NVARCHAR(30) NULL;
+
+IF OBJECT_ID(N'dbo.labeling_case', N'U') IS NOT NULL
+   AND COL_LENGTH(N'dbo.labeling_case', N'evidence_purged_at') IS NULL
+    ALTER TABLE dbo.labeling_case ADD evidence_purged_at DATETIME2 NULL;
+""",
+)
+
+RETENTION_SESSION_CONSTRAINT_AND_INDEX_STEPS = (
+    """
+IF EXISTS (
+    SELECT 1 FROM dbo.session
+    WHERE media_purge_reason IS NOT NULL
+      AND media_purge_reason NOT IN (N'metrics_only', N'expired', N'deletion_request', N'missing_blob')
+)
+    THROW 51028, 'dbo.session contiene valores invalidos en media_purge_reason.', 1;
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.check_constraints
+    WHERE parent_object_id = OBJECT_ID(N'dbo.session')
+      AND name = N'CK_session_media_purge_reason'
+)
+    ALTER TABLE dbo.session WITH CHECK
+        ADD CONSTRAINT CK_session_media_purge_reason
+        CHECK (
+            media_purge_reason IS NULL
+            OR media_purge_reason IN (N'metrics_only', N'expired', N'deletion_request', N'missing_blob')
+        );
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.session')
+      AND name = N'IX_session_retention_pending'
+)
+    CREATE INDEX IX_session_retention_pending
+        ON dbo.session (status, media_purged_at, finished_at)
+        WHERE is_deleted = 0 AND media_purged_at IS NULL;
+
+IF OBJECT_ID(N'dbo.labeling_case', N'U') IS NOT NULL
+   AND NOT EXISTS (
+       SELECT 1
+       FROM sys.indexes
+       WHERE object_id = OBJECT_ID(N'dbo.labeling_case')
+         AND name = N'IX_labeling_case_evidence_pending'
+   )
+    CREATE INDEX IX_labeling_case_evidence_pending
+        ON dbo.labeling_case (session_id, status, created_at)
+        WHERE evidence_purged_at IS NULL AND recording_evidence_path IS NOT NULL;
+""",
+)
+
 RETENTION_SCHEMA_STEPS = (
     *RETENTION_VALIDATION_STEPS,
     *RETENTION_CONSTRAINT_STEPS,
     *RETENTION_INDEX_STEPS,
+    *RETENTION_SESSION_COLUMN_STEPS,
+    *RETENTION_SESSION_CONSTRAINT_AND_INDEX_STEPS,
 )
 
 REQUIRED_RETENTION_COLUMNS = {
@@ -226,3 +295,80 @@ def verify(cursor, error_type=RuntimeError) -> None:
         raise error_type(
             "Falta el indice unico activo UX_retention_policy_client_version en dbo.retention_policy."
         )
+
+    cursor.execute(
+        """SELECT name, TYPE_NAME(user_type_id), is_nullable
+           FROM sys.columns
+           WHERE object_id = OBJECT_ID(N'dbo.session')
+             AND name IN (N'media_purged_at', N'media_purge_reason')"""
+    )
+    session_cols = {
+        str(row[0]).lower(): (str(row[1]).lower(), bool(row[2]))
+        for row in cursor.fetchall()
+    }
+    if session_cols.get("media_purged_at") != ("datetime2", True):
+        raise error_type(
+            "Falta o no coincide dbo.session.media_purged_at (DATETIME2 NULL)."
+        )
+    if session_cols.get("media_purge_reason") != ("nvarchar", True):
+        raise error_type(
+            "Falta o no coincide dbo.session.media_purge_reason (NVARCHAR NULL)."
+        )
+
+    cursor.execute(
+        """SELECT is_disabled, is_not_trusted
+           FROM sys.check_constraints
+           WHERE parent_object_id = OBJECT_ID(N'dbo.session')
+             AND name = N'CK_session_media_purge_reason'"""
+    )
+    purge_check = cursor.fetchone()
+    if not purge_check or purge_check[0] or purge_check[1]:
+        raise error_type(
+            "Falta la restriccion activa y confiable dbo.session.CK_session_media_purge_reason."
+        )
+
+    cursor.execute(
+        """SELECT is_disabled, filter_definition
+           FROM sys.indexes
+           WHERE object_id = OBJECT_ID(N'dbo.session')
+             AND name = N'IX_session_retention_pending'"""
+    )
+    pending_idx = cursor.fetchone()
+    if (
+        not pending_idx
+        or pending_idx[0]
+        or "media_purged_atisnull" not in _normalize_sql(str(pending_idx[1] or ""))
+    ):
+        raise error_type(
+            "Falta el indice filtrado activo IX_session_retention_pending en dbo.session."
+        )
+
+    cursor.execute("SELECT OBJECT_ID(N'dbo.labeling_case', N'U')")
+    has_labeling_case = cursor.fetchone()
+    if has_labeling_case and has_labeling_case[0] is not None:
+        cursor.execute(
+            """SELECT TYPE_NAME(user_type_id), is_nullable
+               FROM sys.columns
+               WHERE object_id = OBJECT_ID(N'dbo.labeling_case')
+                 AND name = N'evidence_purged_at'"""
+        )
+        ev_col = cursor.fetchone()
+        if not ev_col or str(ev_col[0]).lower() != "datetime2" or not bool(ev_col[1]):
+            raise error_type(
+                "Falta o no coincide dbo.labeling_case.evidence_purged_at (DATETIME2 NULL)."
+            )
+        cursor.execute(
+            """SELECT is_disabled, filter_definition
+               FROM sys.indexes
+               WHERE object_id = OBJECT_ID(N'dbo.labeling_case')
+                 AND name = N'IX_labeling_case_evidence_pending'"""
+        )
+        ev_idx = cursor.fetchone()
+        if (
+            not ev_idx
+            or ev_idx[0]
+            or "evidence_purged_atisnull" not in _normalize_sql(str(ev_idx[1] or ""))
+        ):
+            raise error_type(
+                "Falta el indice filtrado activo IX_labeling_case_evidence_pending en dbo.labeling_case."
+            )

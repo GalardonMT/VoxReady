@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import asynccontextmanager
 import os
 import json
 import logging
@@ -32,6 +34,7 @@ import client_usage
 import master_dashboard_store
 import consent_store
 import retention_store
+import retention_job
 from schemas.master_dashboard import MasterDashboardResponse
 from schemas.scenario import ScenarioDetailResponse, ScenarioPageResponse
 from labeling_api import create_labeling_router, LabelingProblem
@@ -46,7 +49,75 @@ except ImportError:
 
 logger = logging.getLogger("uvicorn.error")
 
-app = FastAPI(title="VoxReady Backend API", version="1.0.0")
+
+def _retention_job_enabled() -> bool:
+    return os.getenv("ENABLE_RETENTION_JOB", "false").strip().lower() in ("1", "true", "yes")
+
+
+def _retention_job_interval_seconds() -> int:
+    raw = os.getenv("RETENTION_JOB_INTERVAL_SECONDS", "86400")
+    try:
+        parsed = int(str(raw).strip())
+    except ValueError:
+        return 86400
+    return max(300, parsed)
+
+
+async def _retention_scheduler_loop(interval_seconds: int) -> None:
+    """Periodic UK GDPR video retention sweep; uses SQL sp_getapplock across replicas."""
+    try:
+        # Breve espera inicial para no retrasar el arranque/healthcheck del contenedor.
+        await asyncio.sleep(60)
+        while True:
+            try:
+                if SQL_CONN_STR and STORAGE_CONN_STR:
+                    result = await asyncio.to_thread(
+                        retention_job.run_retention_sweep,
+                        sql_connection_string=_normalize_sql_conn_str(SQL_CONN_STR),
+                        storage_connection_string=STORAGE_CONN_STR,
+                        container_name=CONTAINER_NAME,
+                        dry_run=False,
+                    )
+                    logger.info(
+                        "Retention job sweep finished: status=%s purged=%s evidence_purged=%s errors=%s",
+                        result.get("status"),
+                        result.get("sessionsPurged"),
+                        result.get("labelingEvidencePurged"),
+                        len(result.get("errors") or []),
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Aviso en ciclo programado de retention_job: %s", exc)
+            await asyncio.sleep(interval_seconds)
+    except asyncio.CancelledError:
+        return
+
+
+@asynccontextmanager
+async def _app_lifespan(_app: FastAPI):
+    scheduler_task = None
+    if (
+        _retention_job_enabled()
+        and SQL_CONN_STR
+        and STORAGE_CONN_STR
+        and "PYTEST_CURRENT_TEST" not in os.environ
+    ):
+        interval = _retention_job_interval_seconds()
+        logger.info("Programador automático de retención UK GDPR activado (intervalo=%ss).", interval)
+        scheduler_task = asyncio.create_task(_retention_scheduler_loop(interval))
+    try:
+        yield
+    finally:
+        if scheduler_task is not None:
+            scheduler_task.cancel()
+            try:
+                await scheduler_task
+            except asyncio.CancelledError:
+                pass
+
+
+app = FastAPI(title="VoxReady Backend API", version="1.0.0", lifespan=_app_lifespan)
 
 
 @app.exception_handler(consent_store.ConsentProblem)
@@ -1669,6 +1740,63 @@ def master_update_client_retention_policy(
             keep=payload.keep,
             term_days=payload.termDays,
         )
+
+
+class RetentionRunRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    dryRun: bool = True
+    clientId: uuid.UUID | None = None
+    batchSize: Annotated[int, Field(strict=True, ge=1, le=500)] = 50
+
+
+@app.post('/api/master/retention/run')
+@app.post('/v1/api/master/retention/run')
+def master_run_retention_job(
+    payload: RetentionRunRequest,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        profile = master_store.resolve_user(cursor, user, master=True)
+        if payload.clientId is not None:
+            retention_store._require_active_client(cursor, payload.clientId)
+
+    try:
+        return retention_job.run_retention_sweep(
+            sql_connection_string=_normalize_sql_conn_str(SQL_CONN_STR),
+            storage_connection_string=STORAGE_CONN_STR,
+            container_name=CONTAINER_NAME,
+            dry_run=payload.dryRun,
+            batch_size=payload.batchSize,
+            client_id=str(payload.clientId) if payload.clientId else None,
+            actor_user_id=profile['id'],
+        )
+    except RuntimeError as exc:
+        raise retention_store.RetentionProblem(
+            503,
+            "retention_job_unavailable",
+            str(exc),
+        )
+
+
+@app.get('/api/master/retention/runs')
+@app.get('/v1/api/master/retention/runs')
+def master_list_retention_runs(
+    response: Response,
+    client_id: uuid.UUID | None = Query(None, alias='clientId'),
+    limit: int = Query(25, ge=1, le=100),
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        master_store.resolve_user(cursor, user, master=True)
+        items = retention_job.list_recent_retention_runs(
+            cursor,
+            client_id=str(client_id) if client_id else None,
+            limit=limit,
+        )
+        return {"items": items, "total": len(items)}
 
 
 @app.post('/api/master/clients', status_code=201)

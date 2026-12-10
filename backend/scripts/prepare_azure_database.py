@@ -288,7 +288,6 @@ def main(argv=None):
             cursor.execute(SESSION_SCHEMA_DDL)
             cursor.execute(SESSION_INDEX_DDL)
             migrate_consent(cursor)
-            migrate_retention(cursor)
             for ddl in PROGRESS_SCHEMA_STEPS:
                 cursor.execute(ddl)
             cursor.execute(USER_AREA_PROGRESS_BACKFILL_DML)
@@ -300,6 +299,7 @@ def main(argv=None):
             migrate_rubric(cursor)
             migrate_metrics(cursor)
             migrate_labeling(cursor)
+            migrate_retention(cursor)
         verify(cursor)
         verify_labeling(cursor, SeedError)
         verify_consent(cursor, SeedError)

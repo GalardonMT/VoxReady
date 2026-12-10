@@ -1,11 +1,13 @@
 'use client';
 
 import React, { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, History, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, History, Play, ShieldCheck, Trash2 } from 'lucide-react';
 import type {
   ClientInfo,
   MasterRetentionPolicyResponse,
+  RetentionAuditEventItem,
   RetentionKeepMode,
+  RetentionSweepSummary,
 } from '../../types/api';
 import { ApiError } from '../../services/apiClient';
 import { retentionPolicyService } from '../../services/retentionPolicyService';
@@ -54,7 +56,24 @@ export const ClientRetentionPolicyView: React.FC<{
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [notice, setNotice] = useState('');
+  const [sweepRunning, setSweepRunning] = useState(false);
+  const [sweepError, setSweepError] = useState('');
+  const [sweepResult, setSweepResult] = useState<RetentionSweepSummary | null>(null);
+  const [auditEvents, setAuditEvents] = useState<RetentionAuditEventItem[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
   const requestId = useRef(0);
+
+  const loadAudit = useCallback(async () => {
+    setAuditLoading(true);
+    try {
+      const res = await retentionPolicyService.listRuns(client.id, 15);
+      setAuditEvents(res.items || []);
+    } catch {
+      // No bloquear la vista principal si falla la lectura secundaria del historial de purgas.
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [client.id]);
 
   const syncDraft = (data: MasterRetentionPolicyResponse) => {
     setKeep(data.current.keep);
@@ -91,13 +110,57 @@ export const ClientRetentionPolicyView: React.FC<{
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
-      if (active) void load();
+      if (active) {
+        void load();
+        void loadAudit();
+      }
     });
     return () => {
       active = false;
       requestId.current += 1;
     };
-  }, [load]);
+  }, [load, loadAudit]);
+
+  const handleRunSweep = async (dryRun: boolean) => {
+    setSweepError('');
+    if (!dryRun) {
+      const confirmed = window.confirm(
+        `¿Ejecutar la purga real de grabaciones vencidas o "solo métricas" para ${client.name}?\n\nSe eliminarán permanentemente los videos elegibles en Azure Blob Storage (sin borrar métricas ni transcripciones, y protegiendo microlecciones y casos de etiquetado pendientes).`,
+      );
+      if (!confirmed) return;
+    }
+
+    setSweepRunning(true);
+    try {
+      const result = await retentionPolicyService.runSweep({
+        dryRun,
+        clientId: client.id,
+        batchSize: 50,
+      });
+      setSweepResult(result);
+      if (!dryRun) {
+        await loadAudit();
+      }
+    } catch (cause) {
+      setSweepError(
+        errorMessage(
+          cause,
+          dryRun
+            ? 'No se pudo ejecutar la simulación de purga.'
+            : 'No se pudo ejecutar la purga de grabaciones.',
+        ),
+      );
+    } finally {
+      setSweepRunning(false);
+    }
+  };
+
+  const formatAuditLabel = (eventType: string): string => {
+    if (eventType === 'retention_media_purged') return 'Video de sesión purgado';
+    if (eventType === 'retention_evidence_purged') return 'Evidencia de etiquetado purgada';
+    if (eventType === 'retention_job_completed') return 'Barrido de retención completado';
+    return eventType;
+  };
 
   const validation = validateRetentionDraft(
     keep,
@@ -429,6 +492,135 @@ export const ClientRetentionPolicyView: React.FC<{
                               {item.isCurrent ? 'Vigente' : 'Histórica'}
                             </span>
                           </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="card client-detail-card" aria-labelledby="retention-purge-title">
+              <div className="client-section-heading">
+                <span className="client-section-icon">
+                  <Trash2 size={19} aria-hidden="true" />
+                </span>
+                <div>
+                  <h3 id="retention-purge-title">Purga automática de videos y auditoría</h3>
+                  <p>
+                    Elimina únicamente los archivos de video vencidos o bajo política de solo
+                    métricas, preservando métricas, transcripciones, microlecciones y casos de
+                    etiquetado pendientes.
+                  </p>
+                </div>
+              </div>
+
+              {sweepError && (
+                <p className="master-error" role="alert">
+                  {sweepError}
+                </p>
+              )}
+
+              <div className="master-actions" style={{ marginBottom: '16px' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={sweepRunning}
+                  onClick={() => void handleRunSweep(true)}
+                >
+                  <Play size={15} aria-hidden="true" />{' '}
+                  {sweepRunning ? 'Evaluando…' : 'Simular purga (Dry-run)'}
+                </button>
+                <button
+                  type="button"
+                  className="btn pri"
+                  disabled={sweepRunning}
+                  onClick={() => void handleRunSweep(false)}
+                >
+                  <Trash2 size={15} aria-hidden="true" />{' '}
+                  {sweepRunning ? 'Ejecutando…' : 'Ejecutar purga de videos'}
+                </button>
+              </div>
+
+              {sweepResult && (
+                <div
+                  role="status"
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--line)',
+                    background: 'var(--soft)',
+                    marginBottom: '16px',
+                    fontSize: '13px',
+                  }}
+                >
+                  <strong>
+                    {sweepResult.dryRun
+                      ? 'Resultado de simulación (sin borrados):'
+                      : 'Resultado de purga ejecutada:'}
+                  </strong>{' '}
+                  estado <code>{sweepResult.status}</code> · sesiones evaluadas:{' '}
+                  <strong>{sweepResult.sessionsScanned}</strong> · videos elegibles:{' '}
+                  <strong>{sweepResult.sessionsEligible}</strong>
+                  {!sweepResult.dryRun && (
+                    <>
+                      {' '}
+                      · sesiones purgadas: <strong>{sweepResult.sessionsPurged}</strong> · blobs
+                      eliminados: <strong>{sweepResult.blobsDeleted}</strong>
+                    </>
+                  )}{' '}
+                  · evidencias QA elegibles:{' '}
+                  <strong>{sweepResult.labelingEvidenceEligible}</strong>
+                  {!sweepResult.dryRun && (
+                    <>
+                      {' '}
+                      (purgadas: <strong>{sweepResult.labelingEvidencePurged}</strong>)
+                    </>
+                  )}{' '}
+                  · casos QA pendientes protegidos:{' '}
+                  <strong>{sweepResult.labelingPendingPreserved}</strong>
+                  {sweepResult.errors.length > 0 && (
+                    <span style={{ color: '#ef4444' }}>
+                      {' '}
+                      · errores: {sweepResult.errors.length}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <h4 style={{ margin: '0 0 8px' }}>Auditoría reciente de purgas</h4>
+              {auditLoading ? (
+                <p className="legend" role="status">
+                  Cargando eventos de auditoría…
+                </p>
+              ) : auditEvents.length === 0 ? (
+                <p className="spokesperson-empty">
+                  Aún no hay purgas de video registradas para esta empresa.
+                </p>
+              ) : (
+                <div className="master-table-wrap">
+                  <table className="master-table client-detail-table">
+                    <thead>
+                      <tr>
+                        <th>Fecha</th>
+                        <th>Evento</th>
+                        <th>Detalle</th>
+                        <th>Origen</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {auditEvents.map((ev) => (
+                        <tr key={ev.id}>
+                          <td>{formatDateTime(ev.occurredAt)}</td>
+                          <td>
+                            <strong>{formatAuditLabel(ev.eventType)}</strong>
+                          </td>
+                          <td>
+                            {ev.eventType === 'retention_job_completed'
+                              ? `Purgadas: ${String(ev.detail.sessionsPurged ?? 0)} · Blobs: ${String(ev.detail.blobsDeleted ?? 0)} · Evidencia QA: ${String(ev.detail.labelingEvidencePurged ?? 0)}`
+                              : `Motivo: ${String(ev.detail.reason ?? '—')}`}
+                          </td>
+                          <td>{ev.actorName || ev.actorEmail || 'Job automático'}</td>
                         </tr>
                       ))}
                     </tbody>
