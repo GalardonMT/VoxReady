@@ -15,6 +15,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { ProtectedRoute } from '../../../components/auth/ProtectedRoute';
 import { PlatformHeader } from '../../../components/common/PlatformHeader';
 import { MasterNavigation } from '../../../components/master/MasterNavigation';
+import labelingStyles from '../../../components/master/LabelingQueueView.module.css';
 
 export default function MasterPage() {
   return (
@@ -61,7 +62,7 @@ function MasterContent() {
         }}
       />
 
-      <main className="canvas">
+      <main className={labelingUiEnabled && masterScreen === 'm3' ? `canvas ${labelingStyles.labelingCanvas}` : 'canvas'}>
         {masterScreen === 'm1' && <MasterDashboard onNavigate={handleMasterNavigate} labelingEnabled={labelingUiEnabled} />}
         {masterScreen === 'm2' && <RubricEditorView onNavigate={handleMasterNavigate} onDirtyChange={setRubricDirty} />}
         {metricsVisited && <div hidden={masterScreen !== 'm7'}><MetricsEditorView onNavigate={handleMasterNavigate} /></div>}

@@ -3,6 +3,12 @@
 Estado: **congelado para implementación**, sujeto al diagnóstico de datos de T0.
 Alcance: contratos de diseño; este documento no crea endpoints, tablas ni migraciones.
 
+Extensión de diseño del 7 de diciembre de 2026: la paginación, búsqueda, filtros
+y metadatos de la lista se definen en
+[T2 — Contrato de consulta de casos](../mejora_cola_etiquetado/CONTRATO_CONSULTA_CASOS.md).
+Su estado de implementación se registra en el plan de esa mejora; este documento
+conserva el contrato histórico de los demás recursos.
+
 ## 1. Evidencia revisada
 
 - El catálogo vigente declara 16 claves y mezcla límites de controles con umbrales de interpretación (`backend/metrics_catalog.py:3-20`).

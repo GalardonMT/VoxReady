@@ -10,6 +10,12 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+LabelingCaseSort = Literal[
+    "date_desc", "date_asc", "score_asc", "score_desc", "speaker_asc", "speaker_desc",
+]
+LabelingQueueReason = Literal["critical", "borderline", "disparity", "routine"]
+
+
 class PublicModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -68,7 +74,7 @@ class LabelingCaseItem(PublicModel):
     caseId: UUID
     caseNumber: str
     status: Literal["pending", "reviewed"]
-    queueReason: Literal["critical", "borderline", "disparity", "routine"]
+    queueReason: LabelingQueueReason
     reasonDetail: dict[str, Any]
     client: ClientSummary
     speakerCode: str
@@ -84,6 +90,9 @@ class LabelingCaseList(PublicModel):
     items: list[LabelingCaseItem]
     total: int = Field(ge=0)
     limit: int = Field(ge=1, le=10)
+    page: int = Field(ge=1, le=2147483647)
+    totalPages: int = Field(ge=0)
+    unfilteredTotal: int = Field(ge=0)
 
 
 class RubricArea(PublicModel):

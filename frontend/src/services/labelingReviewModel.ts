@@ -17,6 +17,21 @@ export interface LabelingReviewForm {
   idempotencyKey: string;
 }
 
+export interface LabelingEditingState {
+  dirty: boolean;
+  busy: boolean;
+}
+
+export function hasLabelingReviewChanges(form: LabelingReviewForm, baseline: LabelingReviewForm): boolean {
+  if (form.overallComment !== baseline.overallComment) return true;
+  return (['rubric', 'metrics'] as const).some(group => {
+    const keys = Object.keys(form[group]);
+    return keys.length !== Object.keys(baseline[group]).length || keys.some(key =>
+      form[group][key].value !== baseline[group][key]?.value
+      || form[group][key].comment !== baseline[group][key]?.comment);
+  });
+}
+
 export type ReviewFormAction =
   | { type: 'rubricValue'; key: string; value: string; nextIdempotencyKey: string }
   | { type: 'rubricComment'; key: string; value: string; nextIdempotencyKey: string }
