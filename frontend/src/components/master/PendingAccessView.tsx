@@ -6,10 +6,13 @@ import type { ClientInfo } from '../../types/api';
 import { pendingAccessService, type PendingAccess, type PendingRole } from '../../services/pendingAccessService';
 import { buildInvitationUrl, invitationOrigin } from '../../services/invitationUrl';
 import { LoadingView } from '../common/LoadingView';
+import { useSuccessToast, useToast } from '../../context/ToastContext';
 
 const states = { pending: 'Sin enlace', invited: 'Enlace vigente', expired: 'Enlace vencido', activated: 'Activado' };
 
 export function PendingAccessView({ client, onBack, initialRole = 'client_admin', backLabel = 'Volver a clientes' }: { client: ClientInfo; onBack: () => void; initialRole?: PendingRole; backLabel?: string }) {
+  const notifySuccess = useSuccessToast();
+  const showToast = useToast();
   const [items, setItems] = useState<PendingAccess[]>([]);
   const [role, setRole] = useState<PendingRole>(initialRole);
   const [name, setName] = useState('');
@@ -17,7 +20,6 @@ export function PendingAccessView({ client, onBack, initialRole = 'client_admin'
   const [available, setAvailable] = useState(false);
   const [error, setError] = useState('');
   const [link, setLink] = useState('');
-  const [notice, setNotice] = useState('');
   const [activationByRole, setActivationByRole] = useState<Record<PendingRole, boolean> | null>(null);
   const activationAvailable = activationByRole?.[role] === true;
 
@@ -31,13 +33,13 @@ export function PendingAccessView({ client, onBack, initialRole = 'client_admin'
   }, [client.id]);
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(''); setLink(''); setNotice('');
+    event.preventDefault(); setBusy(true); setError(''); setLink('');
     try {
       const access = await pendingAccessService.create(client.id, {
         role, displayName: name.trim(),
       });
       setItems(current => [...current, access]); setName('');
-      setNotice('Acceso pendiente creado. Todavía no permite ingresar a VoxReady.');
+      notifySuccess('Acceso pendiente creado. Todavía no permite ingresar a VoxReady.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo crear el acceso.'); }
     finally { setBusy(false); }
   }
@@ -45,7 +47,7 @@ export function PendingAccessView({ client, onBack, initialRole = 'client_admin'
   async function generate(item: PendingAccess) {
     const convert = item.role === 'spokesperson' && !item.accountChoice;
     if (convert && !window.confirm('El vocero podrá elegir su cuenta de Entra con el nuevo enlace. El enlace anterior quedará invalidado y el correo anterior se conservará como referencia. ¿Continuar?')) return;
-    setBusy(true); setError(''); setLink(''); setNotice('');
+    setBusy(true); setError(''); setLink('');
     try {
       const origin = invitationOrigin();
       const result = await pendingAccessService.invitation(client.id, item.id, convert);
@@ -57,7 +59,7 @@ export function PendingAccessView({ client, onBack, initialRole = 'client_admin'
   }
 
   async function copy() {
-    try { await navigator.clipboard.writeText(link); setNotice('Enlace copiado.'); }
+    try { await navigator.clipboard.writeText(link); showToast('Enlace copiado.', 'info'); }
     catch { setError('No se pudo copiar. Selecciona el enlace y cópialo manualmente.'); }
   }
 
@@ -70,7 +72,6 @@ export function PendingAccessView({ client, onBack, initialRole = 'client_admin'
       ? 'Los enlaces permiten activar el acceso mediante Microsoft Entra y vencen a las 48 horas.'
       : 'La activación con Microsoft Entra está pendiente de validación. Los enlaces pueden prepararse, pero todavía no completan el registro.'}</span></p>
     {error && <p className="master-error" role="alert">{error}</p>}
-    {notice && <p className="master-success" role="status">{notice}</p>}
     {busy && <p role="status">Procesando…</p>}
     <form className="card client-detail-card client-access-form" onSubmit={event => void create(event)}>
       <fieldset className="master-fieldset" disabled={busy || !available}>

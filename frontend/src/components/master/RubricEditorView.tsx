@@ -10,6 +10,7 @@ import { rubricFingerprint, rubricLevels, validateRubric } from '../../services/
 import type { RubricArea, RubricAreaKey, RubricLevel, RubricState, RubricVersion } from '../../services/rubricModel';
 import styles from './RubricEditorView.module.css';
 import { LoadingView } from '../common/LoadingView';
+import { useDangerToast, useSuccessToast } from '../../context/ToastContext';
 
 interface RubricEditorViewProps {
   onNavigate?: (screen: MasterScreen) => void;
@@ -17,6 +18,8 @@ interface RubricEditorViewProps {
 }
 
 export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorViewProps) {
+  const notifySuccess = useSuccessToast();
+  const notifyDanger = useDangerToast();
   const [state, setState] = useState<RubricState | null>(null);
   const [version, setVersion] = useState<RubricVersion | null>(null);
   const [areas, setAreas] = useState<RubricArea[]>([]);
@@ -24,7 +27,6 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
-  const [notice, setNotice] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const pending = useRef(false);
 
@@ -70,20 +72,17 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
 
   function reload() {
     if (dirty && !window.confirm('Se perderán tus cambios sin guardar. ¿Recargar la rúbrica global?')) return;
-    setNotice('');
     setReloadKey(key => key + 1);
   }
 
   function changeWeight(key: RubricAreaKey, delta: number) {
     setAreas(current => current.map(area => area.areaKey === key
       ? { ...area, weight: Math.min(60, Math.max(5, area.weight + delta)) } : area));
-    setNotice('');
   }
 
   function changeDescriptor(key: RubricAreaKey, level: RubricLevel, text: string) {
     setAreas(current => current.map(area => area.areaKey === key
       ? { ...area, descriptors: { ...area.descriptors, [level]: text } } : area));
-    setNotice('');
   }
 
   async function act(action: 'save' | 'publish' | 'discard') {
@@ -92,24 +91,23 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
     pending.current = true;
     setBusy(true);
     setError('');
-    setNotice('');
     try {
       if (action === 'save') {
         const saved = await rubricService.saveDraft(version, areas);
         setVersion(saved);
         setAreas(saved.areas);
         setState(current => current ? { ...current, draft: saved } : current);
-        setNotice(`Borrador global guardado · revisión ${saved.revision}.`);
+        notifySuccess(`Borrador global guardado · revisión ${saved.revision}.`);
       } else if (action === 'publish') {
         const published = await rubricService.publishRubric(version);
         setState(published);
         setVersion(published);
         setAreas(published.areas);
-        setNotice(`Versión ${published.version} publicada. Se aplicará a las nuevas sesiones.`);
+        notifySuccess(`Versión ${published.version} publicada. Se aplicará a las nuevas sesiones.`);
       } else {
         await rubricService.discardDraft(version);
         setReloadKey(key => key + 1);
-        setNotice('Borrador global descartado.');
+        notifyDanger('Borrador global descartado.');
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo completar la operación.');
@@ -135,7 +133,6 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
         <button type="button" className="btn ghost" onClick={reload} disabled={busy || loading}>Recargar</button>
       </header>
 
-      {notice && <p className={styles.notice} role="status">{notice}</p>}
       {error && <p className={styles.error} role="alert">{error}{conflict && ' Tus cambios siguen visibles para que puedas revisarlos antes de recargar.'}</p>}
 
       {!loading && state && version && (

@@ -26,6 +26,7 @@ import type {
 import { LabelingRecordingPlayer } from './LabelingRecordingPlayer';
 import styles from './LabelingCaseWorkspace.module.css';
 import { LoadingView } from '../common/LoadingView';
+import { useToast } from '../../context/ToastContext';
 
 const EMPTY_FORM: LabelingReviewForm = {
   overallComment: '', rubric: {}, metrics: {}, idempotencyKey: '',
@@ -50,6 +51,7 @@ function message(error: unknown): string {
 }
 
 export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateChange }: WorkspaceProps) {
+  const showToast = useToast();
   const [detail, setDetail] = useState<LabelingCaseDetail | null>(null);
   const [reviews, setReviews] = useState<LabelingReview[]>([]);
   const [currentReview, setCurrentReview] = useState<LabelingReview | null>(null);
@@ -66,7 +68,6 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
   const [readOnly, setReadOnly] = useState(true);
   const [operationError, setOperationError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(0);
 
   const reportEditing = useCallback((patch: Partial<LabelingEditingState>) => {
@@ -177,7 +178,6 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
     reportEditing({ dirty: hasLabelingReviewChanges(labelingReviewReducer(form, action), baselineRef.current) });
     dispatch(action);
     setErrors({});
-    setNotice(null);
   };
 
   const beginNewReview = async () => {
@@ -189,7 +189,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
       const claimed = await labelingService.acquireLease(item.caseId);
       storeLease(claimed);
       setReadOnly(false);
-      setNotice('Nueva revisión iniciada. La revisión confirmada permanece intacta hasta guardar.');
+      showToast('Nueva revisión iniciada. La revisión confirmada permanece intacta hasta guardar.', 'success');
     } catch (claimError) {
       setReadOnly(true);
       setOperationError(problemCode(claimError) === 'LEASE_CONFLICT'
@@ -235,7 +235,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
       } : previous);
       replaceForm(createLabelingReviewForm(detail, saved, nextKey()));
       setReadOnly(true);
-      setNotice(`Revisión #${saved.reviewNo} confirmada. El caso pasó a Revisadas.`);
+      showToast(`Revisión #${saved.reviewNo} confirmada. El caso pasó a Revisadas.`, 'success');
       void onQueuesChanged(confirmed);
     } catch (submitError) {
       const code = problemCode(submitError);
@@ -262,7 +262,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
     };
     try {
       await navigator.clipboard.writeText(JSON.stringify(draft, null, 2));
-      setNotice('Borrador copiado al portapapeles. No incluye el token de reserva.');
+      showToast('Borrador copiado al portapapeles. No incluye el token de reserva.', 'neutral');
     } catch {
       setOperationError('No fue posible copiar el borrador.');
     }
@@ -341,7 +341,6 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
         <span className={styles.sessionDate}>Sesión · {formatCaseDateTime(detail.session.finishedAt, 'es-CL', LABELING_TIME_ZONE)}</span>
       </div>
 
-      {notice && <div role="status" className={styles.notice}>{notice}</div>}
       {operationError && <div role="alert" className={`${styles.notice} ${styles.errorText}`}>{operationError}</div>}
       {conflict && (
         <div className={styles.conflict}>

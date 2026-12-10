@@ -10,6 +10,8 @@ import type {
 import { ApiError } from '../../services/apiClient';
 import { clientService } from '../../services/clientService';
 import { deletionRequestService } from '../../services/deletionRequestService';
+import { useDangerToast } from '../../context/ToastContext';
+import { LoadingView } from '../common/LoadingView';
 import {
   DELETION_MAX_RESOLUTION_NOTE_LEN,
   DELETION_MIN_REJECTION_NOTE_LEN,
@@ -41,17 +43,18 @@ function formatDateTime(iso: string | null): string {
 }
 
 export const DeletionRequestsView: React.FC = () => {
+  const notifyDanger = useDangerToast();
   const [items, setItems] = useState<MasterDeletionRequest[]>([]);
   const [clients, setClients] = useState<ClientInfo[]>([]);
   const [statusFilter, setStatusFilter] = useState<DeletionRequestStatus | 'all'>('pending');
   const [clientFilter, setClientFilter] = useState('');
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
 
   const [notesById, setNotesById] = useState<Record<string, string>>({});
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
-  const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,11 +76,12 @@ export const DeletionRequestsView: React.FC = () => {
       );
     } finally {
       setLoading(false);
+      setHasLoaded(true);
     }
   }, [statusFilter, clientFilter]);
 
   useEffect(() => {
-    void load();
+    void Promise.resolve().then(load);
   }, [load]);
 
   const handleProcess = async (
@@ -85,7 +89,6 @@ export const DeletionRequestsView: React.FC = () => {
     decision: 'approve' | 'reject',
   ) => {
     setActionError('');
-    setNotice('');
     const note = notesById[request.id] ?? '';
     const validation = validateDeletionProcessDraft({ decision, resolutionNote: note });
     if (!validation.valid || !validation.payload) {
@@ -111,7 +114,7 @@ export const DeletionRequestsView: React.FC = () => {
         request.id,
         validation.payload,
       );
-      setNotice(
+      notifyDanger(
         decision === 'approve'
           ? `Solicitud completada: ${formatExecutionSummary(updated.executionSummary)}.`
           : `Solicitud de ${request.subjectDisplayName} rechazada y registrada en auditoría.`,
@@ -128,6 +131,12 @@ export const DeletionRequestsView: React.FC = () => {
       setProcessingId(null);
     }
   };
+
+  if (loading && !hasLoaded) return (
+    <div className="canvas-content" aria-busy="true">
+      <LoadingView title="Cargando privacidad…" description="Consultando las solicitudes de borrado y sus estados." />
+    </div>
+  );
 
   return (
     <div className="canvas-content">
@@ -152,11 +161,6 @@ export const DeletionRequestsView: React.FC = () => {
         </button>
       </div>
 
-      {notice && (
-        <p className="master-success" role="status" aria-live="polite">
-          {notice}
-        </p>
-      )}
       {actionError && (
         <p className="master-error" role="alert">
           {actionError}
@@ -217,7 +221,7 @@ export const DeletionRequestsView: React.FC = () => {
         </div>
 
         {loading ? (
-          <p role="status">Cargando solicitudes de borrado…</p>
+          <LoadingView title="Actualizando solicitudes de borrado…" description="Consultando la cola de privacidad." />
         ) : loadError ? (
           <div className="master-error" role="alert">
             <p>{loadError}</p>
