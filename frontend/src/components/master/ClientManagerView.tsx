@@ -1,12 +1,13 @@
 'use client';
 
 import React, { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { EllipsisVertical, FilePenLine, KeyRound, PauseCircle, PlayCircle, Users, UserRoundCog } from 'lucide-react';
+import { EllipsisVertical, FilePenLine, KeyRound, PauseCircle, PlayCircle, ShieldCheck, Users, UserRoundCog } from 'lucide-react';
 import type { ClientInfo, ClientStatus, SpokespersonCandidate } from '../../types/api';
 import { ApiError } from '../../services/apiClient';
 import { clientService } from '../../services/clientService';
 import { normalizeClient, validateClient } from '../../services/clientRules';
 import { ClientSpokespersonsView } from './ClientSpokespersonsView';
+import { ClientRetentionPolicyView } from './ClientRetentionPolicyView';
 import { PendingAccessView } from './PendingAccessView';
 import { useI18n } from '../../context/I18nContext';
 
@@ -104,6 +105,7 @@ export const ClientManagerView: React.FC = () => {
   const [managedClient, setManagedClient] = useState<ClientInfo | null>(null);
   const [viewedClient, setViewedClient] = useState<ClientInfo | null>(null);
   const [accessClient, setAccessClient] = useState<ClientInfo | null>(null);
+  const [retentionClient, setRetentionClient] = useState<ClientInfo | null>(null);
   const [changingStatus, setChangingStatus] = useState(false);
   const [manageCandidates, setManageCandidates] = useState<SpokespersonCandidate[]>([]);
   const [manageCandidatesLoading, setManageCandidatesLoading] = useState(false);
@@ -242,6 +244,9 @@ export const ClientManagerView: React.FC = () => {
   if (accessClient) {
     return <PendingAccessView key={accessClient.id} client={accessClient} onBack={() => { setAccessClient(null); void load(); }} />;
   }
+  if (retentionClient) {
+    return <ClientRetentionPolicyView key={retentionClient.id} client={retentionClient} onBack={() => setRetentionClient(null)} />;
+  }
   if (viewedClient) {
     return <ClientSpokespersonsView key={viewedClient.id} client={viewedClient} onBack={() => setViewedClient(null)} />;
   }
@@ -307,6 +312,7 @@ export const ClientManagerView: React.FC = () => {
             <td><details name="client-actions" className="client-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}><summary aria-label={`Acciones para ${client.name}`}><EllipsisVertical size={19} aria-hidden="true" /></summary><div className="client-menu-actions" onClick={event => { if ((event.target as HTMLElement).closest('button')) event.currentTarget.closest('details')?.removeAttribute('open'); }}>
               <button type="button" onClick={() => { setShowForm(false); setManagedClient(null); setEditingClient(client); setDescription(client.description || ''); setFormError(''); }}><FilePenLine size={16} aria-hidden="true" />Editar descripción</button>
               <button type="button" onClick={() => setAccessClient(client)}><KeyRound size={16} aria-hidden="true" />Accesos pendientes</button>
+              <button type="button" onClick={() => { setShowForm(false); setManagedClient(null); setEditingClient(null); setRetentionClient(client); }}><ShieldCheck size={16} aria-hidden="true" />Política de retención</button>
               <button type="button" disabled={client.hasActiveAdmin !== true} aria-describedby={client.hasActiveAdmin !== true ? `client-activation-${client.id}` : undefined} onClick={() => openSpokespersons(client)}><Users size={16} aria-hidden="true" />{t.clientSpokespersons.view}</button>
               <button type="button" disabled={manageSaving || client.hasActiveAdmin !== true} aria-describedby={client.hasActiveAdmin !== true ? `client-activation-${client.id}` : undefined} onClick={() => openManagement(client)}><UserRoundCog size={16} aria-hidden="true" />Gestionar voceros</button>
               <button type="button" className={client.status === 'suspended' ? '' : 'client-menu-danger'} disabled={changingStatus} onClick={() => void changeStatus(client)}>{client.status === 'suspended' ? <PlayCircle size={16} aria-hidden="true" /> : <PauseCircle size={16} aria-hidden="true" />}{client.status === 'suspended' ? 'Reactivar' : 'Suspender'}</button>

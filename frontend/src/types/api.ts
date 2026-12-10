@@ -406,6 +406,43 @@ export interface CreateSessionResponse {
   createdAt: string;
 }
 
+export type RetentionKeepMode = 'full_recording' | 'metrics_only';
+
+export type RecordingUnavailableReason =
+  | 'metrics_only'
+  | 'expired'
+  | 'deleted'
+  | 'storage_unconfigured';
+
+export interface EffectiveRetentionPolicy {
+  version: string;
+  keep: RetentionKeepMode;
+  termDays: number | null;
+}
+
+export interface MasterRetentionPolicyCurrent extends EffectiveRetentionPolicy {
+  id: string | null;
+  effectiveFrom: string | null;
+  isDefault: boolean;
+}
+
+export interface MasterRetentionPolicyVersion extends EffectiveRetentionPolicy {
+  id: string;
+  isCurrent: boolean;
+  effectiveFrom: string | null;
+  createdBy: string | null;
+  createdByName: string | null;
+  createdByEmail: string | null;
+}
+
+export interface MasterRetentionPolicyResponse {
+  clientId: string;
+  clientName: string;
+  current: MasterRetentionPolicyCurrent;
+  history: MasterRetentionPolicyVersion[];
+  changed?: boolean;
+}
+
 export interface RecordingUrlResponse {
   uploadUrl: string;
   blobPath: string;
@@ -431,7 +468,11 @@ export interface CoachReport {
   crossSignalQuote: string;
   areas: AreaScore[];
   metrics?: Record<string, unknown>;
-  recordingUrl?: string;
+  recordingUrl?: string | null;
+  recordingAvailable?: boolean;
+  recordingUnavailableReason?: RecordingUnavailableReason | null;
+  recordingExpiresAt?: string | null;
+  retentionPolicy?: EffectiveRetentionPolicy | null;
   durationSeconds?: number;
 }
 
@@ -507,7 +548,11 @@ export interface FullVisumReport {
   overallScore: number;
   scenarioTitle?: string;
   generatedAt?: string;
-  recordingUrl?: string;
+  recordingUrl?: string | null;
+  recordingAvailable?: boolean;
+  recordingUnavailableReason?: RecordingUnavailableReason | null;
+  recordingExpiresAt?: string | null;
+  retentionPolicy?: EffectiveRetentionPolicy | null;
   durationSeconds?: number;
   narrative: {
     strengths: string[];

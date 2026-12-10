@@ -31,6 +31,7 @@ import client_scenarios as client_scenario_store
 import client_usage
 import master_dashboard_store
 import consent_store
+import retention_store
 from schemas.master_dashboard import MasterDashboardResponse
 from schemas.scenario import ScenarioDetailResponse, ScenarioPageResponse
 from labeling_api import create_labeling_router, LabelingProblem
@@ -54,6 +55,17 @@ def _consent_problem_handler(_request: Request, exc: consent_store.ConsentProble
         status_code=exc.status,
         content=exc.to_payload(),
         media_type="application/problem+json",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.exception_handler(retention_store.RetentionProblem)
+def _retention_problem_handler(_request: Request, exc: retention_store.RetentionProblem):
+    return JSONResponse(
+        status_code=exc.status,
+        content=exc.to_payload(),
+        media_type="application/problem+json",
+        headers={"Cache-Control": "no-store"},
     )
 
 # 1. Configuración de CORS
@@ -741,20 +753,70 @@ def get_upload_sas_url(
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generando SAS token: {str(e)}")
 
+def _evaluate_session_recording_retention(session_uuid: str) -> dict:
+    if not SQL_CONN_STR:
+        return {
+            "allowed": True,
+            "reason": "available",
+            "expiresAt": None,
+            "effectivePolicy": {
+                "version": retention_store.DEFAULT_POLICY_VERSION,
+                "keep": retention_store.DEFAULT_RETENTION_KEEP,
+                "termDays": retention_store.DEFAULT_RETENTION_TERM_DAYS,
+            },
+        }
+    with master_store.database(SQL_CONN_STR) as cursor:
+        return retention_store.evaluate_recording_access(cursor, session_uuid)
+
+
+def _recording_unavailable_detail(reason: str) -> str:
+    if reason == "metrics_only":
+        return "La política de retención vigente solo conserva métricas y transcripción; la grabación de video no está disponible."
+    if reason == "expired":
+        return "La grabación expiró conforme al plazo de retención vigente y ya no está disponible."
+    if reason == "deleted":
+        return "La grabación ya no existe en el almacenamiento."
+    return "La grabación no está disponible."
+
+
 @app.get("/sessions/{session_id}/recording-url")
 @app.get("/v1/sessions/{session_id}/recording-url")
 @app.get("/api/sessions/{session_id}/recording-url")
 @app.get("/v1/api/sessions/{session_id}/recording-url")
-def get_playback_sas_url(session_id: str, user: dict = Depends(verify_token)):
+def get_playback_sas_url(
+    session_id: str,
+    user: dict = Depends(verify_token),
+    response: Response = None,
+):
     """Genera URL prefirmada temporal de LECTURA para reproducir la grabación desde el navegador"""
-    spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id, read_only=True)
+    if response is not None:
+        response.headers["Cache-Control"] = "no-store"
+    access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id, read_only=True)
+    retention_eval = _evaluate_session_recording_retention(access["id"])
+    if not retention_eval["allowed"]:
+        reason = retention_eval["reason"]
+        raise retention_store.RetentionProblem(
+            410,
+            "recording_unavailable",
+            _recording_unavailable_detail(reason),
+            extra={
+                "reason": reason,
+                "expiresAt": retention_eval["expiresAt"],
+                "retentionPolicy": retention_eval["effectivePolicy"],
+            },
+        )
+
     blob_name = f"recordings/{session_id}.webm"
 
     if not STORAGE_CONN_STR:
         return {
             "playback_url": "",
+            "playbackUrl": None,
+            "recordingAvailable": False,
+            "recordingUnavailableReason": "storage_unconfigured",
+            "expiresAt": retention_eval["expiresAt"],
             "session_id": session_id,
-            "message": "Storage no configurado en desarrollo local"
+            "message": "Storage no configurado en desarrollo local",
         }
 
     try:
@@ -763,9 +825,15 @@ def get_playback_sas_url(session_id: str, user: dict = Depends(verify_token)):
         blob_client = container_client.get_blob_client(blob_name)
 
         if not blob_client.exists():
-            raise HTTPException(
-                status_code=404,
-                detail=f"La grabación '{blob_name}' no existe en Azure Blob Storage."
+            raise retention_store.RetentionProblem(
+                410,
+                "recording_unavailable",
+                _recording_unavailable_detail("deleted"),
+                extra={
+                    "reason": "deleted",
+                    "expiresAt": retention_eval["expiresAt"],
+                    "retentionPolicy": retention_eval["effectivePolicy"],
+                },
             )
 
         account_name = blob_service_client.account_name
@@ -777,11 +845,17 @@ def get_playback_sas_url(session_id: str, user: dict = Depends(verify_token)):
             blob_name=blob_name,
             account_key=account_key,
             permission=BlobSasPermissions(read=True),
-            expiry=datetime.now(timezone.utc) + timedelta(minutes=60)
+            expiry=datetime.now(timezone.utc) + timedelta(minutes=60),
         )
         playback_url = f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{blob_name}?{sas_token}"
-        return {"playback_url": playback_url, "session_id": session_id}
-    except HTTPException:
+        return {
+            "playback_url": playback_url,
+            "playbackUrl": playback_url,
+            "recordingAvailable": True,
+            "expiresAt": retention_eval["expiresAt"],
+            "session_id": session_id,
+        }
+    except (HTTPException, retention_store.RetentionProblem):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generando URL de reproducción: {str(e)}")
@@ -1019,13 +1093,23 @@ async def generate_direct_follow_up(
     return ai_svc.generate_dynamic_follow_up(payload)
 
 
-def _generate_playback_sas_url(session_id: str, duration_minutes: int = 60) -> str:
-    """Genera URL temporal SAS de lectura para la grabación de la sesión."""
+def _generate_playback_sas_url(
+    session_id: str,
+    duration_minutes: int = 60,
+    *,
+    check_exists: bool = True,
+) -> tuple[str | None, str | None]:
+    """Genera URL temporal SAS de lectura para la grabación; nunca retorna una URL pública fija."""
     if not STORAGE_CONN_STR:
-        return f"https://stavoxreadyst.blob.core.windows.net/recordings/recordings/{session_id}.webm"
+        return None, "storage_unconfigured"
     try:
         blob_service_client = BlobServiceClient.from_connection_string(STORAGE_CONN_STR)
         blob_name = f"recordings/{session_id}.webm"
+        if check_exists:
+            container_client = blob_service_client.get_container_client(CONTAINER_NAME)
+            blob_client = container_client.get_blob_client(blob_name)
+            if not blob_client.exists():
+                return None, "deleted"
         account_name = blob_service_client.account_name
         account_key = blob_service_client.credential.account_key
         sas_token = generate_blob_sas(
@@ -1034,20 +1118,29 @@ def _generate_playback_sas_url(session_id: str, duration_minutes: int = 60) -> s
             blob_name=blob_name,
             account_key=account_key,
             permission=BlobSasPermissions(read=True),
-            expiry=datetime.now(timezone.utc) + timedelta(minutes=duration_minutes)
+            expiry=datetime.now(timezone.utc) + timedelta(minutes=duration_minutes),
         )
-        return f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{blob_name}?{sas_token}"
+        return (
+            f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{blob_name}?{sas_token}",
+            None,
+        )
     except Exception as e:
         logger.warning(f"Aviso al generar SAS URL de lectura para {session_id}: {e}")
-        return f"https://stavoxreadyst.blob.core.windows.net/recordings/recordings/{session_id}.webm"
+        return None, "storage_unconfigured"
 
 
 @app.get("/sessions/{session_id}/report")
 @app.get("/v1/sessions/{session_id}/report")
 @app.get("/api/sessions/{session_id}/report")
 @app.get("/v1/api/sessions/{session_id}/report")
-def get_session_report(session_id: str, user: dict = Depends(verify_token)):
+def get_session_report(
+    session_id: str,
+    user: dict = Depends(verify_token),
+    response: Response = None,
+):
     """Obtiene el reporte consolidado normalizado desde Blob Storage y Azure SQL"""
+    if response is not None:
+        response.headers["Cache-Control"] = "no-store"
     access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id, read_only=True)
     scenario_title = "Simulación de Vocería en Crisis"
     report_data = None
@@ -1191,8 +1284,19 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
             detail="El análisis de la sesión no ha finalizado"
         )
 
-    # 5. Generar SAS URL de lectura para el video
-    playback_sas_url = _generate_playback_sas_url(session_id)
+    # 5. Evaluar retención UK GDPR y generar SAS URL solo si está permitida y existe
+    retention_eval = _evaluate_session_recording_retention(access["id"])
+    if retention_eval["allowed"]:
+        playback_sas_url, storage_unavailable_reason = _generate_playback_sas_url(
+            session_id,
+            check_exists=bool(SQL_CONN_STR),
+        )
+        recording_available = playback_sas_url is not None
+        recording_unavailable_reason = None if recording_available else storage_unavailable_reason
+    else:
+        playback_sas_url = None
+        recording_available = False
+        recording_unavailable_reason = retention_eval["reason"]
 
     # 6. Extraer y formatear datos garantizando compatibilidad con contrato OpenAPI
     overall = final_report.get("overallScore") or final_report.get("puntuacion_global", {}).get("score_general", 75)
@@ -1243,6 +1347,10 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
         "scenarioTitle": final_report.get("scenarioTitle") or scenario_title,
         "generatedAt": final_report.get("processedAt") or final_report.get("processed_at") or final_report.get("generatedAt") or datetime.now(timezone.utc).isoformat(),
         "recordingUrl": playback_sas_url,
+        "recordingAvailable": recording_available,
+        "recordingUnavailableReason": recording_unavailable_reason,
+        "recordingExpiresAt": retention_eval["expiresAt"],
+        "retentionPolicy": retention_eval["effectivePolicy"],
         "durationSeconds": playback_dur_secs,
         "narrative": {
             "strengths": narrative_obj.get("strengths", []),
@@ -1522,6 +1630,45 @@ def master_client_description(client_id: uuid.UUID, payload: ClientDescriptionRe
     with master_store.database(SQL_CONN_STR) as cursor:
         master_store.resolve_user(cursor, user, master=True)
         return client_store.update_description(cursor, client_id, payload.description or None)
+
+
+class RetentionPolicyUpdateRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    keep: Literal['full_recording', 'metrics_only']
+    termDays: Annotated[int, Field(strict=True)] | None = None
+
+
+@app.get('/api/master/clients/{client_id}/retention-policy')
+@app.get('/v1/api/master/clients/{client_id}/retention-policy')
+def master_get_client_retention_policy(
+    client_id: uuid.UUID,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        master_store.resolve_user(cursor, user, master=True)
+        return retention_store.get_client_retention_policy(cursor, client_id)
+
+
+@app.put('/api/master/clients/{client_id}/retention-policy')
+@app.put('/v1/api/master/clients/{client_id}/retention-policy')
+def master_update_client_retention_policy(
+    client_id: uuid.UUID,
+    payload: RetentionPolicyUpdateRequest,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        profile = master_store.resolve_user(cursor, user, master=True)
+        return retention_store.update_client_retention_policy(
+            cursor,
+            client_id,
+            actor_user_id=profile['id'],
+            keep=payload.keep,
+            term_days=payload.termDays,
+        )
 
 
 @app.post('/api/master/clients', status_code=201)

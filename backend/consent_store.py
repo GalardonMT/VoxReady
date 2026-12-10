@@ -7,11 +7,12 @@ import uuid
 from typing import Optional
 
 import master_topics as store
+import retention_store
 import spokesperson_store
 
-DEFAULT_POLICY_VERSION = "1.0"
-DEFAULT_RETENTION_KEEP = "full_recording"
-DEFAULT_RETENTION_TERM_DAYS = 30
+DEFAULT_POLICY_VERSION = retention_store.DEFAULT_POLICY_VERSION
+DEFAULT_RETENTION_KEEP = retention_store.DEFAULT_RETENTION_KEEP
+DEFAULT_RETENTION_TERM_DAYS = retention_store.DEFAULT_RETENTION_TERM_DAYS
 MAX_POLICY_VERSION_LEN = 50
 MAX_USER_AGENT_LEN = 300
 
@@ -61,25 +62,7 @@ def _truncate_user_agent(raw_ua: Optional[str]) -> Optional[str]:
 
 
 def _current_retention_policy(cursor, client_id: str) -> dict:
-    cursor.execute(
-        """SELECT TOP 1 version_label, keep, term_days
-           FROM dbo.retention_policy
-           WHERE client_id = ? AND is_current = 1
-           ORDER BY effective_from DESC""",
-        client_id,
-    )
-    row = cursor.fetchone()
-    if not row:
-        return {
-            "version": DEFAULT_POLICY_VERSION,
-            "keep": DEFAULT_RETENTION_KEEP,
-            "termDays": DEFAULT_RETENTION_TERM_DAYS,
-        }
-    return {
-        "version": str(row[0]).strip(),
-        "keep": str(row[1]).strip(),
-        "termDays": int(row[2]) if row[2] is not None else None,
-    }
+    return retention_store.get_effective_policy(cursor, client_id)
 
 
 def _record_audit_event(

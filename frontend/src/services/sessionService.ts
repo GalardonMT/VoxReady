@@ -1,4 +1,8 @@
-import { apiFetch, isAccessError } from './apiClient';
+import { ApiError, apiFetch, isAccessError } from './apiClient';
+import {
+  describeRecordingAvailability,
+  recordingUnavailableMessage,
+} from './retentionPolicyRules';
 import {
   CreateSessionResponse,
   RecordingUrlResponse,
@@ -351,7 +355,11 @@ export const sessionService = {
           goodAspects: strengths,
           improveAspects: improvements,
           crossSignalQuote,
-          recordingUrl: raw.recordingUrl,
+          recordingUrl: raw.recordingUrl ?? null,
+          recordingAvailable: raw.recordingAvailable,
+          recordingUnavailableReason: raw.recordingUnavailableReason ?? null,
+          recordingExpiresAt: raw.recordingExpiresAt ?? null,
+          retentionPolicy: raw.retentionPolicy ?? null,
           durationSeconds: durationSecs > 0 ? durationSecs : undefined,
           areas: [
             {
@@ -393,21 +401,44 @@ export const sessionService = {
    */
   async getPlaybackUrl(sessionId: string): Promise<string> {
     try {
-      // 1. Probar desde getRawReport (si ya incluye recordingUrl con SAS prefirmada)
+      // 1. Probar desde getRawReport (si ya incluye estado de retención y recordingUrl prefirmada)
       try {
         const raw = await this.getRawReport(sessionId);
+        if (raw && raw.recordingAvailable === false) {
+          throw new Error(describeRecordingAvailability(raw).message);
+        }
         if (raw && raw.recordingUrl) {
           return raw.recordingUrl;
         }
       } catch (errReport) {
+        if (errReport instanceof Error && errReport.message.startsWith('Grabación no disponible')) {
+          throw errReport;
+        }
         console.warn('Aviso: getRawReport en getPlaybackUrl no retornó recordingUrl:', errReport);
       }
       // 2. Fallback al endpoint /recording-url
-      const res = await apiFetch<{ playback_url: string; session_id: string; message?: string }>(
-        `/api/sessions/${sessionId}/recording-url`
-      );
-      return res.playback_url || '';
+      const res = await apiFetch<{
+        playback_url?: string;
+        playbackUrl?: string | null;
+        recordingAvailable?: boolean;
+        recordingUnavailableReason?: 'metrics_only' | 'expired' | 'deleted' | 'storage_unconfigured' | null;
+        session_id: string;
+        message?: string;
+      }>(`/api/sessions/${sessionId}/recording-url`, { cache: 'no-store' });
+      if (res.recordingAvailable === false) {
+        throw new Error(recordingUnavailableMessage(res.recordingUnavailableReason));
+      }
+      return res.playbackUrl || res.playback_url || '';
     } catch (error) {
+      if (error instanceof ApiError && error.problem.status === 410) {
+        throw new Error(
+          error.problem.detail ||
+            'La grabación no está disponible conforme a la política de retención vigente.',
+        );
+      }
+      if (error instanceof Error && error.message.startsWith('Grabación no disponible')) {
+        throw error;
+      }
       console.warn('Error obteniendo URL de reproducción:', error);
       return '';
     }

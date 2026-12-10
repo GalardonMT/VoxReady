@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { VoceroScreen } from './HomePracticeView';
 import { sessionService } from '../../services/sessionService';
+import { describeRecordingAvailability } from '../../services/retentionPolicyRules';
 import { FullVisumReport } from '../../types/api';
 import { RecordingVideoPlayer } from './RecordingVideoPlayer';
 
@@ -46,14 +47,16 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
     report?.durationSeconds ||
     audio?.duracionSegundos ||
     report?.metricsSummary?.durationSeconds;
+  const recordingState = describeRecordingAvailability(report);
 
   const handleOpenVideo = async () => {
+    if (!recordingState.available) return;
     setShowVideoModal(true);
     if (videoUrl) return;
     setVideoLoading(true);
     setVideoError('');
     try {
-      let url = report?.recordingUrl;
+      let url = report?.recordingUrl || '';
       if (!url) {
         url = await sessionService.getPlaybackUrl(activeSessionId);
       }
@@ -62,8 +65,8 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       } else {
         setVideoError('La grabación no está disponible. Es posible que el almacenamiento no esté configurado o que la grabación no se haya completado.');
       }
-    } catch {
-      setVideoError('Error al obtener la URL de reproducción. Intente nuevamente.');
+    } catch (err) {
+      setVideoError(err instanceof Error && err.message ? err.message : 'Error al obtener la URL de reproducción. Intente nuevamente.');
     } finally {
       setVideoLoading(false);
     }
@@ -79,8 +82,8 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       } else {
         setVideoError('La grabación no está disponible.');
       }
-    } catch {
-      setVideoError('Error al obtener la URL de reproducción.');
+    } catch (err) {
+      setVideoError(err instanceof Error && err.message ? err.message : 'Error al obtener la URL de reproducción.');
     } finally {
       setVideoLoading(false);
     }
@@ -1142,14 +1145,26 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       )}
 
       {/* Botones de acción inferiores */}
-      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '24px' }}>
-        <button
-          type="button"
-          className="btn"
-          onClick={handleOpenVideo}
-        >
-          ▷ Ver mi grabación
-        </button>
+      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '24px', alignItems: 'center' }}>
+        {recordingState.available ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={handleOpenVideo}
+          >
+            ▷ Ver mi grabación
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn"
+            disabled
+            title={recordingState.message}
+            style={{ opacity: 0.55, cursor: 'not-allowed' }}
+          >
+            ▷ Ver mi grabación (no disponible)
+          </button>
+        )}
         <button
           type="button"
           className="btn"
@@ -1172,6 +1187,32 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
           📈 Ver Mi Historial de Progreso →
         </button>
       </div>
+
+      {!recordingState.available && (
+        <p
+          role="status"
+          style={{
+            marginTop: '10px',
+            marginBottom: 0,
+            fontSize: '12px',
+            color: 'var(--muted)',
+          }}
+        >
+          🔒 {recordingState.message}
+        </p>
+      )}
+      {recordingState.available && recordingState.expiresLabel && (
+        <p
+          style={{
+            marginTop: '10px',
+            marginBottom: 0,
+            fontSize: '12px',
+            color: 'var(--muted)',
+          }}
+        >
+          🔒 {recordingState.expiresLabel} según la política de retención vigente.
+        </p>
+      )}
 
       {/* Modal de Video */}
       {showVideoModal && (
@@ -1321,7 +1362,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
               }}
             >
               <span style={{ fontSize: '11px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span>🔒</span> Grabación protegida · Almacenamiento seguro y confidencial
+                <span>🔒</span> Grabación protegida · {recordingState.expiresLabel || 'Almacenamiento seguro y confidencial'}
               </span>
               <button
                 type="button"

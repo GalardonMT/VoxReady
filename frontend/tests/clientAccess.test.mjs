@@ -68,7 +68,7 @@ function manager(clients) {
     '../../services/apiClient': { ApiError: class extends Error {} },
     '../../services/clientService': { clientService: {} },
     '../../services/clientRules': {},
-    './ClientSpokespersonsView': {}, './PendingAccessView': {},
+    './ClientSpokespersonsView': {}, './ClientRetentionPolicyView': {}, './PendingAccessView': {},
   });
   return renderToStaticMarkup(React.createElement(ClientManagerView));
 }
