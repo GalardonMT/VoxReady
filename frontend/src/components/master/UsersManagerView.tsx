@@ -8,9 +8,10 @@ import { ClientManagerView } from './ClientManagerView';
 import { ClientSpokespersonsView } from './ClientSpokespersonsView';
 import { PendingAccessView } from './PendingAccessView';
 import { MasterUsersView } from './MasterUsersView';
+import { AllUsersView } from './AllUsersView';
 import styles from './UsersManagerView.module.css';
 
-type Section = 'clients' | 'spokespersons' | 'masters';
+type Section = 'all' | 'clients' | 'spokespersons' | 'masters';
 
 function SpokespersonManagement() {
   const [clients, setClients] = useState<ClientInfo[]>([]);
@@ -54,16 +55,19 @@ function SpokespersonManagement() {
 }
 
 export function UsersManagerView() {
-  const [section, setSection] = useState<Section>('clients');
+  const [section, setSection] = useState<Section>('all');
+  const [clientSearch, setClientSearch] = useState('');
   return <div className="canvas-content">
     <div className="master-heading"><div><h1>Usuarios</h1><p className="legend">Gestiona clientes, voceros y configuradores maestros.</p></div></div>
     <nav className={styles.tabs} aria-label="Tipos de usuarios">
-      <button type="button" className={`btn ${section === 'clients' ? 'pri' : 'ghost'}`} aria-pressed={section === 'clients'} onClick={() => setSection('clients')}><Building2 size={18} aria-hidden="true" />Clientes</button>
+      <button type="button" className={`btn ${section === 'all' ? 'pri' : 'ghost'}`} aria-pressed={section === 'all'} onClick={() => setSection('all')}><UsersRound size={18} aria-hidden="true" />Todos los usuarios</button>
+      <button type="button" className={`btn ${section === 'clients' ? 'pri' : 'ghost'}`} aria-pressed={section === 'clients'} onClick={() => { setClientSearch(''); setSection('clients'); }}><Building2 size={18} aria-hidden="true" />Clientes</button>
       <button type="button" className={`btn ${section === 'spokespersons' ? 'pri' : 'ghost'}`} aria-pressed={section === 'spokespersons'} onClick={() => setSection('spokespersons')}><UsersRound size={18} aria-hidden="true" />Voceros</button>
       <button type="button" className={`btn ${section === 'masters' ? 'pri' : 'ghost'}`} aria-pressed={section === 'masters'} onClick={() => setSection('masters')}><ShieldCheck size={18} aria-hidden="true" />Maestros</button>
     </nav>
     <div className={styles.content}>
-      {section === 'clients' && <ClientManagerView />}
+      {section === 'all' && <AllUsersView onManage={person => { setClientSearch(person.clientName || ''); setSection('clients'); }} />}
+      {section === 'clients' && <ClientManagerView key={clientSearch} initialSearch={clientSearch} />}
       {section === 'spokespersons' && <SpokespersonManagement />}
       {section === 'masters' && <MasterUsersView />}
     </div>

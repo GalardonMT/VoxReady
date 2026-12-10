@@ -105,6 +105,39 @@ Las 11 pruebas locales pasan. No se borraron registros existentes.
 
 ## Migraciones de las fases siguientes
 
+### Panel de usuarios y suspensión individual
+
+Antes de desplegar el backend de `panel-usuario`, aplicar la migración aditiva
+`005_user_account_status.sql`. No se ejecuta automáticamente al iniciar la API.
+Con `SQL_CONNECTION_STRING` configurada y la base de destino identificada:
+
+```powershell
+python backend/scripts/prepare_user_directory.py --apply --expected-database NOMBRE_BASE
+python backend/scripts/prepare_user_directory.py --verify-only --expected-database NOMBRE_BASE
+```
+
+Conserva las cuentas existentes activas; no modifica invitaciones ni identidades.
+La restricción impide suspender maestros. La API comprueba el estado individual
+en cada solicitud protegida, además del estado de la empresa. Reactivar una cuenta
+no reactiva su empresa. El listado incluye cuentas vinculadas con Entra y los
+perfiles legados reconocidos por el sistema; excluye invitaciones y eliminados.
+Usa `app_user.created_at`, no la fecha de invitación, para ordenar por creación.
+
+Las pruebas locales no certifican la ejecución de esta migración en Azure SQL.
+
+Pruebas del panel contra Azure SQL (opt-in, cuentas sintéticas y rollback al
+terminar; no suspende cuentas reales ni conserva los usuarios de prueba):
+
+```powershell
+docker compose --env-file .env -f docker-compose.azure.yml build api client test-api
+docker compose --env-file .env -f docker-compose.azure.yml run --rm --no-deps -T -e VOXREADY_TEST_EXPECTED_DATABASE=sqldb-voxready -e DEV_AUTH=false --entrypoint python test-api -m pytest tests/test_user_directory_azure.py -q -p no:cacheprovider
+```
+
+Estas pruebas ejecutan las rutas y la autorización del backend con Azure SQL;
+solo sustituyen la validación criptográfica del token por identidades de prueba
+dentro del proceso de pytest. La API de la aplicación conserva Microsoft Entra.
+El preflight de Docker exige el nuevo esquema antes de iniciar el backend.
+
 Después del seed, antes de ejecutar el backend actualizado:
 
 ```powershell

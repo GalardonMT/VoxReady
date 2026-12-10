@@ -30,7 +30,9 @@ COPY services ./services
 COPY scripts ./scripts
 COPY interview_live ./interview_live
 COPY pending_access.py master_access.py entra_access.py entra_directory.py ./
+COPY user_directory.py ./
 COPY migrations/004_master_access.sql ./migrations/004_master_access.sql
+COPY migrations/005_user_account_status.sql ./migrations/005_user_account_status.sql
 COPY rubric_store.py rubric_migration.py ./
 
 FROM application AS test

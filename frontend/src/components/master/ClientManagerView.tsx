@@ -77,7 +77,7 @@ const SpokespersonSelector: React.FC<SelectorProps> = ({
   </div>;
 };
 
-export const ClientManagerView: React.FC = () => {
+export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initialSearch = '' }) => {
   const { t } = useI18n();
   const [clients, setClients] = useState<ClientInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -86,7 +86,7 @@ export const ClientManagerView: React.FC = () => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [editingClient, setEditingClient] = useState<ClientInfo | null>(null);
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useState(initialSearch);
   const [page, setPage] = useState(1);
   const filteredClients = useMemo(() => clients.filter(client => client.name.toLocaleLowerCase('es').includes(filter.trim().toLocaleLowerCase('es'))), [clients, filter]);
   const pageCount = Math.max(1, Math.ceil(filteredClients.length / 10));

@@ -1,0 +1,13 @@
+.directory { min-width: 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; margin-bottom: 18px; }
+.filters label { display: flex; flex: 1 1 200px; flex-direction: column; gap: 7px; font-size: 13px; font-weight: 600; }
+.filters label:first-child { flex-basis: 260px; }
+.filters input, .filters select { width: 100%; min-width: 0; }
+.results { padding: 0; overflow: hidden; }
+.tableWrap { overflow-x: auto; }
+.tableWrap table { width: 100%; min-width: 650px; }
+.message { padding: 30px 20px; text-align: center; color: var(--muted); }
+.message button { margin-top: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions a { text-decoration: none; }
+.hint { display: block; margin-top: 6px; color: var(--muted); }
