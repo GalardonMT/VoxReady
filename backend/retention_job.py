@@ -69,16 +69,20 @@ def _candidate_session_blob_paths(
 ) -> list[str]:
     paths: list[str] = []
     public_id = str(external_session_id or internal_session_id).strip()
-    if public_id:
-        paths.append(f"recordings/{public_id}.webm")
+    for raw_id in (
+        public_id,
+        public_id.lower() if public_id else "",
+        str(internal_session_id or "").strip(),
+        str(internal_session_id or "").strip().lower(),
+    ):
+        if raw_id:
+            candidate = f"recordings/{raw_id}.webm"
+            if candidate not in paths:
+                paths.append(candidate)
     if recording_blob_path:
         cleaned = str(recording_blob_path).strip()
         if _is_safe_blob_path(cleaned, required_prefix=ALLOWED_RECORDING_PREFIX) and cleaned not in paths:
             paths.append(cleaned)
-    if internal_session_id and str(internal_session_id).strip() != public_id:
-        alt = f"recordings/{str(internal_session_id).strip()}.webm"
-        if alt not in paths:
-            paths.append(alt)
     return [p for p in paths if _is_safe_blob_path(p, required_prefix=ALLOWED_RECORDING_PREFIX)]
 
 

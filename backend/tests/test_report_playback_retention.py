@@ -287,3 +287,45 @@ def test_report_and_recording_url_handle_deleted_blob_and_available_blob(monkeyp
         assert play_body["playbackUrl"].endswith("?sig=valid-sas")
     finally:
         main.app.dependency_overrides.clear()
+
+
+def test_uppercase_uuid_resolves_lowercase_recording_blob_in_azure_storage(monkeypatch):
+    upper_uuid = "46662FBC-0E5F-46D9-8491-03EC47DAE33B"
+    lower_uuid = upper_uuid.lower()
+    allowed_eval = {
+        "allowed": True,
+        "reason": "available",
+        "expiresAt": "2026-12-30T12:00:00Z",
+        "effectivePolicy": {"version": "1.0", "keep": "full_recording", "termDays": 30},
+    }
+    _patch_report_env(monkeypatch, allowed_eval, blob_exists=True)
+
+    # Emulate case-sensitive Azure Blob Storage where only the lowercase blob exists
+    existing_blobs = {f"recordings/{lower_uuid}.webm"}
+    storage = MagicMock()
+    storage.from_connection_string.return_value.account_name = "voxreadytest"
+    storage.from_connection_string.return_value.credential.account_key = "test-key"
+
+    def fake_get_blob_client(name):
+        blob = MagicMock()
+        blob.exists.return_value = name in existing_blobs
+        return blob
+
+    storage.from_connection_string.return_value.get_container_client.return_value.get_blob_client.side_effect = fake_get_blob_client
+    monkeypatch.setattr(main, "BlobServiceClient", storage)
+
+    main.app.dependency_overrides[main.verify_token] = lambda: {"sub": USER_UUID}
+    try:
+        client = TestClient(main.app)
+
+        res_report = client.get(f"/v1/sessions/{upper_uuid}/report")
+        assert res_report.status_code == 200
+        body = res_report.json()
+        assert body["recordingAvailable"] is True
+        assert body["recordingUrl"].endswith(f"/recordings/{lower_uuid}.webm?sig=valid-sas")
+
+        res_play = client.get(f"/v1/sessions/{upper_uuid}/recording-url")
+        assert res_play.status_code == 200
+        assert res_play.json()["playbackUrl"].endswith(f"/recordings/{lower_uuid}.webm?sig=valid-sas")
+    finally:
+        main.app.dependency_overrides.clear()

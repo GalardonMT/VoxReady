@@ -861,6 +861,37 @@ def _recording_unavailable_detail(reason: str) -> str:
     return "La grabación no está disponible."
 
 
+def _candidate_playback_blob_names(
+    session_id: str,
+    *,
+    external_session_id: str | None = None,
+) -> list[str]:
+    candidates: list[str] = []
+    for raw in (external_session_id, session_id, session_id.lower() if session_id else None):
+        cleaned = str(raw or "").strip()
+        if not cleaned:
+            continue
+        blob_name = f"recordings/{cleaned}.webm"
+        if blob_name not in candidates:
+            candidates.append(blob_name)
+    return candidates
+
+
+def _resolve_existing_playback_blob(
+    container_client,
+    session_id: str,
+    *,
+    external_session_id: str | None = None,
+) -> str | None:
+    for candidate in _candidate_playback_blob_names(
+        session_id,
+        external_session_id=external_session_id,
+    ):
+        if container_client.get_blob_client(candidate).exists():
+            return candidate
+    return None
+
+
 @app.get("/sessions/{session_id}/recording-url")
 @app.get("/v1/sessions/{session_id}/recording-url")
 @app.get("/api/sessions/{session_id}/recording-url")
@@ -904,9 +935,13 @@ def get_playback_sas_url(
     try:
         blob_service_client = BlobServiceClient.from_connection_string(STORAGE_CONN_STR)
         container_client = blob_service_client.get_container_client(CONTAINER_NAME)
-        blob_client = container_client.get_blob_client(blob_name)
+        resolved_blob_name = _resolve_existing_playback_blob(
+            container_client,
+            session_id,
+            external_session_id=access.get("external_session_id"),
+        )
 
-        if not blob_client.exists():
+        if not resolved_blob_name:
             raise retention_store.RetentionProblem(
                 410,
                 "recording_unavailable",
@@ -924,12 +959,12 @@ def get_playback_sas_url(
         sas_token = generate_blob_sas(
             account_name=account_name,
             container_name=CONTAINER_NAME,
-            blob_name=blob_name,
+            blob_name=resolved_blob_name,
             account_key=account_key,
             permission=BlobSasPermissions(read=True),
             expiry=datetime.now(timezone.utc) + timedelta(minutes=60),
         )
-        playback_url = f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{blob_name}?{sas_token}"
+        playback_url = f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{resolved_blob_name}?{sas_token}"
         return {
             "playback_url": playback_url,
             "playbackUrl": playback_url,
@@ -1180,18 +1215,24 @@ def _generate_playback_sas_url(
     duration_minutes: int = 60,
     *,
     check_exists: bool = True,
+    external_session_id: str | None = None,
 ) -> tuple[str | None, str | None]:
     """Genera URL temporal SAS de lectura para la grabación; nunca retorna una URL pública fija."""
     if not STORAGE_CONN_STR:
         return None, "storage_unconfigured"
     try:
         blob_service_client = BlobServiceClient.from_connection_string(STORAGE_CONN_STR)
-        blob_name = f"recordings/{session_id}.webm"
+        blob_name = f"recordings/{external_session_id or session_id}.webm"
         if check_exists:
             container_client = blob_service_client.get_container_client(CONTAINER_NAME)
-            blob_client = container_client.get_blob_client(blob_name)
-            if not blob_client.exists():
+            resolved_blob_name = _resolve_existing_playback_blob(
+                container_client,
+                session_id,
+                external_session_id=external_session_id,
+            )
+            if not resolved_blob_name:
                 return None, "deleted"
+            blob_name = resolved_blob_name
         account_name = blob_service_client.account_name
         account_key = blob_service_client.credential.account_key
         sas_token = generate_blob_sas(
@@ -1372,6 +1413,7 @@ def get_session_report(
         playback_sas_url, storage_unavailable_reason = _generate_playback_sas_url(
             session_id,
             check_exists=bool(SQL_CONN_STR),
+            external_session_id=access.get("external_session_id"),
         )
         recording_available = playback_sas_url is not None
         recording_unavailable_reason = None if recording_available else storage_unavailable_reason
