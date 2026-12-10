@@ -406,6 +406,151 @@ export interface CreateSessionResponse {
   createdAt: string;
 }
 
+export type RetentionKeepMode = 'full_recording' | 'metrics_only';
+
+export type RecordingUnavailableReason =
+  | 'metrics_only'
+  | 'expired'
+  | 'deleted'
+  | 'storage_unconfigured';
+
+export interface EffectiveRetentionPolicy {
+  version: string;
+  keep: RetentionKeepMode;
+  termDays: number | null;
+}
+
+export interface MasterRetentionPolicyCurrent extends EffectiveRetentionPolicy {
+  id: string | null;
+  effectiveFrom: string | null;
+  isDefault: boolean;
+}
+
+export interface MasterRetentionPolicyVersion extends EffectiveRetentionPolicy {
+  id: string;
+  isCurrent: boolean;
+  effectiveFrom: string | null;
+  createdBy: string | null;
+  createdByName: string | null;
+  createdByEmail: string | null;
+}
+
+export interface MasterRetentionPolicyResponse {
+  clientId: string;
+  clientName: string;
+  current: MasterRetentionPolicyCurrent;
+  history: MasterRetentionPolicyVersion[];
+  changed?: boolean;
+}
+
+export interface RetentionSweepItem {
+  sessionId: string;
+  internalSessionId: string;
+  clientId: string;
+  reason: 'metrics_only' | 'expired';
+  expiresAt: string | null;
+  policyVersion: string;
+  blobPaths: string[];
+  action: 'would_purge_media' | 'purged_media';
+  blobsDeleted?: number;
+  blobsMissing?: number;
+}
+
+export interface RetentionSweepLabelingItem {
+  caseId: string;
+  sessionId: string;
+  clientId: string;
+  caseStatus: string;
+  reason: string;
+  evidencePath: string;
+  action: 'would_purge_labeling_evidence' | 'purged_labeling_evidence';
+  blobOutcome?: 'deleted' | 'missing';
+}
+
+export interface RetentionSweepSummary {
+  status: 'completed' | 'completed_with_errors' | 'skipped_locked';
+  dryRun: boolean;
+  startedAt: string | null;
+  finishedAt?: string | null;
+  clientId: string | null;
+  batchSize: number;
+  labelingEvidenceMaxDays: number;
+  sessionsScanned: number;
+  sessionsEligible: number;
+  sessionsPurged: number;
+  blobsDeleted: number;
+  blobsAlreadyMissing: number;
+  labelingCasesScanned: number;
+  labelingEvidenceEligible: number;
+  labelingEvidencePurged: number;
+  labelingPendingPreserved: number;
+  errors: Array<{ scope: string; sessionId?: string; caseId?: string; error: string }>;
+  items: RetentionSweepItem[];
+  labelingItems: RetentionSweepLabelingItem[];
+}
+
+export interface RetentionAuditEventItem {
+  id: string;
+  clientId: string | null;
+  actorUserId: string | null;
+  actorName: string | null;
+  actorEmail: string | null;
+  eventType:
+    | 'retention_job_completed'
+    | 'retention_media_purged'
+    | 'retention_evidence_purged'
+    | string;
+  entityType: string | null;
+  entityId: string | null;
+  detail: Record<string, unknown>;
+  occurredAt: string | null;
+}
+
+export interface RetentionAuditListResponse {
+  items: RetentionAuditEventItem[];
+  total: number;
+}
+
+export type DeletionRequestScope = 'single_session' | 'all_recordings' | 'full_account';
+export type DeletionRequestStatus = 'pending' | 'completed' | 'rejected';
+
+export interface DeletionExecutionSummary {
+  accountAnonymized: boolean;
+  labelingEvidencePurged: number;
+  recordingBlobsDeleted: number;
+  reportBlobsDeleted: number;
+  sessionsErased: number;
+}
+
+export interface SpokespersonDeletionRequest {
+  id: string;
+  scope: DeletionRequestScope;
+  sessionId: string | null;
+  externalSessionId: string | null;
+  scenarioTitle: string | null;
+  reason: string | null;
+  status: DeletionRequestStatus;
+  requestedAt: string | null;
+  processedAt: string | null;
+  resolutionNote: string | null;
+  executionSummary: DeletionExecutionSummary | null;
+}
+
+export interface MasterDeletionRequest extends SpokespersonDeletionRequest {
+  clientId: string;
+  clientName: string | null;
+  subjectUserId: string;
+  subjectDisplayName: string;
+  subjectEmail: string | null;
+  processedBy: string | null;
+  processedByName: string | null;
+}
+
+export interface ProcessDeletionRequestPayload {
+  decision: 'approve' | 'reject';
+  resolutionNote?: string | null;
+}
+
 export interface RecordingUrlResponse {
   uploadUrl: string;
   blobPath: string;
@@ -431,7 +576,11 @@ export interface CoachReport {
   crossSignalQuote: string;
   areas: AreaScore[];
   metrics?: Record<string, unknown>;
-  recordingUrl?: string;
+  recordingUrl?: string | null;
+  recordingAvailable?: boolean;
+  recordingUnavailableReason?: RecordingUnavailableReason | null;
+  recordingExpiresAt?: string | null;
+  retentionPolicy?: EffectiveRetentionPolicy | null;
   durationSeconds?: number;
 }
 
@@ -507,7 +656,11 @@ export interface FullVisumReport {
   overallScore: number;
   scenarioTitle?: string;
   generatedAt?: string;
-  recordingUrl?: string;
+  recordingUrl?: string | null;
+  recordingAvailable?: boolean;
+  recordingUnavailableReason?: RecordingUnavailableReason | null;
+  recordingExpiresAt?: string | null;
+  retentionPolicy?: EffectiveRetentionPolicy | null;
   durationSeconds?: number;
   narrative: {
     strengths: string[];

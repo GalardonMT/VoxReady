@@ -11,11 +11,12 @@ import { CoachReportView } from '../../../components/spokesperson/CoachReportVie
 import { FullVisumReportView } from '../../../components/spokesperson/FullVisumReportView';
 import { ProgressView } from '../../../components/spokesperson/ProgressView';
 import { LessonView } from '../../../components/spokesperson/LessonView';
+import { PrivacyDataView } from '../../../components/spokesperson/PrivacyDataView';
 import { CancelExerciseModal } from '../../../components/spokesperson/CancelExerciseModal';
 import { useAuth } from '../../../context/AuthContext';
 import { ProtectedRoute } from '../../../components/auth/ProtectedRoute';
 import type { SessionSetup } from '../../../services/sessionFlowService';
-import { BookOpen, ChartNoAxesCombined, ClipboardList, House } from 'lucide-react';
+import { BookOpen, ChartNoAxesCombined, ClipboardList, House, Shield } from 'lucide-react';
 import { PlatformHeader } from '../../../components/common/PlatformHeader';
 import { SectionNavigation, type SectionNavigationItem } from '../../../components/common/SectionNavigation';
 
@@ -129,7 +130,8 @@ function SpokespersonContent() {
     { id: 'u1', label: 'Inicio', icon: House },
     { id: 'u2', label: 'Catálogo', icon: ClipboardList },
     { id: 'u7', label: 'Mi Progreso', icon: ChartNoAxesCombined },
-    { id: 'lesson', label: 'Microlecciones', icon: BookOpen }
+    { id: 'lesson', label: 'Microlecciones', icon: BookOpen },
+    { id: 'u9', label: 'Privacidad', icon: Shield }
   ];
 
   return (
@@ -221,6 +223,9 @@ function SpokespersonContent() {
         {voceroScreen === 'lesson' && (
           <LessonView key={selectedLesson || 'catalog'} lessonReference={selectedLesson || undefined} onBack={() => handleVoceroNavigate(lessonReturnScreen)}
             onPracticeScenario={(scenarioId) => handleVoceroNavigate('u2', scenarioId)} />
+        )}
+        {voceroScreen === 'u9' && (
+          <PrivacyDataView key={`${user.userId}:${user.clientId}`} />
         )}
       </main>
 

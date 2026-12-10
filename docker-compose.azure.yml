@@ -30,6 +30,9 @@ x-api-env: &api-env
   SERVICE_BUS_CONNECTION_STRING: ${SERVICE_BUS_CONNECTION_STRING:?Define SERVICE_BUS_CONNECTION_STRING para el worker de Azure}
   SERVICE_BUS_QUEUE_NAME: ${SERVICE_BUS_QUEUE_NAME:-analysis-queue}
   LABELING_QUEUE_API_ENABLED: ${LABELING_QUEUE_API_ENABLED:-true}
+  ENABLE_RETENTION_JOB: ${ENABLE_RETENTION_JOB:-false}
+  RETENTION_JOB_INTERVAL_SECONDS: ${RETENTION_JOB_INTERVAL_SECONDS:-86400}
+  LABELING_EVIDENCE_MAX_DAYS: ${LABELING_EVIDENCE_MAX_DAYS:-90}
 
 services:
   init:
@@ -41,6 +44,21 @@ services:
       SQL_CONNECTION_STRING: ${SQL_CONNECTION_STRING:?Define SQL_CONNECTION_STRING en .env}
       DEV_AUTH: ${DEV_AUTH:-false}
     command: ["python", "scripts/prepare_azure_database.py"]
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  retention-job:
+    # Ejecución manual o programada: docker compose --profile maintenance run --rm retention-job --dry-run
+    profiles: ["maintenance"]
+    image: voxready-api:${VOXREADY_IMAGE_TAG:-latest}
+    build: *api-build
+    environment:
+      SQL_CONNECTION_STRING: ${SQL_CONNECTION_STRING:?Define SQL_CONNECTION_STRING en .env}
+      STORAGE_CONNECTION_STRING: ${STORAGE_CONNECTION_STRING:?Define STORAGE_CONNECTION_STRING en .env}
+      STORAGE_CONTAINER_NAME: ${STORAGE_CONTAINER_NAME:-${BLOB_CONTAINER_NAME:-recordings}}
+      LABELING_EVIDENCE_MAX_DAYS: ${LABELING_EVIDENCE_MAX_DAYS:-90}
+    entrypoint: ["python", "scripts/run_retention_job.py"]
     healthcheck:
       disable: true
     restart: "no"

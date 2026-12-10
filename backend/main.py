@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import asynccontextmanager
 import os
 import json
 import logging
@@ -8,6 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Literal
 from pydantic import Field, StringConstraints, field_validator
 from fastapi import FastAPI, HTTPException, Depends, Header, Query, Response, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from azure.storage.blob import BlobServiceClient, generate_blob_sas, BlobSasPermissions
@@ -30,6 +33,10 @@ import client_scenarios as client_scenario_store
 import client_usage
 import user_directory
 import master_dashboard_store
+import consent_store
+import retention_store
+import retention_job
+import deletion_store
 from schemas.master_dashboard import MasterDashboardResponse
 from schemas.scenario import ScenarioDetailResponse, ScenarioPageResponse
 from labeling_api import create_labeling_router, LabelingProblem
@@ -44,7 +51,105 @@ except ImportError:
 
 logger = logging.getLogger("uvicorn.error")
 
-app = FastAPI(title="VoxReady Backend API", version="1.0.0")
+
+def _retention_job_enabled() -> bool:
+    return os.getenv("ENABLE_RETENTION_JOB", "false").strip().lower() in ("1", "true", "yes")
+
+
+def _retention_job_interval_seconds() -> int:
+    raw = os.getenv("RETENTION_JOB_INTERVAL_SECONDS", "86400")
+    try:
+        parsed = int(str(raw).strip())
+    except ValueError:
+        return 86400
+    return max(300, parsed)
+
+
+async def _retention_scheduler_loop(interval_seconds: int) -> None:
+    """Periodic UK GDPR video retention sweep; uses SQL sp_getapplock across replicas."""
+    try:
+        # Breve espera inicial para no retrasar el arranque/healthcheck del contenedor.
+        await asyncio.sleep(60)
+        while True:
+            try:
+                if SQL_CONN_STR and STORAGE_CONN_STR:
+                    result = await asyncio.to_thread(
+                        retention_job.run_retention_sweep,
+                        sql_connection_string=_normalize_sql_conn_str(SQL_CONN_STR),
+                        storage_connection_string=STORAGE_CONN_STR,
+                        container_name=CONTAINER_NAME,
+                        dry_run=False,
+                    )
+                    logger.info(
+                        "Retention job sweep finished: status=%s purged=%s evidence_purged=%s errors=%s",
+                        result.get("status"),
+                        result.get("sessionsPurged"),
+                        result.get("labelingEvidencePurged"),
+                        len(result.get("errors") or []),
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Aviso en ciclo programado de retention_job: %s", exc)
+            await asyncio.sleep(interval_seconds)
+    except asyncio.CancelledError:
+        return
+
+
+@asynccontextmanager
+async def _app_lifespan(_app: FastAPI):
+    scheduler_task = None
+    if (
+        _retention_job_enabled()
+        and SQL_CONN_STR
+        and STORAGE_CONN_STR
+        and "PYTEST_CURRENT_TEST" not in os.environ
+    ):
+        interval = _retention_job_interval_seconds()
+        logger.info("Programador automático de retención UK GDPR activado (intervalo=%ss).", interval)
+        scheduler_task = asyncio.create_task(_retention_scheduler_loop(interval))
+    try:
+        yield
+    finally:
+        if scheduler_task is not None:
+            scheduler_task.cancel()
+            try:
+                await scheduler_task
+            except asyncio.CancelledError:
+                pass
+
+
+app = FastAPI(title="VoxReady Backend API", version="1.0.0", lifespan=_app_lifespan)
+
+
+@app.exception_handler(consent_store.ConsentProblem)
+def _consent_problem_handler(_request: Request, exc: consent_store.ConsentProblem):
+    return JSONResponse(
+        status_code=exc.status,
+        content=exc.to_payload(),
+        media_type="application/problem+json",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.exception_handler(retention_store.RetentionProblem)
+def _retention_problem_handler(_request: Request, exc: retention_store.RetentionProblem):
+    return JSONResponse(
+        status_code=exc.status,
+        content=exc.to_payload(),
+        media_type="application/problem+json",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.exception_handler(deletion_store.DeletionProblem)
+def _deletion_problem_handler(_request: Request, exc: deletion_store.DeletionProblem):
+    return JSONResponse(
+        status_code=exc.status,
+        content=exc.to_payload(),
+        media_type="application/problem+json",
+        headers={"Cache-Control": "no-store"},
+    )
 
 # 1. Configuración de CORS
 origins = [
@@ -196,9 +301,16 @@ class CreateSessionRequest(BaseModel):
 class ConsentRequest(BaseModel):
     acceptRecording: bool | None = None
     acknowledgeDeletion: bool | None = None
-    acceptAudioVideoRecording: bool | None = None
-    acceptAiEvaluation: bool | None = None
-    policyVersion: str | None = "1.0"
+    policyVersion: str | None = None
+
+
+class RecordingUrlRequest(BaseModel):
+    contentType: str | None = None
+    durationSeconds: int | None = Field(default=None, ge=0, le=14400)
+
+
+ALLOWED_RECORDING_CONTENT_TYPES = {"video/webm", "video/mp4"}
+RECORDING_MAX_SIZE_BYTES = 524_288_000
 
 try:
     from schemas.session import TurnInterval, FinishSessionRequest, WorkerTriggerPayload
@@ -612,14 +724,28 @@ def get_session(session_id: str, user: dict = Depends(verify_token)):
 @app.post("/sessions/{session_id}/consent")
 @app.post("/v1/sessions/{session_id}/consent")
 @app.post("/api/sessions/{session_id}/consent")
-def grant_consent(session_id: str, payload: ConsentRequest, user: dict = Depends(verify_token)):
-    spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id)
-    return {
-        "sessionId": session_id,
-        "status": "consented",
-        "consentId": f"consent-{session_id}-{int(datetime.now(timezone.utc).timestamp())}",
-        "consentedAt": datetime.now(timezone.utc).isoformat()
-    }
+@app.post("/v1/api/sessions/{session_id}/consent")
+def grant_consent(
+    session_id: str,
+    payload: ConsentRequest,
+    request: Request,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers["Cache-Control"] = "no-store"
+    forwarded_for = (request.headers.get("x-forwarded-for") or "").split(",", 1)[0].strip()
+    client_ip = forwarded_for or (request.client.host if request.client else None)
+    user_agent = request.headers.get("user-agent")
+    return consent_store.record_consent(
+        SQL_CONN_STR,
+        user,
+        session_id,
+        accept_recording=payload.acceptRecording,
+        acknowledge_deletion=payload.acknowledgeDeletion,
+        policy_version=payload.policyVersion,
+        client_ip=client_ip,
+        user_agent=user_agent,
+    )
 
 class DevTokenRequest(BaseModel):
     email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=256)]
@@ -645,25 +771,51 @@ def create_dev_token(payload: DevTokenRequest):
 
 @app.put("/sessions/{session_id}/mock-upload")
 @app.put("/v1/sessions/{session_id}/mock-upload")
-def mock_upload(session_id: str):
+def mock_upload(session_id: str, user: dict = Depends(verify_token)):
+    if not DEV_AUTH or STORAGE_CONN_STR:
+        raise HTTPException(status_code=404, detail="Ruta de carga simulada no disponible.")
     return {"status": "uploaded"}
 
 @app.post("/sessions/{session_id}/recording-url")
 @app.post("/v1/sessions/{session_id}/recording-url")
 @app.post("/api/sessions/{session_id}/upload-url")
 @app.post("/v1/api/sessions/{session_id}/upload-url")
-def get_upload_sas_url(session_id: str, user: dict = Depends(verify_token)):
+def get_upload_sas_url(
+    session_id: str,
+    user: dict = Depends(verify_token),
+    payload: RecordingUrlRequest | None = None,
+):
     """Genera URL prefirmada temporal para subida directa desde el navegador (PUT)"""
+    if payload and payload.contentType is not None:
+        normalized_mime = payload.contentType.split(";", 1)[0].strip().lower()
+        if normalized_mime not in ALLOWED_RECORDING_CONTENT_TYPES:
+            raise consent_store.ConsentProblem(
+                400,
+                "invalid_content_type",
+                f"Tipo MIME de grabación no soportado: {payload.contentType}",
+            )
     access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id)
-    if access.get('status') != 'created':
+    current_status = str(access.get('status') or '').lower()
+    if current_status == 'created':
+        raise consent_store.ConsentProblem(
+            409,
+            "consent_required",
+            "No se puede grabar sin consentimiento biométrico previo.",
+        )
+    if current_status != 'consented':
         raise HTTPException(status_code=409, detail="La sesión ya no admite una nueva grabación.")
+    consent_store.require_recorded_consent(SQL_CONN_STR, access['id'])
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    expires_iso = expires_at.isoformat(timespec="seconds").replace("+00:00", "Z")
     if not STORAGE_CONN_STR:
         mock_url = f"http://localhost:8000/v1/sessions/{session_id}/mock-upload"
         return {
             "upload_url": mock_url,
             "uploadUrl": mock_url,
             "blob_name": f"recordings/{session_id}.webm",
-            "blobPath": f"recordings/{session_id}.webm"
+            "blobPath": f"recordings/{session_id}.webm",
+            "expiresAt": expires_iso,
+            "maxSizeBytes": RECORDING_MAX_SIZE_BYTES,
         }
 
     blob_name = f"recordings/{session_id}.webm"
@@ -678,38 +830,136 @@ def get_upload_sas_url(session_id: str, user: dict = Depends(verify_token)):
             blob_name=blob_name,
             account_key=account_key,
             permission=BlobSasPermissions(create=True),
-            expiry=datetime.now(timezone.utc) + timedelta(minutes=30)
+            expiry=expires_at
         )
         upload_url = f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{blob_name}?{sas_token}"
-        return {"upload_url": upload_url, "uploadUrl": upload_url, "blob_name": blob_name, "blobPath": blob_name}
+        return {
+            "upload_url": upload_url,
+            "uploadUrl": upload_url,
+            "blob_name": blob_name,
+            "blobPath": blob_name,
+            "expiresAt": expires_iso,
+            "maxSizeBytes": RECORDING_MAX_SIZE_BYTES,
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generando SAS token: {str(e)}")
+
+def _evaluate_session_recording_retention(session_uuid: str) -> dict:
+    if not SQL_CONN_STR:
+        return {
+            "allowed": True,
+            "reason": "available",
+            "expiresAt": None,
+            "effectivePolicy": {
+                "version": retention_store.DEFAULT_POLICY_VERSION,
+                "keep": retention_store.DEFAULT_RETENTION_KEEP,
+                "termDays": retention_store.DEFAULT_RETENTION_TERM_DAYS,
+            },
+        }
+    with master_store.database(SQL_CONN_STR) as cursor:
+        return retention_store.evaluate_recording_access(cursor, session_uuid)
+
+
+def _recording_unavailable_detail(reason: str) -> str:
+    if reason == "metrics_only":
+        return "La política de retención vigente solo conserva métricas y transcripción; la grabación de video no está disponible."
+    if reason == "expired":
+        return "La grabación expiró conforme al plazo de retención vigente y ya no está disponible."
+    if reason == "deleted":
+        return "La grabación ya no existe en el almacenamiento."
+    return "La grabación no está disponible."
+
+
+def _candidate_playback_blob_names(
+    session_id: str,
+    *,
+    external_session_id: str | None = None,
+) -> list[str]:
+    candidates: list[str] = []
+    for raw in (external_session_id, session_id, session_id.lower() if session_id else None):
+        cleaned = str(raw or "").strip()
+        if not cleaned:
+            continue
+        blob_name = f"recordings/{cleaned}.webm"
+        if blob_name not in candidates:
+            candidates.append(blob_name)
+    return candidates
+
+
+def _resolve_existing_playback_blob(
+    container_client,
+    session_id: str,
+    *,
+    external_session_id: str | None = None,
+) -> str | None:
+    for candidate in _candidate_playback_blob_names(
+        session_id,
+        external_session_id=external_session_id,
+    ):
+        if container_client.get_blob_client(candidate).exists():
+            return candidate
+    return None
+
 
 @app.get("/sessions/{session_id}/recording-url")
 @app.get("/v1/sessions/{session_id}/recording-url")
 @app.get("/api/sessions/{session_id}/recording-url")
 @app.get("/v1/api/sessions/{session_id}/recording-url")
-def get_playback_sas_url(session_id: str, user: dict = Depends(verify_token)):
+def get_playback_sas_url(
+    session_id: str,
+    user: dict = Depends(verify_token),
+    response: Response = None,
+):
     """Genera URL prefirmada temporal de LECTURA para reproducir la grabación desde el navegador"""
-    spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id, read_only=True)
+    if response is not None:
+        response.headers["Cache-Control"] = "no-store"
+    access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id, read_only=True)
+    retention_eval = _evaluate_session_recording_retention(access["id"])
+    if not retention_eval["allowed"]:
+        reason = retention_eval["reason"]
+        raise retention_store.RetentionProblem(
+            410,
+            "recording_unavailable",
+            _recording_unavailable_detail(reason),
+            extra={
+                "reason": reason,
+                "expiresAt": retention_eval["expiresAt"],
+                "retentionPolicy": retention_eval["effectivePolicy"],
+            },
+        )
+
     blob_name = f"recordings/{session_id}.webm"
 
     if not STORAGE_CONN_STR:
         return {
             "playback_url": "",
+            "playbackUrl": None,
+            "recordingAvailable": False,
+            "recordingUnavailableReason": "storage_unconfigured",
+            "expiresAt": retention_eval["expiresAt"],
             "session_id": session_id,
-            "message": "Storage no configurado en desarrollo local"
+            "message": "Storage no configurado en desarrollo local",
         }
 
     try:
         blob_service_client = BlobServiceClient.from_connection_string(STORAGE_CONN_STR)
         container_client = blob_service_client.get_container_client(CONTAINER_NAME)
-        blob_client = container_client.get_blob_client(blob_name)
+        resolved_blob_name = _resolve_existing_playback_blob(
+            container_client,
+            session_id,
+            external_session_id=access.get("external_session_id"),
+        )
 
-        if not blob_client.exists():
-            raise HTTPException(
-                status_code=404,
-                detail=f"La grabación '{blob_name}' no existe en Azure Blob Storage."
+        if not resolved_blob_name:
+            raise retention_store.RetentionProblem(
+                410,
+                "recording_unavailable",
+                _recording_unavailable_detail("deleted"),
+                extra={
+                    "reason": "deleted",
+                    "expiresAt": retention_eval["expiresAt"],
+                    "retentionPolicy": retention_eval["effectivePolicy"],
+                },
             )
 
         account_name = blob_service_client.account_name
@@ -718,14 +968,20 @@ def get_playback_sas_url(session_id: str, user: dict = Depends(verify_token)):
         sas_token = generate_blob_sas(
             account_name=account_name,
             container_name=CONTAINER_NAME,
-            blob_name=blob_name,
+            blob_name=resolved_blob_name,
             account_key=account_key,
             permission=BlobSasPermissions(read=True),
-            expiry=datetime.now(timezone.utc) + timedelta(minutes=60)
+            expiry=datetime.now(timezone.utc) + timedelta(minutes=60),
         )
-        playback_url = f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{blob_name}?{sas_token}"
-        return {"playback_url": playback_url, "session_id": session_id}
-    except HTTPException:
+        playback_url = f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{resolved_blob_name}?{sas_token}"
+        return {
+            "playback_url": playback_url,
+            "playbackUrl": playback_url,
+            "recordingAvailable": True,
+            "expiresAt": retention_eval["expiresAt"],
+            "session_id": session_id,
+        }
+    except (HTTPException, retention_store.RetentionProblem):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generando URL de reproducción: {str(e)}")
@@ -777,8 +1033,20 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
                         "analysisId": str(existing_job[0]),
                         "estimatedSeconds": 45,
                     }
-                if current_status != 'created':
+                if current_status == 'created':
+                    raise consent_store.ConsentProblem(
+                        409,
+                        "consent_required",
+                        "No se puede finalizar la sesión sin consentimiento biométrico previo.",
+                    )
+                if current_status != 'consented':
                     raise HTTPException(status_code=409, detail="La sesión no se puede finalizar en su estado actual.")
+                if not consent_store.has_recorded_consent(cur, session_uuid):
+                    raise consent_store.ConsentProblem(
+                        409,
+                        "consent_required",
+                        "No se encontró un registro de consentimiento biométrico válido para esta sesión.",
+                    )
 
                 # Crear registro en analysis_job
                 cur.execute("""
@@ -830,7 +1098,7 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
 
                 conn.commit()
                 logger.info(f"Sesión {session_uuid} actualizada a 'analyzing' (Job: {job_id}, Turnos: {len(payload.turns or [])}) en Azure SQL.")
-        except HTTPException:
+        except (HTTPException, consent_store.ConsentProblem):
             raise
         except Exception as e_sql:
             logger.error("No se pudo preparar el análisis de forma transaccional: %s", type(e_sql).__name__)
@@ -951,13 +1219,29 @@ async def generate_direct_follow_up(
     return ai_svc.generate_dynamic_follow_up(payload)
 
 
-def _generate_playback_sas_url(session_id: str, duration_minutes: int = 60) -> str:
-    """Genera URL temporal SAS de lectura para la grabación de la sesión."""
+def _generate_playback_sas_url(
+    session_id: str,
+    duration_minutes: int = 60,
+    *,
+    check_exists: bool = True,
+    external_session_id: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Genera URL temporal SAS de lectura para la grabación; nunca retorna una URL pública fija."""
     if not STORAGE_CONN_STR:
-        return f"https://stavoxreadyst.blob.core.windows.net/recordings/recordings/{session_id}.webm"
+        return None, "storage_unconfigured"
     try:
         blob_service_client = BlobServiceClient.from_connection_string(STORAGE_CONN_STR)
-        blob_name = f"recordings/{session_id}.webm"
+        blob_name = f"recordings/{external_session_id or session_id}.webm"
+        if check_exists:
+            container_client = blob_service_client.get_container_client(CONTAINER_NAME)
+            resolved_blob_name = _resolve_existing_playback_blob(
+                container_client,
+                session_id,
+                external_session_id=external_session_id,
+            )
+            if not resolved_blob_name:
+                return None, "deleted"
+            blob_name = resolved_blob_name
         account_name = blob_service_client.account_name
         account_key = blob_service_client.credential.account_key
         sas_token = generate_blob_sas(
@@ -966,20 +1250,29 @@ def _generate_playback_sas_url(session_id: str, duration_minutes: int = 60) -> s
             blob_name=blob_name,
             account_key=account_key,
             permission=BlobSasPermissions(read=True),
-            expiry=datetime.now(timezone.utc) + timedelta(minutes=duration_minutes)
+            expiry=datetime.now(timezone.utc) + timedelta(minutes=duration_minutes),
         )
-        return f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{blob_name}?{sas_token}"
+        return (
+            f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{blob_name}?{sas_token}",
+            None,
+        )
     except Exception as e:
         logger.warning(f"Aviso al generar SAS URL de lectura para {session_id}: {e}")
-        return f"https://stavoxreadyst.blob.core.windows.net/recordings/recordings/{session_id}.webm"
+        return None, "storage_unconfigured"
 
 
 @app.get("/sessions/{session_id}/report")
 @app.get("/v1/sessions/{session_id}/report")
 @app.get("/api/sessions/{session_id}/report")
 @app.get("/v1/api/sessions/{session_id}/report")
-def get_session_report(session_id: str, user: dict = Depends(verify_token)):
+def get_session_report(
+    session_id: str,
+    user: dict = Depends(verify_token),
+    response: Response = None,
+):
     """Obtiene el reporte consolidado normalizado desde Blob Storage y Azure SQL"""
+    if response is not None:
+        response.headers["Cache-Control"] = "no-store"
     access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id, read_only=True)
     scenario_title = "Simulación de Vocería en Crisis"
     report_data = None
@@ -1002,7 +1295,7 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
                     s_status = (s_row[0] or "").lower()
                     if s_row[1]:
                         scenario_title = s_row[1]
-                    if s_status in ["created", "analyzing", "processing"]:
+                    if s_status in ["created", "consented", "analyzing", "processing"]:
                         raise HTTPException(
                             status_code=409,
                             detail="El análisis de la sesión no ha finalizado"
@@ -1123,8 +1416,20 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
             detail="El análisis de la sesión no ha finalizado"
         )
 
-    # 5. Generar SAS URL de lectura para el video
-    playback_sas_url = _generate_playback_sas_url(session_id)
+    # 5. Evaluar retención UK GDPR y generar SAS URL solo si está permitida y existe
+    retention_eval = _evaluate_session_recording_retention(access["id"])
+    if retention_eval["allowed"]:
+        playback_sas_url, storage_unavailable_reason = _generate_playback_sas_url(
+            session_id,
+            check_exists=bool(SQL_CONN_STR),
+            external_session_id=access.get("external_session_id"),
+        )
+        recording_available = playback_sas_url is not None
+        recording_unavailable_reason = None if recording_available else storage_unavailable_reason
+    else:
+        playback_sas_url = None
+        recording_available = False
+        recording_unavailable_reason = retention_eval["reason"]
 
     # 6. Extraer y formatear datos garantizando compatibilidad con contrato OpenAPI
     overall = final_report.get("overallScore") or final_report.get("puntuacion_global", {}).get("score_general", 75)
@@ -1175,6 +1480,10 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
         "scenarioTitle": final_report.get("scenarioTitle") or scenario_title,
         "generatedAt": final_report.get("processedAt") or final_report.get("processed_at") or final_report.get("generatedAt") or datetime.now(timezone.utc).isoformat(),
         "recordingUrl": playback_sas_url,
+        "recordingAvailable": recording_available,
+        "recordingUnavailableReason": recording_unavailable_reason,
+        "recordingExpiresAt": retention_eval["expiresAt"],
+        "retentionPolicy": retention_eval["effectivePolicy"],
         "durationSeconds": playback_dur_secs,
         "narrative": {
             "strengths": narrative_obj.get("strengths", []),
@@ -1454,6 +1763,194 @@ def master_client_description(client_id: uuid.UUID, payload: ClientDescriptionRe
     with master_store.database(SQL_CONN_STR) as cursor:
         master_store.resolve_user(cursor, user, master=True)
         return client_store.update_description(cursor, client_id, payload.description or None)
+
+
+class RetentionPolicyUpdateRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    keep: Literal['full_recording', 'metrics_only']
+    termDays: Annotated[int, Field(strict=True)] | None = None
+
+
+@app.get('/api/master/clients/{client_id}/retention-policy')
+@app.get('/v1/api/master/clients/{client_id}/retention-policy')
+def master_get_client_retention_policy(
+    client_id: uuid.UUID,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        master_store.resolve_user(cursor, user, master=True)
+        return retention_store.get_client_retention_policy(cursor, client_id)
+
+
+@app.put('/api/master/clients/{client_id}/retention-policy')
+@app.put('/v1/api/master/clients/{client_id}/retention-policy')
+def master_update_client_retention_policy(
+    client_id: uuid.UUID,
+    payload: RetentionPolicyUpdateRequest,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        profile = master_store.resolve_user(cursor, user, master=True)
+        return retention_store.update_client_retention_policy(
+            cursor,
+            client_id,
+            actor_user_id=profile['id'],
+            keep=payload.keep,
+            term_days=payload.termDays,
+        )
+
+
+class RetentionRunRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    dryRun: bool = True
+    clientId: uuid.UUID | None = None
+    batchSize: Annotated[int, Field(strict=True, ge=1, le=500)] = 50
+
+
+@app.post('/api/master/retention/run')
+@app.post('/v1/api/master/retention/run')
+def master_run_retention_job(
+    payload: RetentionRunRequest,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        profile = master_store.resolve_user(cursor, user, master=True)
+        if payload.clientId is not None:
+            retention_store._require_active_client(cursor, payload.clientId)
+
+    try:
+        return retention_job.run_retention_sweep(
+            sql_connection_string=_normalize_sql_conn_str(SQL_CONN_STR),
+            storage_connection_string=STORAGE_CONN_STR,
+            container_name=CONTAINER_NAME,
+            dry_run=payload.dryRun,
+            batch_size=payload.batchSize,
+            client_id=str(payload.clientId) if payload.clientId else None,
+            actor_user_id=profile['id'],
+        )
+    except RuntimeError as exc:
+        raise retention_store.RetentionProblem(
+            503,
+            "retention_job_unavailable",
+            str(exc),
+        )
+
+
+@app.get('/api/master/retention/runs')
+@app.get('/v1/api/master/retention/runs')
+def master_list_retention_runs(
+    response: Response,
+    client_id: uuid.UUID | None = Query(None, alias='clientId'),
+    limit: int = Query(25, ge=1, le=100),
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        master_store.resolve_user(cursor, user, master=True)
+        items = retention_job.list_recent_retention_runs(
+            cursor,
+            client_id=str(client_id) if client_id else None,
+            limit=limit,
+        )
+        return {"items": items, "total": len(items)}
+
+
+class DeletionRequestCreatePayload(BaseModel):
+    model_config = {'extra': 'forbid'}
+    scope: Literal['single_session', 'all_recordings', 'full_account']
+    sessionId: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+
+
+class DeletionRequestProcessPayload(BaseModel):
+    model_config = {'extra': 'forbid'}
+    decision: Literal['approve', 'reject']
+    resolutionNote: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+
+
+@app.post('/me/deletion-requests', status_code=201)
+@app.post('/v1/me/deletion-requests', status_code=201)
+@app.post('/api/me/deletion-requests', status_code=201)
+@app.post('/v1/api/me/deletion-requests', status_code=201)
+def create_my_deletion_request(
+    payload: DeletionRequestCreatePayload,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        profile = master_store.resolve_user(cursor, user)
+        return deletion_store.create_deletion_request(
+            cursor,
+            profile,
+            scope=payload.scope,
+            session_id=payload.sessionId,
+            reason=payload.reason,
+        )
+
+
+@app.get('/me/deletion-requests')
+@app.get('/v1/me/deletion-requests')
+@app.get('/api/me/deletion-requests')
+@app.get('/v1/api/me/deletion-requests')
+def list_my_deletion_requests(
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        profile = master_store.resolve_user(cursor, user)
+        items = deletion_store.list_my_deletion_requests(cursor, profile)
+        return {"items": items, "total": len(items)}
+
+
+@app.get('/api/master/deletion-requests')
+@app.get('/v1/api/master/deletion-requests')
+def master_list_deletion_requests(
+    response: Response,
+    status: str = Query('pending'),
+    client_id: uuid.UUID | None = Query(None, alias='clientId'),
+    limit: int = Query(50, ge=1, le=100),
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        master_store.resolve_user(cursor, user, master=True)
+        items = deletion_store.list_deletion_requests(
+            cursor,
+            status=status,
+            client_id=str(client_id) if client_id else None,
+            limit=limit,
+        )
+        return {"items": items, "total": len(items)}
+
+
+@app.post('/api/master/deletion-requests/{request_id}/process')
+@app.post('/v1/api/master/deletion-requests/{request_id}/process')
+def master_process_deletion_request(
+    request_id: uuid.UUID,
+    payload: DeletionRequestProcessPayload,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        profile = master_store.resolve_user(cursor, user, master=True)
+        return deletion_store.process_deletion_request(
+            cursor,
+            str(request_id),
+            actor_profile=profile,
+            decision=payload.decision,
+            resolution_note=payload.resolutionNote,
+            storage_connection_string=STORAGE_CONN_STR,
+            container_name=CONTAINER_NAME,
+        )
 
 
 @app.post('/api/master/clients', status_code=201)

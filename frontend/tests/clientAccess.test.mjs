@@ -68,6 +68,7 @@ function manager(clients) {
     '../../services/apiClient': { ApiError: class extends Error {} },
     '../../services/clientService': { clientService: {} },
     '../../services/clientRules': {},
+    './ClientSpokespersonsView': {}, './ClientRetentionPolicyView': {}, './PendingAccessView': {},
     './ClientSpokespersonsView': {}, './PendingAccessView': {},
     '../common/LoadingView': { LoadingView: () => React.createElement('div') },
   });
