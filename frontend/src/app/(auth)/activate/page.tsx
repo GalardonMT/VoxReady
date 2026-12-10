@@ -6,7 +6,7 @@ import Image from 'next/image';
 import { ArrowLeft, ArrowRight, Check, CircleAlert, Clock3, LoaderCircle, ShieldCheck, UserRound } from 'lucide-react';
 import { useMsal } from '@azure/msal-react';
 import { InteractionStatus } from '@azure/msal-browser';
-import { isAzureConfigured, loginRedirectRequest, loginRequest } from '../../../services/authConfig';
+import { isAzureConfigured, loginRedirectRequest, loginRequest, registrationRedirectRequest } from '../../../services/authConfig';
 import { useAuth } from '../../../context/AuthContext';
 import { accessDiagnosticStep } from '../../../services/accessDiagnosticStep';
 import { inspectInvitation, checkInvitationIdentity, completeInvitation,
@@ -39,19 +39,20 @@ function EntraActivation() {
       if (active) {
         setInvitation(data);
         setMessage(data.role === 'spokesperson' && !data.accountChoice
-          ? 'Ingresa con el correo que registró el configurador maestro para este vocero.'
-          : 'Elige tu correo al registrarte o iniciar sesión en Microsoft Entra.');
+          ? 'Crea tu cuenta con el correo que registró el configurador maestro para este vocero. Si ya tienes una cuenta, puedes usarla.'
+          : 'Crea tu cuenta en Microsoft para registrarte en VoxReady. Si ya tienes una cuenta, puedes usarla.');
       }
     }).catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'No se pudo comprobar el enlace.'); });
     return () => { active = false; };
   }, []);
 
-  async function authenticate() {
+  async function authenticate(mode: 'register' | 'login') {
     setError(''); setStatus(null);
     try {
       // MSAL conserva el retorno y valida state/nonce/PKCE. No se envía el secreto
       // al endpoint Entra; permanece en el fragmento del retorno del mismo sitio.
-      await instance.loginRedirect({ ...loginRedirectRequest, redirectStartPage: window.location.href });
+      const request = mode === 'register' ? registrationRedirectRequest : loginRedirectRequest;
+      await instance.loginRedirect({ ...request, redirectStartPage: window.location.href });
     } catch { setError('No se pudo abrir Microsoft Entra. Inténtalo nuevamente.'); }
   }
 
@@ -110,11 +111,14 @@ function EntraActivation() {
       {!invitation.activationAvailable && <div className={styles.notice}><Clock3 size={18} aria-hidden="true" /><p>La activación está pendiente de verificación por el responsable de VoxReady. Puedes comprobar tu cuenta sin activar el acceso.</p></div>}
       {account && <div className={styles.account}><UserRound size={20} aria-hidden="true" /><div><span>Cuenta seleccionada</span><strong>{account.username || 'Microsoft Entra'}</strong></div></div>}
       <div className={styles.actions}>
-        <button type="button" className={account ? styles.secondaryButton : styles.primaryButton} disabled={disabled} onClick={() => void authenticate()}>
-          <MicrosoftMark /><span>{account ? 'Cambiar cuenta de Microsoft' : 'Continuar con Microsoft'}</span>
+        <button type="button" className={account ? styles.secondaryButton : styles.primaryButton} disabled={disabled} onClick={() => void authenticate('register')}>
+          <MicrosoftMark /><span>Crear mi cuenta en Microsoft</span>
           {!account && <ArrowRight size={18} aria-hidden="true" />}
         </button>
-        {!account && <p className={styles.actionHint}>Inicia sesión o crea tu cuenta en Microsoft Entra.</p>}
+        {!account && <p className={styles.actionHint}>Primero crearás tu cuenta en Microsoft. Después volverás aquí para confirmar tu acceso a VoxReady.</p>}
+        <button type="button" className={styles.secondaryButton} disabled={disabled} onClick={() => void authenticate('login')}>
+          {account ? 'Cambiar cuenta de Microsoft' : 'Ya tengo una cuenta de Microsoft'}
+        </button>
         {account && <button type="button" className={styles.secondaryButton} disabled={disabled} onClick={() => void check()}><ShieldCheck size={18} aria-hidden="true" /> Comprobar cuenta</button>}
         {canActivate && <button type="button" className={styles.primaryButton} disabled={disabled} onClick={() => void activate()}>Activar acceso <ArrowRight size={18} aria-hidden="true" /></button>}
       </div>
@@ -150,7 +154,7 @@ export default function ActivatePage() {
           <p>Tu espacio para entrenar, ganar confianza y comunicar con impacto.</p>
         </div>
         <ol className={styles.steps} aria-label="Pasos para activar tu acceso">
-          <li><span>01</span><div><strong>Ingresa con Microsoft</strong><p>Usa tu cuenta o crea una nueva.</p></div></li>
+          <li><span>01</span><div><strong>Crea tu cuenta en Microsoft</strong><p>Si ya tienes una cuenta, puedes usarla.</p></div></li>
           <li><span>02</span><div><strong>Confirma tu acceso</strong><p>Vincula tu cuenta a la invitación.</p></div></li>
           <li><span>03</span><div><strong>Comienza en VoxReady</strong><p>Todo listo para dar el siguiente paso.</p></div></li>
         </ol>

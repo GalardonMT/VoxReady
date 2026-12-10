@@ -32,6 +32,7 @@ def verify_schema(cursor):
     if not row or tuple(row) != ('ONLINE', 'SQL_Latin1_General_CP1_CI_AS', 510):
         raise VerificationError('Estado, colacion o longitud de correo distintos del esquema revisado.')
     required_columns = {
+        'app_user': {'account_status'},
         'pending_access': {'id', 'client_id', 'role', 'display_name', 'expected_email', 'created_by',
                            'created_at', 'updated_at', 'token_hash', 'expires_at', 'generation',
                            'used_at', 'completed_user_id', 'account_choice'},
@@ -68,6 +69,11 @@ def verify_schema(cursor):
         WHERE parent_object_id=OBJECT_ID('dbo.pending_access') AND is_disabled=0 AND is_not_trusted=0""").fetchall()
     if not required_constraints.issubset({row[0] for row in rows}):
         raise VerificationError('Faltan restricciones activas y verificadas del esquema de accesos.')
+    from scripts.prepare_user_directory import verify as verify_user_directory
+    try:
+        verify_user_directory(cursor)
+    except ValueError as error:
+        raise VerificationError(str(error)) from None
 
 
 def main():

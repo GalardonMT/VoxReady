@@ -161,10 +161,16 @@ function MsalAuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null); clearAccessToken(); localStorage.removeItem('voxready_user');
       setAuthError('Tu sesión terminó. Vuelve a ingresar mediante Microsoft Entra.');
     };
+    const accountBlocked = () => {
+      setUser(null); clearAccessToken(); localStorage.removeItem('voxready_user');
+      setAuthError('Tu cuenta está suspendida. Contacta al configurador maestro.');
+    };
     window.addEventListener('voxready:company-blocked', blocked);
+    window.addEventListener('voxready:account-blocked', accountBlocked);
     window.addEventListener('voxready:session-expired', expired);
     return () => {
       window.removeEventListener('voxready:company-blocked', blocked);
+      window.removeEventListener('voxready:account-blocked', accountBlocked);
       window.removeEventListener('voxready:session-expired', expired);
     };
   }, []);

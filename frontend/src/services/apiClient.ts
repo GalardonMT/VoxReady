@@ -176,6 +176,10 @@ export async function apiFetch<T>(
       clearAccessToken();
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('voxready:company-blocked'));
     }
+    if (response.status === 403 && response.headers.get('X-VoxReady-Access-Blocked') === 'account') {
+      clearAccessToken();
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('voxready:account-blocked'));
+    }
     if (response.status === 401) {
       clearAccessToken();
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('voxready:session-expired'));

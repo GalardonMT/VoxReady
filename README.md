@@ -204,6 +204,39 @@ el servidor de desarrollo, o volver a ejecutar `npm run build` si es producción
 Para una prueba completamente local se permite `http://localhost:3000`,
 configurando también la API, el retorno y Entra para ese ambiente.
 
+### Registro desde invitaciones en Vercel
+
+El proyecto de Vercel debe usar `frontend` como **Root Directory**, Next.js como
+framework y `npm run build` como comando de compilación. La configuración existente
+`output: "export"` genera las páginas estáticas en `out`, incluida `/activate/`.
+
+Para el dominio publicado actual, configurar estas variables en el ambiente de
+Vercel que se vaya a desplegar:
+
+```env
+NEXT_PUBLIC_INVITATION_BASE_URL=https://vox-ready.vercel.app
+NEXT_PUBLIC_AZURE_REDIRECT_URI=https://vox-ready.vercel.app/
+```
+
+Si existe `NEXT_PUBLIC_REDIRECT_URI`, también debe valer
+`https://vox-ready.vercel.app/`, porque tiene prioridad. Conservar las variables
+`NEXT_PUBLIC_AZURE_TENANT_ID`, `NEXT_PUBLIC_AZURE_CLIENT_ID`,
+`NEXT_PUBLIC_AZURE_AUTHORITY` y `NEXT_PUBLIC_AZURE_API_SCOPE` del tenant autorizado,
+y la URL HTTPS de la API del ambiente. La URL de retorno debe estar registrada
+como redirección SPA en Microsoft Entra. No subir archivos `.env`.
+
+La acción principal de la invitación es **Crear mi cuenta en Microsoft** y usa
+`prompt=create` para abrir primero **Crear cuenta** en Microsoft. La alternativa
+**Ya tengo una cuenta de Microsoft** conserva el inicio de sesión con selección
+de cuenta. MSAL conserva el enlace completo de invitación al regresar; el token
+no se añade a los parámetros de Microsoft y el acceso solo se activa al confirmar
+en VoxReady. No es necesario cambiar el backend ni regenerar invitaciones vigentes.
+
+Las variables públicas se incorporan al compilar: se requiere un nuevo despliegue
+para ver el cambio. Una URL Preview distinta necesita una redirección SPA propia
+registrada en Entra y las variables correspondientes; no basta con cambiar el
+dominio en el navegador.
+
 En el panel maestro, **Ver voceros** y **Gestionar voceros** se habilitan cuando
 la API confirma que la empresa tiene un administrador cliente no eliminado con
 identidad vinculada en `entra_identity` o incluido en `legacy_access_profile`.

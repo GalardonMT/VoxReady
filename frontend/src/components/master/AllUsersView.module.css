@@ -1,0 +1,56 @@
+.detail { min-width: 0; }
+.back {
+  display: inline-flex; align-items: center; gap: 9px; padding: 10px 0;
+  margin: 0 0 22px; border: 0; background: transparent; color: var(--accent);
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.back:hover { color: var(--accent2); }
+.back:focus-visible { outline: 2px solid var(--accent2); outline-offset: 5px; border-radius: 4px; }
+.profileCard {
+  overflow: hidden; border: 1px solid var(--line); border-radius: 16px;
+  background: var(--panel); box-shadow: 0 4px 18px rgb(23 53 79 / 4%);
+}
+.profileHeader {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 24px; padding: 30px 32px; border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accentsoft) 30%, var(--panel));
+}
+.identity { display: flex; align-items: center; gap: 18px; min-width: 0; flex: 1 1 260px; }
+.avatar {
+  display: grid; place-items: center; flex: 0 0 68px; width: 68px; height: 68px;
+  border-radius: 20px; color: var(--accent2); background: color-mix(in srgb, var(--accent2) 12%, var(--panel));
+  font-size: 24px; font-weight: 700; letter-spacing: -0.5px;
+}
+.name { min-width: 0; }
+.eyebrow { margin: 0 0 6px; color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; }
+.name h2 { margin: 0; color: var(--ink); font-size: 27px; line-height: 1.25; letter-spacing: -0.6px; overflow-wrap: anywhere; }
+.subtitle { margin: 7px 0 0; font-size: 13px; color: color-mix(in srgb, var(--ink) 68%, var(--panel)); }
+.accountState { display: flex; flex-direction: column; align-items: flex-end; gap: 9px; }
+.stateLabel { color: color-mix(in srgb, var(--ink) 68%, var(--panel)); font-size: 12px; }
+.status { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 30px; font-size: 12px; font-weight: 600; line-height: 1.5; }
+.active { background: #e9f5ef; color: #226344; }
+.suspended { background: #fff1e2; color: #8b4a12; }
+.statusDot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 36px; margin: 0; padding: 30px 32px 34px; }
+.field { min-width: 0; }
+.field dt { display: flex; align-items: center; gap: 9px; margin: 0 0 10px; font-size: 12px; font-weight: 500; color: color-mix(in srgb, var(--ink) 68%, var(--panel)); }
+.field dt svg { flex-shrink: 0; color: var(--accent); opacity: 0.7; }
+.field dd { margin: 0; padding-left: 26px; font-size: 15px; font-weight: 500; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+.time { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: color-mix(in srgb, var(--ink) 68%, var(--panel)); }
+.companyNotice { display: flex; gap: 11px; margin: 0 32px 28px; padding: 15px 18px; border-radius: 10px; background: #fff5e9; color: #80501f; font-size: 13px; }
+.companyNotice > svg { flex-shrink: 0; margin-top: 2px; }
+.companyNotice strong { font-weight: 600; }
+.companyNotice p { margin: 4px 0 0; line-height: 1.6; }
+.progress { margin-top: 30px; }
+@media (max-width: 600px) {
+  .back { margin-bottom: 16px; font-size: 13px; }
+  .profileHeader { padding: 22px 20px; gap: 20px; }
+  .identity { flex-basis: 100%; gap: 14px; }
+  .avatar { flex-basis: 52px; width: 52px; height: 52px; border-radius: 15px; font-size: 20px; }
+  .name h2 { font-size: 22px; }
+  .subtitle { font-size: 12px; }
+  .accountState { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; }
+  .fields { grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 24px 20px; }
+  .companyNotice { margin: 0 20px 22px; }
+  .progress { margin-top: 24px; }
+}
