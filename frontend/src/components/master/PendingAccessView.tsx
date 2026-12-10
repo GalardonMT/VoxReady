@@ -5,6 +5,7 @@ import { ArrowLeft, Clock3, Copy, KeyRound, Link2, ShieldCheck, UserPlus, UsersR
 import type { ClientInfo } from '../../types/api';
 import { pendingAccessService, type PendingAccess, type PendingRole } from '../../services/pendingAccessService';
 import { buildInvitationUrl, invitationOrigin } from '../../services/invitationUrl';
+import { LoadingView } from '../common/LoadingView';
 
 const states = { pending: 'Sin enlace', invited: 'Enlace vigente', expired: 'Enlace vencido', activated: 'Activado' };
 
@@ -64,6 +65,7 @@ export function PendingAccessView({ client, onBack, initialRole = 'client_admin'
     <button type="button" className="client-back" disabled={busy} onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> {backLabel}</button>
     <div className="client-detail-heading"><div><p className="client-eyebrow">GESTIÓN DE CLIENTES <span>/</span> {client.name}</p><h2>Accesos de la empresa</h2><p>Administra las invitaciones y el acceso de sus usuarios.</p></div>
       <div className="client-heading-icon"><KeyRound size={24} aria-hidden="true" /></div></div>
+    {busy && !available && !error ? <LoadingView title="Cargando accesos…" description="Consultando las invitaciones y sus estados para esta empresa." /> : <>
     <p className={`client-info-banner ${activationAvailable ? '' : 'is-warning'}`} role="status"><Clock3 size={18} aria-hidden="true" /><span>{activationAvailable
       ? 'Los enlaces permiten activar el acceso mediante Microsoft Entra y vencen a las 48 horas.'
       : 'La activación con Microsoft Entra está pendiente de validación. Los enlaces pueden prepararse, pero todavía no completan el registro.'}</span></p>
@@ -98,5 +100,6 @@ export function PendingAccessView({ client, onBack, initialRole = 'client_admin'
             {item.role === 'spokesperson' && !item.accountChoice ? 'Generar enlace con cuenta a elección'
               : item.expiresAt ? 'Reemplazar enlace' : 'Generar enlace'}</button>}</td></tr>)}</tbody></table></div>}
     </section>
+    </>}
   </div>;
 }

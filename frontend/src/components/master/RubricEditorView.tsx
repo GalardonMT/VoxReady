@@ -9,6 +9,7 @@ import { rubricService } from '../../services/rubricService';
 import { rubricFingerprint, rubricLevels, validateRubric } from '../../services/rubricModel';
 import type { RubricArea, RubricAreaKey, RubricLevel, RubricState, RubricVersion } from '../../services/rubricModel';
 import styles from './RubricEditorView.module.css';
+import { LoadingView } from '../common/LoadingView';
 
 interface RubricEditorViewProps {
   onNavigate?: (screen: MasterScreen) => void;
@@ -119,6 +120,10 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
     }
   }
 
+  if (loading) return <div className="canvas-content">
+    <LoadingView title="Cargando rúbrica maestra…" description="Recuperando la versión vigente y el borrador compartido." />
+  </div>;
+
   return (
     <div className={`canvas-content ${styles.editor}`}>
       <header className={styles.heading}>
@@ -132,7 +137,6 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
 
       {notice && <p className={styles.notice} role="status">{notice}</p>}
       {error && <p className={styles.error} role="alert">{error}{conflict && ' Tus cambios siguen visibles para que puedas revisarlos antes de recargar.'}</p>}
-      {loading && <p role="status">Cargando rúbrica global…</p>}
 
       {!loading && state && version && (
         <>

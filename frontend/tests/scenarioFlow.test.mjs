@@ -93,6 +93,7 @@ function mount(name, props, service = serviceFixture()) {
     react,
     './ScenarioCatalog.module.css': { __esModule: true, default: new Proxy({}, { get: (_target, key) => String(key) }) },
     './ScenarioDetailView.module.css': { __esModule: true, default: new Proxy({}, { get: (_target, key) => String(key) }) },
+    './SpokespersonLoadingView': { SpokespersonLoadingView: ({ title }) => React.createElement('div', { role: 'status' }, title) },
     '../../context/I18nContext': { useI18n: () => ({ t: { L: { u2: { search: 'Buscar escenario' } } } }) },
     '../../context/AuthContext': { useAuth: () => ({ user: { userId: 'speaker', clientId: 'company', preferredLanguage: 'es' } }) },
     '../../services/sessionFlowService': { sessionFlowService: service },

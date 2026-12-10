@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, BookOpenCheck, Check, Clock3, HelpCircle, Info, 
 import { ApiError } from '../../services/apiClient';
 import { sessionFlowService, type ScenarioDetail } from '../../services/sessionFlowService';
 import { masterTopicLabels } from '../../services/masterTopicService';
+import { SpokespersonLoadingView } from './SpokespersonLoadingView';
 import styles from './ScenarioDetailView.module.css';
 
 interface Props {
@@ -46,6 +47,13 @@ export function ScenarioDetailView({ scenarioId, onBack, onStart, starting, star
 
   useEffect(() => { heading.current?.focus(); }, [loading]);
 
+  if (loading) return <div className={`canvas-content ${styles.detail}`}>
+    <button type="button" className={styles.back} disabled={starting} onClick={onBack}>
+      <ArrowLeft size={17} aria-hidden="true" /><span>Volver al catálogo</span>
+    </button>
+    <SpokespersonLoadingView title="Cargando detalle del escenario…" description="Preparando la información antes de tu práctica." />
+  </div>;
+
   return <div className={`canvas-content ${styles.detail}`}>
     <button type="button" className={styles.back} disabled={starting} onClick={onBack}>
       <ArrowLeft size={17} aria-hidden="true" /><span>Volver al catálogo</span>
@@ -59,7 +67,6 @@ export function ScenarioDetailView({ scenarioId, onBack, onStart, starting, star
         <h1 id="scenario-detail-title" ref={heading} tabIndex={-1}>
           {detail && !loading && !error ? detail.title : 'Prepara tu práctica'}
         </h1>
-        {loading && <p className={styles.loading} role="status"><LoaderCircle size={18} className={styles.spinner} aria-hidden="true" />Cargando detalle del escenario…</p>}
         {error && <div className={styles.loadError} role="alert">
           <p>{error}</p>
           <button type="button" className={styles.retry} onClick={() => {

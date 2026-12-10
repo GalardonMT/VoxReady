@@ -5,6 +5,7 @@ import { CircleAlert, Copy, Link2, ShieldCheck } from 'lucide-react';
 import { masterUserService, type MasterInvitation, type MasterUsers } from '../../services/masterUserService';
 import { buildInvitationUrl, invitationOrigin } from '../../services/invitationUrl';
 import styles from './UsersManagerView.module.css';
+import { LoadingView } from '../common/LoadingView';
 
 const states = { pending: 'Sin enlace', invited: 'Enlace vigente', expired: 'Enlace vencido', activated: 'Activado' };
 const globalWarning = 'El configurador maestro podrá administrar todas las empresas, usuarios, contenidos y evaluaciones de VoxReady, y crear otros maestros.';
@@ -14,6 +15,7 @@ export function MasterUsersView() {
   const [name, setName] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [link, setLink] = useState('');
@@ -24,7 +26,7 @@ export function MasterUsersView() {
     let active = true;
     masterUserService.list().then(result => { if (active) { setData(result); setError(''); } })
       .catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'No se pudieron cargar los maestros.'); })
-      .finally(() => { if (active) setBusy(false); });
+      .finally(() => { if (active) { setBusy(false); setHasLoaded(true); } });
     return () => { active = false; };
   }, [attempt]);
 
@@ -64,6 +66,7 @@ export function MasterUsersView() {
 
   const term = filter.trim().toLocaleLowerCase('es');
   const masters = data?.masters.filter(item => `${item.displayName} ${item.email}`.toLocaleLowerCase('es').includes(term)) ?? [];
+  if (busy && !hasLoaded) return <LoadingView title="Cargando usuarios maestros…" description="Recuperando los accesos y las invitaciones." />;
   return <div className="canvas-content">
     <div className="master-heading"><div><h2>Configuradores maestros</h2><p className="legend">Acceso global, sin empresa asignada. Solo un maestro puede crear nuevos maestros.</p></div>
       <button type="button" className="btn ghost" disabled={busy} onClick={() => { setBusy(true); setAttempt(value => value + 1); }}>Actualizar</button></div>

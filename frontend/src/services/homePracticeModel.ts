@@ -1,6 +1,13 @@
 import type { SessionHistoryItem } from '../types/api';
 import type { ProgressArea } from './progressService';
 
+export function truncateScenarioDescription(description: string, maxCharacters = 250): string {
+  const characters = Array.from(description.trim());
+  return characters.length > maxCharacters
+    ? `${characters.slice(0, maxCharacters).join('')}...`
+    : characters.join('');
+}
+
 export function recentDistinctScenarios(sessions: SessionHistoryItem[]): SessionHistoryItem[] {
   const seen = new Set<string>();
   return [...sessions]

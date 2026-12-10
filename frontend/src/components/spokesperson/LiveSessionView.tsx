@@ -9,6 +9,7 @@ import { interviewLiveService } from '../../services/interviewLiveService';
 import type { SessionSetup } from '../../services/sessionFlowService';
 import type { TurnInterval } from '../../types/api';
 import { InterviewerAvatar } from './InterviewerAvatar';
+import { MicrophoneLevel } from './MicrophoneLevel';
 import { CancelExerciseModal, type CancelModalReason } from './CancelExerciseModal';
 
 type TurnPhase = 'interviewer_speaking' | 'recording_answer' | 'evaluating_followup' | 'completed';
@@ -130,6 +131,7 @@ export const LiveSessionView: React.FC<LiveSessionViewProps> = ({
   const pendingBlobRef = useRef<Blob | null>(null);
 
   const [streamActive, setStreamActive] = useState(false);
+  const [microphoneStream, setMicrophoneStream] = useState<MediaStream | null>(null);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -234,6 +236,7 @@ export const LiveSessionView: React.FC<LiveSessionViewProps> = ({
         });
 
         streamRef.current = stream;
+        setMicrophoneStream(stream);
         setStreamActive(true);
 
         // Configurar MediaRecorder con detección de códec (WebM o MP4 para Safari)
@@ -977,6 +980,9 @@ export const LiveSessionView: React.FC<LiveSessionViewProps> = ({
           >
             HD 720p · MediaPipe Ready
           </div>
+          {streamActive && microphoneStream && (
+            <MicrophoneLevel stream={microphoneStream} paused={isPaused} />
+          )}
         </div>
       </div>
 

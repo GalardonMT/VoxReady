@@ -25,6 +25,7 @@ import type {
 } from '../../types/api';
 import { LabelingRecordingPlayer } from './LabelingRecordingPlayer';
 import styles from './LabelingCaseWorkspace.module.css';
+import { LoadingView } from '../common/LoadingView';
 
 const EMPTY_FORM: LabelingReviewForm = {
   overallComment: '', rubric: {}, metrics: {}, idempotencyKey: '',
@@ -301,7 +302,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
   };
 
   if (loading) {
-    return <div role="status" style={{ minHeight: '300px', display: 'grid', placeItems: 'center', color: 'var(--muted)' }}>Cargando caso…</div>;
+    return <LoadingView title="Cargando caso…" description="Preparando la grabación y los puntajes para revisar." />;
   }
   if (!detail) {
     return <div role="alert" style={{ padding: '16px', color: 'var(--accent2)' }}>
