@@ -25,6 +25,7 @@ from rubric_migration import migrate as migrate_rubric, verify as verify_rubric
 from labeling_migration import migrate as migrate_labeling, verify as verify_labeling
 from consent_migration import migrate as migrate_consent, verify as verify_consent
 from retention_migration import migrate as migrate_retention, verify as verify_retention
+from deletion_migration import migrate as migrate_deletion, verify as verify_deletion
 from seed_master_topics import connect, SeedError, SCENARIO_QUESTION_DDL, verify_link_schema
 
 REQUIRED = {
@@ -300,10 +301,12 @@ def main(argv=None):
             migrate_metrics(cursor)
             migrate_labeling(cursor)
             migrate_retention(cursor)
+            migrate_deletion(cursor)
         verify(cursor)
         verify_labeling(cursor, SeedError)
         verify_consent(cursor, SeedError)
         verify_retention(cursor, SeedError)
+        verify_deletion(cursor, SeedError)
         if args.verify_only:
             connection.rollback()
         else:

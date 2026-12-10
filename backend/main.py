@@ -35,6 +35,7 @@ import master_dashboard_store
 import consent_store
 import retention_store
 import retention_job
+import deletion_store
 from schemas.master_dashboard import MasterDashboardResponse
 from schemas.scenario import ScenarioDetailResponse, ScenarioPageResponse
 from labeling_api import create_labeling_router, LabelingProblem
@@ -132,6 +133,16 @@ def _consent_problem_handler(_request: Request, exc: consent_store.ConsentProble
 
 @app.exception_handler(retention_store.RetentionProblem)
 def _retention_problem_handler(_request: Request, exc: retention_store.RetentionProblem):
+    return JSONResponse(
+        status_code=exc.status,
+        content=exc.to_payload(),
+        media_type="application/problem+json",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.exception_handler(deletion_store.DeletionProblem)
+def _deletion_problem_handler(_request: Request, exc: deletion_store.DeletionProblem):
     return JSONResponse(
         status_code=exc.status,
         content=exc.to_payload(),
@@ -1797,6 +1808,98 @@ def master_list_retention_runs(
             limit=limit,
         )
         return {"items": items, "total": len(items)}
+
+
+class DeletionRequestCreatePayload(BaseModel):
+    model_config = {'extra': 'forbid'}
+    scope: Literal['single_session', 'all_recordings', 'full_account']
+    sessionId: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+
+
+class DeletionRequestProcessPayload(BaseModel):
+    model_config = {'extra': 'forbid'}
+    decision: Literal['approve', 'reject']
+    resolutionNote: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+
+
+@app.post('/me/deletion-requests', status_code=201)
+@app.post('/v1/me/deletion-requests', status_code=201)
+@app.post('/api/me/deletion-requests', status_code=201)
+@app.post('/v1/api/me/deletion-requests', status_code=201)
+def create_my_deletion_request(
+    payload: DeletionRequestCreatePayload,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        profile = master_store.resolve_user(cursor, user)
+        return deletion_store.create_deletion_request(
+            cursor,
+            profile,
+            scope=payload.scope,
+            session_id=payload.sessionId,
+            reason=payload.reason,
+        )
+
+
+@app.get('/me/deletion-requests')
+@app.get('/v1/me/deletion-requests')
+@app.get('/api/me/deletion-requests')
+@app.get('/v1/api/me/deletion-requests')
+def list_my_deletion_requests(
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        profile = master_store.resolve_user(cursor, user)
+        items = deletion_store.list_my_deletion_requests(cursor, profile)
+        return {"items": items, "total": len(items)}
+
+
+@app.get('/api/master/deletion-requests')
+@app.get('/v1/api/master/deletion-requests')
+def master_list_deletion_requests(
+    response: Response,
+    status: str = Query('pending'),
+    client_id: uuid.UUID | None = Query(None, alias='clientId'),
+    limit: int = Query(50, ge=1, le=100),
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        master_store.resolve_user(cursor, user, master=True)
+        items = deletion_store.list_deletion_requests(
+            cursor,
+            status=status,
+            client_id=str(client_id) if client_id else None,
+            limit=limit,
+        )
+        return {"items": items, "total": len(items)}
+
+
+@app.post('/api/master/deletion-requests/{request_id}/process')
+@app.post('/v1/api/master/deletion-requests/{request_id}/process')
+def master_process_deletion_request(
+    request_id: uuid.UUID,
+    payload: DeletionRequestProcessPayload,
+    response: Response,
+    user: dict = Depends(verify_token),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        profile = master_store.resolve_user(cursor, user, master=True)
+        return deletion_store.process_deletion_request(
+            cursor,
+            str(request_id),
+            actor_profile=profile,
+            decision=payload.decision,
+            resolution_note=payload.resolutionNote,
+            storage_connection_string=STORAGE_CONN_STR,
+            container_name=CONTAINER_NAME,
+        )
 
 
 @app.post('/api/master/clients', status_code=201)

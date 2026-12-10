@@ -511,6 +511,46 @@ export interface RetentionAuditListResponse {
   total: number;
 }
 
+export type DeletionRequestScope = 'single_session' | 'all_recordings' | 'full_account';
+export type DeletionRequestStatus = 'pending' | 'completed' | 'rejected';
+
+export interface DeletionExecutionSummary {
+  accountAnonymized: boolean;
+  labelingEvidencePurged: number;
+  recordingBlobsDeleted: number;
+  reportBlobsDeleted: number;
+  sessionsErased: number;
+}
+
+export interface SpokespersonDeletionRequest {
+  id: string;
+  scope: DeletionRequestScope;
+  sessionId: string | null;
+  externalSessionId: string | null;
+  scenarioTitle: string | null;
+  reason: string | null;
+  status: DeletionRequestStatus;
+  requestedAt: string | null;
+  processedAt: string | null;
+  resolutionNote: string | null;
+  executionSummary: DeletionExecutionSummary | null;
+}
+
+export interface MasterDeletionRequest extends SpokespersonDeletionRequest {
+  clientId: string;
+  clientName: string | null;
+  subjectUserId: string;
+  subjectDisplayName: string;
+  subjectEmail: string | null;
+  processedBy: string | null;
+  processedByName: string | null;
+}
+
+export interface ProcessDeletionRequestPayload {
+  decision: 'approve' | 'reject';
+  resolutionNote?: string | null;
+}
+
 export interface RecordingUrlResponse {
   uploadUrl: string;
   blobPath: string;
