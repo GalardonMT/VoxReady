@@ -1,4 +1,5 @@
 import { apiFetch, isAccessError } from './apiClient';
+import { getBodyContinuity, getPostureReport, reportScore } from './postureReportModel';
 import {
   CreateSessionResponse,
   RecordingUrlResponse,
@@ -15,57 +16,23 @@ export interface AzureReportResponse extends Partial<FullVisumReport> {
   message?: string;
   processed_at?: string;
   puntuacion_global?: {
-    score_general?: number;
-    score_comunicacion_verbal?: number;
-    score_comunicacion_no_verbal?: number;
-    score_estrategia_crisis?: number;
-    areas?: Record<string, number>;
+    score_general?: number | null;
+    score_comunicacion_verbal?: number | null;
+    score_comunicacion_no_verbal?: number | null;
+    score_estrategia_crisis?: number | null;
+    score_empatia?: number | null;
+    areas?: Record<string, number | null>;
   };
 }
 
-const INITIAL_REPORT: CoachReport = {
-  sessionId: 'default',
-  scenarioName: 'Incidente Corporativo y Vocería de Crisis',
-  date: new Date().toLocaleDateString(),
-  globalScore: 84,
-  goodAspects: [
-    'Excelente velocidad de habla y dicción (134 ppm)',
-    'Postura erguida y contacto visual constante con la cámara (88%)',
-    'Mensaje puente utilizado correctamente en la pregunta 3'
-  ],
-  improveAspects: [
-    'Se detectaron 4 muletillas al inicio de las respuestas',
-    'La entonación cayó levemente hacia el final de la sesión',
-    'Mayor firmeza al abordar la compensación inmediata a usuarios'
-  ],
-  crossSignalQuote: '“En el segundo 42, tu tono de voz mostró seguridad mientras tu postura corporal reforzó el compromiso de la marca.”',
-  areas: [
-    {
-      name: 'Imagen / no verbal',
-      channel: 'MediaPipe Vision',
-      score: 86,
-      criteria: 'Contacto visual: 88%, Estabilidad: 92%'
-    },
-    {
-      name: 'Voz / prosodia',
-      channel: 'Acústica Parakeet',
-      score: 82,
-      criteria: 'Velocidad: 134 ppm, Muletillas: 4, Pausas: 3'
-    },
-    {
-      name: 'Contenido y discurso',
-      channel: 'Gemini 3.5 Juez',
-      score: 85,
-      criteria: 'Apego a mensajes clave institucionales'
-    },
-    {
-      name: 'Estrategia de crisis',
-      channel: 'Fusión Multimodal',
-      score: 83,
-      criteria: 'Manejo de presión y técnica de bridging'
-    }
-  ]
+// Explicit null is authoritative; an absent alias may use a compatible source.
+const firstScore = (...values: unknown[]) => reportScore(values.find(value => value !== undefined));
+const roundedScore = (...values: unknown[]) => {
+  const value = firstScore(...values);
+  return value === null ? null : Math.round(value);
 };
+const textList = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0) : [];
+const metricText = (value: unknown, suffix = '') => typeof value === 'number' && Number.isFinite(value) ? `${value}${suffix}` : 'no evaluable';
 
 const DEFAULT_ANALYSIS_STEPS: MultimodalAnalysisStep[] = [
   { id: 'content', label: 'Contenido y coherencia de discurso', status: 'done' },
@@ -297,7 +264,29 @@ export const sessionService = {
     try {
       const raw = await this.getRawReport(sessionId);
       if (raw && (raw.status === 'completed' || raw.overallScore !== undefined)) {
-        const full = raw as FullVisumReport;
+        const full = { ...raw } as FullVisumReport;
+        full.overallScore = firstScore(raw.overallScore, raw.puntuacion_global?.score_general);
+        full.bodyContinuity = getBodyContinuity(raw);
+        const posture = getPostureReport(raw);
+        if (posture) {
+          full.metrics = { ...full.metrics, vision: { ...full.metrics?.vision,
+            shoulderStabilityScore: posture.score, bodySwayStd: null, bodyContinuity: full.bodyContinuity,
+          } };
+          if (full.metricsSummary) full.metricsSummary = { ...full.metricsSummary, shoulderStabilityScore: posture.score };
+          if (full.dialogueTurns) full.dialogueTurns = full.dialogueTurns.map(turn => {
+            const measured = turn.visionMetrics;
+            return measured?.bodyContinuity ? { ...turn, visionMetrics: { ...measured,
+              shoulderStabilityScore: reportScore(measured.bodyContinuity.bodyScore),
+            } } : turn;
+          });
+        }
+        full.areaScores = Array.isArray(raw.areaScores) ? raw.areaScores.map(area => ({ ...area, value: reportScore(area.value) }))
+          : Object.entries(raw.puntuacion_global?.areas ?? {}).map(([area, value]) => ({ area, value: reportScore(value) }));
+        full.narrative = {
+          ...raw.narrative,
+          strengths: textList(raw.narrative?.strengths), improvements: textList(raw.narrative?.improvements),
+          crossSignal: typeof raw.narrative?.crossSignal === 'string' ? raw.narrative.crossSignal : '',
+        };
         if (!full.durationSeconds) {
           const d = full.metrics?.audio?.duracionSegundos || (full as any)?.metricsSummary?.durationSeconds;
           if (d) full.durationSeconds = d;
@@ -324,37 +313,34 @@ export const sessionService = {
         const a = m.audio || {};
         const j = m.judge || {};
 
-        const globalScore = Math.round(raw.overallScore ?? p.score_general ?? 75);
+        const globalScore = roundedScore(raw.overallScore, p.score_general);
         
         // Extraer scores de las 4 áreas si están presentes en areaScores
-        const areaMap: Record<string, number> = {};
+        const areaMap: Record<string, number | null> = {};
         if (raw.areaScores && Array.isArray(raw.areaScores)) {
           raw.areaScores.forEach((as) => {
             areaMap[as.area] = as.value;
           });
         }
 
-        const nonVerbalScore = Math.round(areaMap['expression'] ?? p.score_comunicacion_no_verbal ?? 70);
-        const verbalScore = Math.round(areaMap['voice'] ?? p.score_comunicacion_verbal ?? 80);
-        const coherenceScore = Math.round(areaMap['coherence'] ?? (j as any)?.key_message_adherence_score ?? 85);
-        const crisisScore = Math.round(areaMap['empathy'] ?? p.score_estrategia_crisis ?? 80);
+        const nonVerbalScore = roundedScore(areaMap['expression'], p.areas?.expression, p.score_comunicacion_no_verbal);
+        const verbalScore = roundedScore(areaMap['voice'], p.areas?.voice, p.score_comunicacion_verbal);
+        const coherenceScore = roundedScore(areaMap['coherence'], p.areas?.coherence, p.score_estrategia_crisis);
+        const crisisScore = roundedScore(areaMap['empathy'], p.areas?.empathy, p.score_empatia);
 
         // Fortalezas y mejoras desde narrative o judge
         const narrative = (raw.narrative || {}) as { strengths?: string[]; improvements?: string[]; crossSignal?: string };
-        const strengths = narrative.strengths && narrative.strengths.length > 0
-          ? narrative.strengths
-          : ((j as any)?.strengths || INITIAL_REPORT.goodAspects);
-        const improvements = narrative.improvements && narrative.improvements.length > 0
-          ? narrative.improvements
-          : ((j as any)?.weaknesses || INITIAL_REPORT.improveAspects);
-        const crossSignalQuote = narrative.crossSignal || (j as any)?.executive_summary || INITIAL_REPORT.crossSignalQuote;
+        const strengths = Array.isArray(narrative.strengths) ? textList(narrative.strengths) : textList((j as any)?.strengths);
+        const improvements = Array.isArray(narrative.improvements) ? textList(narrative.improvements) : textList((j as any)?.weaknesses);
+        const crossSignalQuote = narrative.crossSignal || (j as any)?.executive_summary || '';
 
         // Métricas visuales legibles
-        const eyePct = (v as any)?.eyeContactPct ?? (v as any)?.eye_contact_percentage ?? 30;
-        const postureScore = (v as any)?.shoulderStabilityScore ?? (v as any)?.average_posture_score ?? 91;
-        const wpmVal = (a as any)?.wpmGlobal ?? (a as any)?.wpm ?? 128;
-        const fillersCount = (a as any)?.fillerWordsCount ?? (a as any)?.fillers_count ?? ((a as any)?.muletillasDetectadas?.length || 0);
-        const pausesCount = (a as any)?.pausasProlongadas ?? (a as any)?.silence_pauses ?? 0;
+        const eyePct = firstScore((v as any)?.eyeContactPct, (v as any)?.eye_contact_percentage);
+        const posture = getPostureReport(raw);
+        const postureScore = posture ? posture.score : firstScore((v as any)?.shoulderStabilityScore, (v as any)?.average_posture_score);
+        const wpmVal = (a as any)?.wpmGlobal ?? (a as any)?.wpm;
+        const fillersCount = (a as any)?.fillerWordsCount ?? (a as any)?.fillers_count ?? (a as any)?.muletillasDetectadas?.length;
+        const pausesCount = (a as any)?.pausasProlongadas ?? (a as any)?.silence_pauses;
         const durationSecs = Number((a as any)?.duracionSegundos ?? (a as any)?.duracion_segundos ?? (raw as any)?.durationSeconds ?? 0);
 
         return {
@@ -364,8 +350,10 @@ export const sessionService = {
             ? new Date(raw.generatedAt).toLocaleString('es-CL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
             : raw.processed_at
             ? new Date(raw.processed_at).toLocaleString('es-CL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
-            : new Date().toLocaleString('es-CL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }),
+            : '',
           globalScore,
+          bodyContinuity: getBodyContinuity(raw),
+          scoringAvailability: raw.scoringAvailability,
           goodAspects: strengths,
           improveAspects: improvements,
           crossSignalQuote,
@@ -376,13 +364,13 @@ export const sessionService = {
               name: 'Imagen / no verbal',
               channel: 'MediaPipe Vision',
               score: nonVerbalScore,
-              criteria: `Contacto visual: ${eyePct}% · Estabilidad: ${postureScore}%`
+              criteria: `Contacto visual: ${metricText(eyePct, '%')} · Postura: ${metricText(postureScore, '%')}`
             },
             {
               name: 'Voz / prosodia',
               channel: 'Acústica Parakeet',
               score: verbalScore,
-              criteria: `Velocidad: ${wpmVal} WPM · Muletillas: ${fillersCount} · Pausas: ${pausesCount}`
+              criteria: `Velocidad: ${metricText(wpmVal, ' WPM')} · Muletillas: ${metricText(fillersCount)} · Pausas: ${metricText(pausesCount)}`
             },
             {
               name: 'Contenido y discurso',

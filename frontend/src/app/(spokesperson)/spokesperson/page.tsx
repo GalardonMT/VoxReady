@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { HomePracticeView, VoceroScreen } from '../../../components/spokesperson/HomePracticeView';
 import { ScenarioCatalog } from '../../../components/spokesperson/ScenarioCatalog';
 import { TechConsentView } from '../../../components/spokesperson/TechConsentView';
+import { BodyCalibrationView } from '../../../components/spokesperson/BodyCalibrationView';
 import { LiveSessionView } from '../../../components/spokesperson/LiveSessionView';
 import { AnalyzingView } from '../../../components/spokesperson/AnalyzingView';
 import { CoachReportView } from '../../../components/spokesperson/CoachReportView';
@@ -170,7 +171,21 @@ function SpokespersonContent() {
                   clientId: user.clientId
                 });
               }
-              setVoceroScreen('u4');
+              setVoceroScreen(activeSession?.bodyCalibration?.required ? 'body' : 'u4');
+            }}
+          />
+        )}
+        {voceroScreen === 'body' && activeSession && (
+          <BodyCalibrationView
+            setup={activeSession}
+            onReviewConsent={(setup) => {
+              setSelectedSession({ setup, userId: user.userId, clientId: user.clientId });
+              setVoceroScreen('u3');
+            }}
+            onBegin={() => setVoceroScreen('u4')}
+            onCancel={() => {
+              setSelectedSession(null);
+              handleVoceroNavigate('u2');
             }}
           />
         )}

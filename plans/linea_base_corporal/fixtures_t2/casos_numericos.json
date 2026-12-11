@@ -1,0 +1,52 @@
+{
+  "exampleOnly": true,
+  "warning": "Synthetic fixtures; no instrument noise or scoring parameter is validated for production.",
+  "policy": {
+    "id": "synthetic-contract-example",
+    "instrumentNoiseFloorDeg": 2,
+    "maxGapMs": 1500,
+    "minEventMs": 3000,
+    "minimumCoverage": 0.7,
+    "minimumObservedMs": 5000
+  },
+  "baseline": {
+    "medianComfortable": 12,
+    "madComfortable": 0.1,
+    "speakingP05": 11,
+    "speakingP95": 13,
+    "expectedLower": 9,
+    "expectedUpper": 15
+  },
+  "cases": [
+    {
+      "id": "stable_personal_asymmetry",
+      "windowMs": 10000,
+      "samples": [[0,12],[1000,12],[2000,12],[3000,12],[4000,12],[5000,12],[6000,12],[7000,12],[8000,12],[9000,12],[10000,12]],
+      "expected": {"comparableObservedMs":10000,"sustainedOutsideObservedMs":0,"score":100}
+    },
+    {
+      "id": "brief_two_second_gesture",
+      "windowMs": 10000,
+      "samples": [[0,12],[1000,12],[2000,12],[3000,20],[4000,20],[5000,20],[6000,12],[7000,12],[8000,12],[9000,12],[10000,12]],
+      "expected": {"comparableObservedMs":10000,"sustainedOutsideObservedMs":0,"score":100}
+    },
+    {
+      "id": "sustained_five_seconds",
+      "windowMs": 10000,
+      "samples": [[0,12],[1000,12],[2000,20],[3000,20],[4000,20],[5000,20],[6000,20],[7000,20],[8000,12],[9000,12],[10000,12]],
+      "expected": {"comparableObservedMs":10000,"sustainedOutsideObservedMs":5000,"score":50}
+    },
+    {
+      "id": "gap_does_not_bridge_events",
+      "windowMs": 10000,
+      "samples": [[0,20],[1000,20],[2000,20],[6000,20],[7000,20],[8000,20],[9000,12],[10000,12]],
+      "expected": {"comparableObservedMs":6000,"sustainedOutsideObservedMs":0,"score":null}
+    },
+    {
+      "id": "no_measurement",
+      "windowMs": 10000,
+      "samples": [[0,null],[1000,null],[2000,null],[3000,null],[4000,null],[5000,null],[6000,null],[7000,null],[8000,null],[9000,null],[10000,null]],
+      "expected": {"comparableObservedMs":0,"sustainedOutsideObservedMs":0,"score":null}
+    }
+  ]
+}

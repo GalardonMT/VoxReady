@@ -7,6 +7,8 @@ import { sessionService } from '../../services/sessionService';
 import { CoachReport } from '../../types/api';
 import { RecordingVideoPlayer } from './RecordingVideoPlayer';
 import { SpokespersonLoadingView } from './SpokespersonLoadingView';
+import { PostureReportCard } from './PostureReportCard';
+import { getPostureReport } from '../../services/postureReportModel';
 
 interface CoachReportViewProps {
   onNavigate: (screen: VoceroScreen, extra?: string) => void;
@@ -45,8 +47,10 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
   }, [sessionId, retryNonce]);
 
   const activeSessionId = report?.sessionId || sessionId;
-  const audioMetrics = (report?.metrics as any)?.audio;
-  const expectedDuration = report?.durationSeconds || audioMetrics?.duracionSegundos || audioMetrics?.duracion_segundos;
+  const audioMetrics = report?.metrics?.audio;
+  const durationValue = report?.durationSeconds || (audioMetrics && typeof audioMetrics === 'object'
+    ? (audioMetrics as Record<string, unknown>).duracionSegundos ?? (audioMetrics as Record<string, unknown>).duracion_segundos : undefined);
+  const expectedDuration = typeof durationValue === 'number' && Number.isFinite(durationValue) ? durationValue : undefined;
 
   const handleOpenVideo = async () => {
     setShowVideoModal(true);
@@ -87,29 +91,20 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
     }
   };
 
-  const globalScore = report?.globalScore ?? 75;
-  const goodItems = report?.goodAspects && report.goodAspects.length > 0 ? report.goodAspects : d.goodItems;
-  const improveItems = report?.improveAspects && report.improveAspects.length > 0 ? report.improveAspects : d.improveItems;
-  const quote = report?.crossSignalQuote || d.quote;
-
-  const areaScores = report?.areas && report.areas.length === 4
-    ? [
-        { name: d.areas[0], score: report.areas[0].score, icon: '👁️', channel: report.areas[0].criteria || 'MediaPipe Vision' },
-        { name: d.areas[1], score: report.areas[1].score, icon: '🎙️', channel: report.areas[1].criteria || 'Voz / Parakeet' },
-        { name: d.areas[2], score: report.areas[2].score, icon: '📄', channel: report.areas[2].criteria || 'Gemini 3.5 Juez' },
-        { name: d.areas[3], score: report.areas[3].score, icon: '🤝', channel: report.areas[3].criteria || 'Control de Crisis' }
-      ]
-    : [
-        { name: d.areas[0], score: 70, icon: '👁️', channel: 'Contacto visual: 30% · Estabilidad: 91%' },
-        { name: d.areas[1], score: 80, icon: '🎙️', channel: '128 WPM · 2 muletillas' },
-        { name: d.areas[2], score: 85, icon: '📄', channel: 'Apego a mensajes clave institucionales' },
-        { name: d.areas[3], score: 80, icon: '🤝', channel: 'Técnica puente detectada' }
-      ];
-
-  const getScoreColor = (sc: number) => {
-    if (sc >= 75) return '#10b981'; // Verde sobresaliente
-    if (sc >= 50) return '#f59e0b'; // Amarillo aceptable
-    return '#ef4444'; // Rojo crítico
+  const globalScore = report?.globalScore ?? null;
+  const goodItems = report?.goodAspects ?? [];
+  const improveItems = report?.improveAspects ?? [];
+  const quote = report?.crossSignalQuote || 'No hay una observación general disponible para esta sesión.';
+  const areaScores = d.areas.map((name, index) => ({
+    name, score: report?.areas[index]?.score ?? null,
+    icon: ['👁️', '🎙️', '📄', '🤝'][index],
+    channel: report?.areas[index]?.criteria || 'Sin información suficiente para evaluar esta área.'
+  }));
+  const getScoreColor = (score: number | null) => {
+    if (score == null || !Number.isFinite(score)) return 'var(--muted)';
+    if (score >= 75) return '#10b981';
+    if (score >= 50) return '#f59e0b';
+    return '#ef4444';
   };
 
   if (loading) {
@@ -154,8 +149,7 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
               {d.globalL}
             </div>
             <div style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '2px' }}>
-              Sesión: <code style={{ color: 'var(--accent2)', fontWeight: 600 }}>{sessionId}</code>
-              {report?.date ? ` · Evaluada el ${report.date}` : ''} · Inferencia multimodal Gemini, Parakeet & MediaPipe
+              {report.scenarioName}{report.date ? ` · Evaluada el ${report.date}` : ''}
             </div>
           </div>
 
@@ -163,16 +157,16 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
             <div style={{ textAlign: 'center' }}>
               <div
                 style={{
-                  fontSize: '38px',
+                  fontSize: globalScore === null ? '23px' : '38px',
                   fontWeight: 900,
                   color: getScoreColor(globalScore),
                   lineHeight: 1
                 }}
               >
-                {globalScore}
+                {globalScore ?? 'No evaluable'}
               </div>
               <div style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 600, marginTop: '2px' }}>
-                / 100 PUNTOS
+                {globalScore === null ? 'Sin información suficiente' : '/ 100 PUNTOS'}
               </div>
             </div>
             <div
@@ -183,12 +177,12 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
                 letterSpacing: '0.5px',
                 padding: '4px 10px',
                 borderRadius: '6px',
-                background: globalScore >= 75 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                background: globalScore === null ? 'var(--soft)' : globalScore >= 75 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
                 color: getScoreColor(globalScore),
                 border: `1px solid ${getScoreColor(globalScore)}40`
               }}
             >
-              {globalScore >= 75 ? 'Sobresaliente' : globalScore >= 50 ? 'Aceptable' : 'Crítico'}
+              {globalScore === null ? 'No evaluable' : globalScore >= 75 ? 'Sobresaliente' : globalScore >= 50 ? 'Aceptable' : 'Crítico'}
             </div>
           </div>
         </div>
@@ -207,7 +201,7 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
           }}
         >
           <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 700, color: 'var(--muted)', marginBottom: '4px' }}>
-            Dictamen del Juez de Crisis (Gemini 3.5 Flash Lite):
+            Resumen de tu práctica
           </div>
           “{quote}”
         </div>
@@ -215,6 +209,7 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
         {/* What went well */}
         <div className="label">{d.good}</div>
         <ul style={{ paddingLeft: '20px', marginBottom: '16px', fontSize: '13px', color: 'var(--ink)' }}>
+          {goodItems.length === 0 && <li>No hay fortalezas registradas para esta sesión.</li>}
           {goodItems.map((item, idx) => (
             <li key={idx} style={{ marginBottom: '5px' }}>{item}</li>
           ))}
@@ -223,11 +218,14 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
         {/* What to improve */}
         <div className="label">{d.improve}</div>
         <ul style={{ paddingLeft: '20px', marginBottom: '16px', fontSize: '13px', color: 'var(--ink)' }}>
+          {improveItems.length === 0 && <li>No hay recomendaciones registradas para esta sesión.</li>}
           {improveItems.map((item, idx) => (
             <li key={idx} style={{ marginBottom: '5px' }}>{item}</li>
           ))}
         </ul>
       </div>
+
+      <PostureReportCard posture={getPostureReport(report)} />
 
       {/* Detail by area */}
       <div className="label">{d.detail}</div>
@@ -239,20 +237,20 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
                 {area.icon} {area.name}
               </span>
               <span className="sc" style={{ fontSize: '16px', fontWeight: 800, color: getScoreColor(area.score) }}>
-                {area.score}%
+                {area.score === null ? 'No evaluable' : `${area.score} / 100`}
               </span>
             </div>
-            <div className="meter" style={{ height: '8px', marginBottom: '8px', background: 'var(--soft)', borderRadius: '999px', overflow: 'hidden' }}>
+            {area.score !== null && <div className="meter" style={{ height: '8px', marginBottom: '8px', background: 'var(--soft)', borderRadius: '999px', overflow: 'hidden' }}>
               <i
                 style={{
                   display: 'block',
                   height: '100%',
-                  width: `${area.score}%`,
+                  width: `${area.score === null ? 'No evaluable' : `${area.score} / 100`}`,
                   background: getScoreColor(area.score),
                   borderRadius: '999px'
                 }}
               />
-            </div>
+            </div>}
             <div style={{ fontSize: '11px', color: 'var(--muted)', lineHeight: 1.4 }}>
               {area.channel}
             </div>

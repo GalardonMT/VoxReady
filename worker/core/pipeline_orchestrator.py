@@ -8,6 +8,7 @@ import shutil
 import logging
 import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import List, Dict, Any, Optional
 
 import requests
@@ -303,6 +304,7 @@ def split_media(
     *,
     extract_audio: bool = True,
     video_duration_sec: Optional[float] = None,
+    personal_body: bool = False,
 ):
     """
     Extrae audio PCM 16kHz (si extract_audio=True) y fotogramas con FPS adaptativo:
@@ -343,6 +345,14 @@ def split_media(
         "ffmpeg", "-nostdin", "-y", "-i", video_path,
         "-vf", f"fps={adaptive_fps}", "-q:v", "2", os.path.join(frames_dir, "frame_%05d.jpg")
     ]
+    if personal_body:
+        # Select source frames without synthesizing a constant-rate timeline.
+        cmd_frames = [
+            'ffmpeg', '-nostdin', '-y', '-i', video_path, '-vf',
+            f"select='isnan(prev_selected_t)+gte(t-prev_selected_t,{1 / adaptive_fps})',"
+            "showinfo=checksum=0,scale=640:480:force_original_aspect_ratio=decrease:force_divisible_by=2",
+            '-fps_mode', 'vfr', '-q:v', '8', os.path.join(frames_dir, 'frame_%05d.jpg'),
+        ]
     res_frames = subprocess.run(
         cmd_frames,
         stdin=subprocess.DEVNULL,
@@ -355,6 +365,16 @@ def split_media(
         raise RuntimeError(f"FFmpeg no pudo extraer fotogramas del video: {res_frames.stderr[:200]}")
 
     frame_files = sorted(glob.glob(os.path.join(frames_dir, "*.jpg")))
+    timestamps = {}
+    if personal_body:
+        for match in re.finditer(r'\bn:\s*(\d+).*?\bpts_time:([0-9.eE+-]+)', res_frames.stderr or ''):
+            timestamp = float(match.group(2))
+            if timestamp >= 0 and timestamp < float('inf'):
+                timestamps[f'frame_{int(match.group(1)) + 1:05d}.jpg'] = round(timestamp * 1000)
+        source_sizes = set(re.findall(r'\bs:(\d+x\d+)\b', res_frames.stderr or ''))
+        if len(source_sizes) > 1:
+            # A resize to the transport dimensions must not conceal a camera/resolution change.
+            timestamps.clear()
     logger.info(f"Fotogramas extraídos a {adaptive_fps} FPS: {len(frame_files)}")
 
     if not frame_files:
@@ -364,6 +384,11 @@ def split_media(
         indices = [int(i * (len(frame_files) - 1) / (max_frames - 1)) for i in range(max_frames)]
         frame_files = [frame_files[idx] for idx in indices]
         logger.info(f"Muestreados uniformemente {len(frame_files)} fotogramas representativos para MediaPipe.")
+
+    if personal_body:
+        with open(os.path.join(session_tmp_dir, 'frame_timestamps_ms.json'), 'w', encoding='utf-8') as manifest:
+            json.dump({Path(path).name: timestamps[Path(path).name] for path in frame_files
+                       if Path(path).name in timestamps}, manifest)
 
     return audio_path, frame_files
 
@@ -544,6 +569,7 @@ def process_session_pipeline(
             session_tmp_dir,
             extract_audio=need_master_audio,
             video_duration_sec=master_video_duration,
+            personal_body=db_metadata.get('body_reference') is not None,
         )
 
         # 2.1 Segmentar audio por preguntas (turns legacy) solo si no hay dbo.session_turn
@@ -554,7 +580,53 @@ def process_session_pipeline(
 
         # 3. Análisis de Imagen (MediaPipe en ca-vision-service por lotes de 60)
         logger.info(f"Enviando {len(frame_files)} fotogramas a ca-vision-service en lotes...")
-        vision_metrics = analyze_vision(frame_files)
+        personal_binding = db_metadata.get('body_reference')
+        try:
+            vision_metrics = analyze_vision(frame_files)
+        except Exception:
+            if personal_binding is None:
+                raise
+            # A failed visual channel must not fabricate posture or block verbal analysis.
+            vision_metrics = {'summary': {}, 'frame_details': []}
+        if personal_binding is not None:
+            try:
+                from core.body_analysis import analyze_personal_body
+            except ImportError:
+                from worker.core.body_analysis import analyze_personal_body
+            with open(os.path.join(session_tmp_dir, 'frame_timestamps_ms.json'), encoding='utf-8') as manifest:
+                frame_timestamps = json.load(manifest)
+            body_continuity = analyze_personal_body(
+                frame_files, frame_timestamps, personal_binding,
+                round(master_video_duration * 1000) if master_video_duration else None,
+                db_turns or turns or [],
+            )
+            vision_metrics['body_continuity'] = body_continuity
+            summary = vision_metrics.get('summary') or vision_metrics.get('visum_summary') or {}
+            summary['body_continuity'] = body_continuity
+            summary['shoulder_stability_score'] = body_continuity['global']['bodyScore']
+            summary['body_sway_std'] = None
+            details = vision_metrics.get('frame_details') or []
+            for detail in details:
+                detail['shoulder_slope'] = None
+                detail['posture_stability_score'] = None
+                detail['torso_center_x'] = None
+                name = detail.get('frame_name', '')
+                if name in frame_timestamps:
+                    detail['timestampMs'] = frame_timestamps[name]
+            summary['visual_availability'] = {
+                'eye_contact': any(d.get('face_detected') is True for d in details),
+                'gesticulation': any(d.get('pose_detected') is True for d in details),
+            }
+            faces = [d for d in details if d.get('face_detected') is True]
+            poses = [d for d in details if d.get('pose_detected') is True]
+            summary['eye_contact_pct'] = 100 * sum(bool(d.get('eye_contact')) for d in faces) / len(faces) if faces else None
+            for metric, flag in (('hands_visible_pct', 'hands_visible'), ('hands_active_pct', 'hands_active')):
+                summary[metric] = 100 * sum(bool(d.get(flag)) for d in poses) / len(poses) if poses else None
+            vision_metrics['summary'] = summary
+            vision_metrics['visum_summary'] = summary
+            for alias in ('average_posture_score', 'posture_stability_score', 'shoulder_stability_score'):
+                vision_metrics[alias] = body_continuity['global']['bodyScore']
+            vision_metrics['body_sway_std'] = None
 
         # 4. Análisis de Audio y Transcripción ASR (consolidación por turnos o modo legacy)
         riva_key = NVIDIA_API_KEY or os.getenv("NVIDIA_API_KEY") or get_secret("NVIDIA_API_KEY") or get_secret("nvidia-api-key") or ""
@@ -846,7 +918,10 @@ def process_session_pipeline(
 
         # 6. Fusión Multivariable y Puntuaciones por Área (Rúbrica Ponderada)
         vision_summary = vision_metrics.get("summary") or vision_metrics
-        if any(k in vision_summary for k in ["hands_visible_pct", "body_sway_std", "shoulder_stability_score"]):
+        if personal_binding is not None:
+            expression_eval = calculate_expression_area_score(vision_summary)
+            score_visual = expression_eval['score']
+        elif any(k in vision_summary for k in ["hands_visible_pct", "body_sway_std", "shoulder_stability_score"]):
             expression_eval = calculate_expression_area_score(vision_summary)
             score_visual = float(expression_eval["score"])
         else:
@@ -856,8 +931,8 @@ def process_session_pipeline(
 
         # Empatía balanceada (60% verbal / reconocimiento del afectado + 40% no verbal)
         rec_afectados = reporte_juez.reconocimiento_afectados or {}
-        victim_level = rec_afectados.get("nivel", 3) if isinstance(rec_afectados, dict) else 3
-        score_empatia = compute_empathy_score(score_visual, victim_level)
+        victim_level = rec_afectados.get("nivel", None if personal_binding is not None else 3) if isinstance(rec_afectados, dict) else (None if personal_binding is not None else 3)
+        score_empatia = compute_empathy_score(score_visual, victim_level) if personal_binding is None else None
 
         # Ponderación general usando pesos dinámicos de rúbrica
         w_expr = rubric_cfg.area_weights.get("expression", WEIGHT_EXPRESSION)
@@ -865,19 +940,29 @@ def process_session_pipeline(
         w_coherence = rubric_cfg.area_weights.get("coherence", WEIGHT_COHERENCE)
         w_empathy = rubric_cfg.area_weights.get("empathy", WEIGHT_EMPATHY)
 
-        score_global = round(
-            (score_visual * w_expr) +
-            (score_verbal * w_voice) +
-            (score_estrategico * w_coherence) +
-            (score_empatia * w_empathy),
-            1
-        )
+        if personal_binding is not None:
+            try:
+                from core.body_scoring import calculate_personal_scores
+            except ImportError:
+                from worker.core.body_scoring import calculate_personal_scores
+            personal_scores = calculate_personal_scores(vision_summary, score_verbal, score_estrategico, victim_level,
+                {'expression': w_expr, 'voice': w_voice, 'coherence': w_coherence, 'empathy': w_empathy})
+            score_visual, score_empatia = personal_scores['expression'], personal_scores['empathy']
+            score_global = personal_scores['global']
+        else:
+            score_global = round(
+                (score_visual * w_expr) +
+                (score_verbal * w_voice) +
+                (score_estrategico * w_coherence) +
+                (score_empatia * w_empathy),
+                1,
+            )
 
         area_scores_map = {
-            "expression": int(round(score_visual)),
+            "expression": int(round(score_visual)) if score_visual is not None else None,
             "voice": int(round(score_verbal)),
             "coherence": int(round(score_estrategico)),
-            "empathy": int(round(score_empatia)),
+            "empathy": int(round(score_empatia)) if score_empatia is not None else None,
         }
 
         # Cálculo de Gobernanza Nivel 2 y Auditoría Humana
@@ -926,6 +1011,7 @@ def process_session_pipeline(
                 "shoulder_stability_score": posture_val,
                 "body_sway_std": sway_val,
                 "victim_level": victim_level,
+                **({'body_continuity': body_continuity} if personal_binding is not None else {}),
             },
             rubric_cfg=rubric_cfg,
         )
@@ -980,6 +1066,9 @@ def process_session_pipeline(
             }
         }
         consolidated_intermediate['rubric_descriptors'] = rubric_cfg.descriptors
+        if personal_binding is not None:
+            consolidated_intermediate['body_continuity'] = body_continuity
+            consolidated_intermediate['scoringAvailability'] = personal_scores
         visum_narrative = generate_visum_report(
             client=client_visum,
             model_name=LLM_MODEL,
@@ -1002,7 +1091,7 @@ def process_session_pipeline(
             report_id=None,
             processed_at=processed_at_iso,
             recording_url=video_blob_url,
-            overall_score=int(round(score_global)),
+            overall_score=int(round(score_global)) if score_global is not None else None,
             area_scores=area_scores_map,
             visum_narrative=visum_narrative,
             vision_metrics=vision_metrics,
@@ -1015,12 +1104,15 @@ def process_session_pipeline(
             master_duration_seconds=evidence_duration,
         )
         cleaned_report["recordingEvidence"] = recording_evidence
+        if personal_binding is not None:
+            cleaned_report['bodyContinuity'] = body_continuity
+            cleaned_report['scoringAvailability'] = personal_scores
 
         if db_svc and resolved_rubric_id:
             try:
                 report_id = db_svc.finalize_session_analysis(
                     session_id=internal_session_id,
-                    overall_score=int(round(score_global)),
+                    overall_score=int(round(score_global)) if score_global is not None else None,
                     visum_report=visum_narrative,
                     area_scores=area_scores_map,
                     rubric_version_id=resolved_rubric_id,

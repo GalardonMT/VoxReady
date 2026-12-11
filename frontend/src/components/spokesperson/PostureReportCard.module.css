@@ -1,0 +1,15 @@
+.card { padding: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 20px; color: var(--ink); }
+.card h2 { margin: 0 0 6px; font-size: 19px; line-height: 1.3; }
+.card h3 { margin: 0; font-size: 14px; }
+.card p { margin: 8px 0; font-size: 13px; line-height: 1.6; }
+.heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; margin-bottom: 12px; }
+.score { display: flex; flex-direction: column; gap: 4px; }
+.score strong { font-size: 24px; line-height: 1.25; }
+.score span, .note { color: var(--muted); font-size: 12px; }
+.zones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0; padding: 0; list-style: none; }
+.zones li { background: var(--soft); border: 1px solid var(--line); border-radius: 9px; padding: 14px; min-width: 0; }
+.zoneHeading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.evaluated, .unavailable, .method { font-size: 11px; padding: 3px 7px; border-radius: 5px; background: var(--panel); color: var(--ink); }
+.zoneScore { display: block; font-size: 18px; margin-top: 10px; }
+.method { display: inline-block; border: 1px solid var(--line); }
+@media (max-width: 650px) { .zones { grid-template-columns: 1fr; } .card { padding: 18px; } }

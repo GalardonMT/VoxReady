@@ -1,6 +1,7 @@
 """Catálogo por empresa y sesiones persistentes; conserva el contrato público."""
 from datetime import datetime, timezone
 import hashlib
+import os
 import uuid
 
 from fastapi import HTTPException
@@ -94,12 +95,13 @@ def scenario_detail(connection_string, claims, scenario_id):
         return detail
 
 
-def owned_session(cursor, profile, session_id):
+def owned_session(cursor, profile, session_id, *, lock=False):
     try:
         internal_id = str(uuid.UUID(session_id))
     except ValueError:
         internal_id = None
-    cursor.execute("""SELECT id,scenario_id,status,external_session_id FROM dbo.session
+    hint = " WITH (UPDLOCK,HOLDLOCK)" if lock else ""
+    cursor.execute(f"""SELECT id,scenario_id,status,external_session_id FROM dbo.[session]{hint}
                       WHERE (external_session_id=? OR id=?) AND user_id=? AND client_id=? AND is_deleted=0""",
                    session_id, internal_id, profile['id'], profile['client_id'])
     session = cursor.fetchone()
@@ -188,6 +190,9 @@ def create_session_in_transaction(cursor, profile, scenario_id, language, idempo
     public_id = internal_id
     cursor.execute("""INSERT INTO dbo.session(id,user_id,client_id,scenario_id,language,status,rubric_version_id,external_session_id,idempotency_key)
                       VALUES(?,?,?,?,?,'created',?,?,?)""", internal_id, profile['id'], profile['client_id'], scenario_id, language, rubric[0], public_id, idempotency_key)
+    if os.getenv("BODY_CALIBRATION_ENABLED", "").lower() in ("1", "true"):
+        cursor.execute("UPDATE dbo.[session] SET body_calibration_contract_version='body-reference-v1' WHERE id=?",
+                       internal_id)
     for question in questions:
         cursor.execute('INSERT INTO dbo.session_question(id,session_id,question_id,sequence_no,question_text) VALUES(NEWID(),?,?,?,?)', internal_id, question[0], question[1], question[2])
     response = {'sessionId': public_id, 'session_id': public_id, 'scenarioId': scenario_id,
@@ -207,6 +212,13 @@ def create_session(connection_string, claims, scenario_id, language, idempotency
             cursor, profile, scenario_id, language, idempotency_key,
         )
         return response
+
+
+def recording_retention(cursor, client_id):
+    cursor.execute('SELECT TOP 1 version_label,keep,term_days FROM dbo.retention_policy WHERE client_id=? AND is_current=1 ORDER BY effective_from DESC', client_id)
+    policy = cursor.fetchone()
+    return {'version': policy[0] if policy else '1.0', 'keep': policy[1] if policy else 'full_recording',
+            'termDays': policy[2] if policy else 30}
 
 
 def get_session(connection_string, claims, session_id):
@@ -231,10 +243,8 @@ def get_session(connection_string, claims, session_id):
         except ImportError:
             from backend.interview_live.config import get_follow_up_policy
         followup_policy = get_follow_up_policy(raw_difficulty)
-        cursor.execute('SELECT TOP 1 version_label,keep,term_days FROM dbo.retention_policy WHERE client_id=? AND is_current=1 ORDER BY effective_from DESC', profile['client_id'])
-        policy = cursor.fetchone()
         return {'sessionId': session[3] or str(session[0]), 'scenarioId': str(session[1]), 'status': session[2],
                 'difficulty': followup_policy.difficulty,
                 'followUpPolicy': followup_policy.to_payload(),
                 'questions': questions,
-                'retentionPolicy': {'version': policy[0] if policy else '1.0', 'keep': policy[1] if policy else 'full_recording', 'termDays': policy[2] if policy else 30}}
+                'retentionPolicy': recording_retention(cursor, profile['client_id'])}

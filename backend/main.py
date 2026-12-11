@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints, field_validator
 from fastapi import FastAPI, HTTPException, Depends, Header, Query, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 from azure.storage.blob import BlobServiceClient, generate_blob_sas, BlobSasPermissions
 from azure.servicebus import ServiceBusClient, ServiceBusMessage
 import jwt
@@ -33,6 +33,8 @@ import master_dashboard_store
 from schemas.master_dashboard import MasterDashboardResponse
 from schemas.scenario import ScenarioDetailResponse, ScenarioPageResponse
 from labeling_api import create_labeling_router, LabelingProblem
+import body_calibration_api
+import body_calibration_store
 
 # Cargar variables de entorno locales si existen
 try:
@@ -184,6 +186,9 @@ user_directory_router = user_directory.create_router(
 )
 app.include_router(user_directory_router)
 app.include_router(user_directory_router, prefix='/v1')
+app.include_router(body_calibration_api.create_body_calibration_router(
+    verify_token=verify_token, connection_string=lambda: SQL_CONN_STR,
+))
 
 
 # 4. Esquemas de petición
@@ -199,6 +204,8 @@ class ConsentRequest(BaseModel):
     acceptAudioVideoRecording: bool | None = None
     acceptAiEvaluation: bool | None = None
     policyVersion: str | None = "1.0"
+    acceptBodyCalibrationProcessing: StrictBool | None = None
+    bodyCalibrationNoticeVersion: str | None = Field(None, max_length=64)
 
 try:
     from schemas.session import TurnInterval, FinishSessionRequest, WorkerTriggerPayload
@@ -549,7 +556,7 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
                         practiced_at = practiced_utc.isoformat().replace('+00:00', 'Z')
                     else:
                         practiced_at = iso_date
-                    score_val = int(round(float(row[5] or 0)))
+                    score_val = int(round(float(row[5]))) if row[5] is not None else None
                     sessions_list.append({
                         "sessionId": str(row[0]),
                         "session_id": str(row[0]),
@@ -566,6 +573,10 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
                         "overall_score": score_val,
                         "hasReport": bool(row[6] or row[4] == "completed"),
                     })
+                if profile['role'] == 'spokesperson':
+                    contexts = progress_store.load_scoring_contexts(cur, [str(row[6]) for row in rows if row[6]], profile['id'], profile['client_id'])
+                    for session, row in zip(sessions_list, rows):
+                        session.update(contexts.get(str(row[6]), {}))
         except HTTPException:
             raise
         except pyodbc.Error:
@@ -580,7 +591,14 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
 @app.get("/api/sessions/{session_id}")
 def get_session(session_id: str, user: dict = Depends(verify_token)):
     if SQL_CONN_STR:
-        return spokesperson_store.get_session(SQL_CONN_STR, user, session_id)
+        session = spokesperson_store.get_session(SQL_CONN_STR, user, session_id)
+        with master_store.database(SQL_CONN_STR) as cursor:
+            if cursor.execute("SELECT COL_LENGTH(N'dbo.session',N'body_calibration_contract_version')").fetchone()[0] is not None:
+                profile = master_store.resolve_user(cursor, user)
+                owned = spokesperson_store.owned_session(cursor, profile, session_id)
+                session["bodyCalibration"] = body_calibration_store.session_body_configuration(cursor, str(owned[0]))
+                session["bodyCalibration"]["enabled"] = session["bodyCalibration"]["enabled"] and body_calibration_api.enabled()
+        return session
     return {
         "sessionId": session_id,
         "scenarioId": "crisis-voceria-01",
@@ -613,6 +631,18 @@ def get_session(session_id: str, user: dict = Depends(verify_token)):
 @app.post("/v1/sessions/{session_id}/consent")
 @app.post("/api/sessions/{session_id}/consent")
 def grant_consent(session_id: str, payload: ConsentRequest, user: dict = Depends(verify_token)):
+    if payload.acceptBodyCalibrationProcessing is not None or payload.bodyCalibrationNoticeVersion is not None:
+        if not body_calibration_api.enabled():
+            raise HTTPException(404, "La calibración corporal no está disponible.")
+        if (payload.acceptBodyCalibrationProcessing is not True or payload.acceptRecording is not True
+                or payload.acknowledgeDeletion is not True or payload.bodyCalibrationNoticeVersion is None):
+            raise HTTPException(422, "Confirma las condiciones y el aviso de calibración.")
+        consent = body_calibration_store.record_consent(
+            SQL_CONN_STR, user, session_id, policy_version=payload.policyVersion,
+            notice_version=payload.bodyCalibrationNoticeVersion,
+        )
+        return {"sessionId": session_id, "status": "consented", "consentId": consent["bodyCalibrationConsentId"],
+                **consent}
     spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id)
     return {
         "sessionId": session_id,
@@ -655,6 +685,7 @@ def mock_upload(session_id: str):
 def get_upload_sas_url(session_id: str, user: dict = Depends(verify_token)):
     """Genera URL prefirmada temporal para subida directa desde el navegador (PUT)"""
     access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id)
+    _require_body_reference(SQL_CONN_STR, access["id"])
     if access.get('status') != 'created':
         raise HTTPException(status_code=409, detail="La sesión ya no admite una nueva grabación.")
     if not STORAGE_CONN_STR:
@@ -741,6 +772,7 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
     y dispara la inferencia asíncrona en ca-analysis-worker vía HTTP interno (escalado 0 a 1).
     """
     access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id)
+    _require_body_reference(SQL_CONN_STR, access["id"])
     session_uuid = access['id']
     job_id = str(uuid.uuid4())
     rubric_version_id = None
@@ -1127,7 +1159,7 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
     playback_sas_url = _generate_playback_sas_url(session_id)
 
     # 6. Extraer y formatear datos garantizando compatibilidad con contrato OpenAPI
-    overall = final_report.get("overallScore") or final_report.get("puntuacion_global", {}).get("score_general", 75)
+    overall = final_report.get("overallScore") if "overallScore" in final_report else final_report.get("puntuacion_global", {}).get("score_general")
     narrative_obj = final_report.get("narrative") or {}
     visum = narrative_obj.get("visum") or final_report.get("informe_ejecutivo_visum") or {}
 
@@ -1154,8 +1186,8 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
     valid_report_dur = float(raw_report_dur) if raw_report_dur and float(raw_report_dur) >= 1.0 else 0.0
     playback_dur_secs = valid_evidence_dur or valid_report_dur or dur_secs or 0.0
     metrics_summary = {
-        "eyeContactPct": vision_m.get("eyeContactPct", vision_m.get("contacto_visual_porcentaje", 0.0)),
-        "shoulderStabilityScore": vision_m.get("shoulderStabilityScore", vision_m.get("average_posture_score", 0.0)),
+        "eyeContactPct": vision_m.get("eyeContactPct", vision_m.get("contacto_visual_porcentaje")),
+        "shoulderStabilityScore": vision_m.get("shoulderStabilityScore", vision_m.get("average_posture_score")),
         "wpm": audio_m.get("wpmGlobal", audio_m.get("wpm", 0.0)),
         "fillerWordsCount": len(audio_m.get("muletillasDetectadas", audio_m.get("muletillas_detectadas", []))),
         "fillerWordsDensityPct": audio_m.get("densidadMuletillasPct", audio_m.get("densidad_muletillas_pct", 0.0)),
@@ -1171,7 +1203,9 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
         "sessionId": session_id,
         "session_id": session_id,
         "status": "completed",
-        "overallScore": int(round(overall)),
+        "overallScore": int(round(overall)) if overall is not None else None,
+        "bodyContinuity": final_report.get("bodyContinuity") or vision_m.get("bodyContinuity"),
+        "scoringAvailability": final_report.get("scoringAvailability"),
         "scenarioTitle": final_report.get("scenarioTitle") or scenario_title,
         "generatedAt": final_report.get("processedAt") or final_report.get("processed_at") or final_report.get("generatedAt") or datetime.now(timezone.utc).isoformat(),
         "recordingUrl": playback_sas_url,
@@ -2119,11 +2153,18 @@ try:
 except ImportError:
     from backend.interview_live.router import create_interview_live_router
 
+
+def _require_body_reference(connection_string, session_id):
+    with master_store.database(connection_string) as cursor:
+        if cursor.execute("SELECT COL_LENGTH(N'dbo.session',N'body_calibration_contract_version')").fetchone()[0] is not None:
+            body_calibration_store.require_binding(cursor, str(session_id))
+
 app.include_router(
     create_interview_live_router(
         sql_conn_str_getter=lambda: SQL_CONN_STR,
         verify_token_dep=verify_token,
         require_session_access_fn=spokesperson_store.require_session_access,
+        require_body_reference_fn=_require_body_reference,
     )
 )
 

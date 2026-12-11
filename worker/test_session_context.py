@@ -23,6 +23,10 @@ except ImportError:
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from services.db_service import DatabaseService
 
+SESSION_ID = '11111111-1111-4111-8111-111111111111'
+CLIENT_ID = '22222222-2222-4222-8222-222222222222'
+USER_ID = '33333333-3333-4333-8333-333333333333'
+
 
 class Connection:
     def __init__(self, cursor):
@@ -44,9 +48,9 @@ def service_with_cursor(cursor):
     return service
 
 
-def session_row(client_id="client-a", job_rubric="rubric-a"):
+def session_row(client_id=CLIENT_ID, job_rubric="rubric-a"):
     return (
-        "session-internal", client_id, "owner-a", "scenario-a", "rubric-a",
+        SESSION_ID, client_id, USER_ID, "scenario-a", "rubric-a",
         "Escenario A", "Contexto A", "empathetic", "audience-a", "topic-a",
         job_rubric, "session-public",
     )
@@ -54,7 +58,8 @@ def session_row(client_id="client-a", job_rubric="rubric-a"):
 
 def test_context_comes_from_exact_job_session_and_tenant():
     cursor = MagicMock()
-    cursor.fetchone.return_value = session_row()
+    cursor.execute.return_value = cursor
+    cursor.fetchone.side_effect = [session_row(), (None,)]  # Legacy schema has no body marker.
     cursor.fetchall.side_effect = [[("Mensaje A",)], [("Línea roja 1",)], [("area-a", "expression", 25)]]
 
     context = service_with_cursor(cursor).get_session_context("session-public", "job-a")
@@ -67,8 +72,8 @@ def test_context_comes_from_exact_job_session_and_tenant():
     assert "s.is_deleted = 0" in sql
     assert "TOP 1" not in sql
     assert (job_id, public_id, internal_id) == ("job-a", "session-public", None)
-    assert context["client_id"] == "client-a"
-    assert context["user_id"] == "owner-a"
+    assert context["client_id"] == CLIENT_ID
+    assert context["user_id"] == USER_ID
     assert context["scenario"]["scenario_id"] == "scenario-a"
     assert context["scenario"]["key_messages"] == ["Mensaje A"]
     assert context["scenario"]["red_lines"] == ["Línea roja 1"]

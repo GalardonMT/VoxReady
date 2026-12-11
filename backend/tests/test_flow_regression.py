@@ -15,6 +15,50 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import main
 
 
+@pytest.mark.parametrize('enabled', [True, False])
+def test_session_exposes_required_body_gate_even_if_feature_is_disabled(monkeypatch, enabled):
+    monkeypatch.setattr(main, 'SQL_CONN_STR', 'test-db')
+    monkeypatch.setattr(main.spokesperson_store, 'get_session', lambda *args: {'sessionId': 'owned'})
+    cursor = MagicMock()
+    cursor.execute.return_value = cursor
+    cursor.fetchone.return_value = (64,)
+
+    @contextmanager
+    def database(*args):
+        yield cursor
+
+    monkeypatch.setattr(main.master_store, 'database', database)
+    monkeypatch.setattr(main.master_store, 'resolve_user', lambda *args: {'id': 'owner'})
+    monkeypatch.setattr(main.spokesperson_store, 'owned_session', lambda *args: ('owned',))
+    monkeypatch.setattr(main.body_calibration_api, 'enabled', lambda: enabled)
+    monkeypatch.setattr(main.body_calibration_store, 'session_body_configuration', lambda *args: {
+        'required': True, 'enabled': True, 'contractVersion': 'body-reference-v1', 'noticeVersion': 'body-calibration-v1',
+    })
+    session = main.get_session('owned', {'oid': 'owner'})
+    assert session['bodyCalibration']['required'] is True
+    assert session['bodyCalibration']['enabled'] is enabled
+
+
+@pytest.mark.parametrize('score', [0, None])
+def test_report_preserves_zero_or_unavailable_and_body_context(monkeypatch, score):
+    monkeypatch.setattr(main, 'SQL_CONN_STR', '')
+    monkeypatch.setattr(main.spokesperson_store, 'require_session_access', lambda *args, **kwargs: {'id': 'owned'})
+    monkeypatch.setattr(main, '_generate_playback_sas_url', lambda *args: None)
+    monkeypatch.setattr(main, 'STORAGE_CONN_STR', 'test-storage')
+    sdk = MagicMock()
+    blob = sdk.from_connection_string.return_value.get_container_client.return_value.get_blob_client.return_value
+    blob.exists.return_value = True
+    body = {'global': {'bodyScore': None, 'status': 'unavailable'}, 'userExcludedZones': ['torso']}
+    blob.download_blob.return_value.readall.return_value = json.dumps({'overallScore': score,
+        'puntuacion_global': {'score_general': 88}, 'bodyContinuity': body,
+        'scoringAvailability': {'expression': None}, 'metrics': {'vision': {'shoulderStabilityScore': None}}}).encode()
+    monkeypatch.setattr(main, 'BlobServiceClient', sdk)
+    result = main.get_session_report('owned', {})
+    assert result['overallScore'] is score
+    assert result['metricsSummary']['shoulderStabilityScore'] is None
+    assert result['bodyContinuity'] == body and result['scoringAvailability']['expression'] is None
+
+
 @pytest.fixture
 def authorized_session(monkeypatch):
     def allow(_connection_string, _claims, _session_id, *, read_only=False):
@@ -27,9 +71,24 @@ def authorized_session(monkeypatch):
         }
 
     monkeypatch.setattr(main.spokesperson_store, 'require_session_access', allow)
+    # The fixture is a legacy session; required body selections are verified in SQL tests.
+    monkeypatch.setattr(main, '_require_body_reference', lambda *_args: None)
 
 
-def test_dev_auth_contract(monkeypatch):
+@pytest.fixture
+def existing_active_profile(monkeypatch):
+    """Identity-token tests use a preauthorized account instead of a real database."""
+    @contextmanager
+    def database(*args):
+        yield MagicMock()
+
+    monkeypatch.setattr(main.master_store, 'database', database)
+    monkeypatch.setattr(main.master_store, 'resolve_user', lambda *args, **kwargs: {'id': 'test-user'})
+    monkeypatch.setattr(main.user_directory, 'require_active_account', lambda *args: None)
+    monkeypatch.setattr(main.master_store, 'require_active_company', lambda *args: None)
+
+
+def test_dev_auth_contract(monkeypatch, existing_active_profile):
     monkeypatch.setattr(main, 'DEV_AUTH', True)
     monkeypatch.setenv('DEV_AUTH_TEST_EMAIL', 'assigned@example.invalid')
     assert main.verify_token('Bearer dev-token-voxready-dev')['email'] == 'assigned@example.invalid'
@@ -40,7 +99,7 @@ def test_dev_auth_contract(monkeypatch):
     assert error.value.status_code == 401
 
 
-def test_dev_token_preserves_the_preassigned_user_identity(monkeypatch):
+def test_dev_token_preserves_the_preassigned_user_identity(monkeypatch, existing_active_profile):
     monkeypatch.setattr(main, 'DEV_AUTH', True)
     user_id = '00112233-4455-6677-8899-aabbccddeeff'
     claims = main.verify_token(f'Bearer dev-user-{user_id}')
@@ -118,7 +177,7 @@ def test_me_fails_closed_when_database_unavailable(monkeypatch):
     assert error.value.status_code == 503
 
 
-def test_entra_signed_token_and_invalid_signature(monkeypatch):
+def test_entra_signed_token_and_invalid_signature(monkeypatch, existing_active_profile):
     private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     client = SimpleNamespace(get_signing_key_from_jwt=lambda _: SimpleNamespace(key=private.public_key()))
     monkeypatch.setattr(main, '_get_jwks_client', lambda: client)

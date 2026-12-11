@@ -231,6 +231,10 @@ class DatabaseService:
 
     def get_session_context(self, session_id: str, job_id: str) -> Dict[str, Any]:
         """Carga solo la sesion y el job persistidos, con su escenario y rubrica."""
+        try:
+            from services.body_reference import load_session_body_reference
+        except ImportError:
+            from worker.services.body_reference import load_session_body_reference
         if not session_id or not job_id:
             raise ValueError("La sesion y el job son obligatorios.")
         try:
@@ -296,7 +300,11 @@ class DatabaseService:
             """, row[4])
             areas = {area[1]: {"id": str(area[0]), "weight": area[2]}
                      for area in cur.fetchall()}
+            body_reference = load_session_body_reference(
+                cur, session_id=row[0], client_id=row[1], user_id=row[2],
+            )
             return {
+                "body_reference": body_reference,
                 "session_id": str(row[0]),
                 "external_session_id": row[11],
                 "client_id": str(row[1]),
@@ -462,7 +470,7 @@ class DatabaseService:
                 valid_session_uuid,
                 valid_job_uuid,
                 rubric_version_id,
-                int(round(overall_score)),
+                int(round(overall_score)) if overall_score is not None else None,
                 strengths_json,
                 improvements_json,
                 cross_signal,
@@ -470,6 +478,8 @@ class DatabaseService:
 
             # 2. Insertar los 4 puntajes por área en area_score
             for area_key, score_val in area_scores.items():
+                if score_val is None:
+                    continue
                 area_meta = rubric_areas.get(area_key)
                 if area_meta and "id" in area_meta:
                     rubric_area_id = area_meta["id"]

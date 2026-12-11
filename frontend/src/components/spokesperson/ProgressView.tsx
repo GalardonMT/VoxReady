@@ -19,7 +19,9 @@ import {
   calendarDateKey,
   calendarRange,
   isSchedulableDate,
-  localDateKey
+  localDateKey,
+  comparableScoringContexts,
+  scoringMethodLabel
 } from '../../services/progressModel';
 import { SpokespersonLoadingView } from './SpokespersonLoadingView';
 
@@ -105,7 +107,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isHistoryModalOpen]);
 
-  const getScoreBadgeStyle = (score: number) => {
+  const getScoreBadgeStyle = (score: number | null) => {
+    if (score == null || !Number.isFinite(score)) return { bg: 'var(--soft)', text: 'var(--muted)', border: 'var(--line)', label: 'No evaluable' };
     if (score >= 80) {
       return {
         bg: 'rgba(34, 197, 94, 0.15)',
@@ -500,7 +503,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
         <div className="progress-recent-list">
           {progress?.recentSessions.map((session) => (
             <div className="progress-recent-item" key={session.sessionId}>
-              <div><strong>{session.scenarioTitle}</strong><span>{formatDateTime(session.completedAt)} · Puntaje {session.overallScore ?? '—'}</span></div>
+              <div><strong>{session.scenarioTitle}</strong><span>{formatDateTime(session.completedAt)} · Puntaje {session.overallScore ?? 'No evaluable'}</span></div>
               <button type="button" className="btn" onClick={() => onNavigate('u6', session.sessionId)}>Ver informe</button>
             </div>
           ))}
@@ -784,9 +787,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
                           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '12px', color: 'var(--muted)' }}>
                             <span>📅 {formatDateTime(s.createdAt)}</span>
                             <span>•</span>
-                            <span title={s.sessionId}>
-                              ID: <code style={{ fontSize: '11px', color: 'var(--accent)' }}>{s.sessionId.slice(0, 16)}...</code>
-                            </span>
+                            <span>{scoringMethodLabel(s)}</span>
                             <span>•</span>
                             <span style={{ color: 'var(--success)', fontWeight: 600 }}>✓ Completado</span>
                           </div>
@@ -812,7 +813,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
                             }}
                           >
                             <div style={{ fontSize: '17px', fontWeight: 800, lineHeight: 1.1 }}>
-                              {s.overallScore} <span style={{ fontSize: '11px', fontWeight: 500 }}>/ 100</span>
+                              {s.overallScore === null ? 'No evaluable' : <>{s.overallScore} <span style={{ fontSize: '11px', fontWeight: 500 }}>/ 100</span></>}
                             </div>
                             <div style={{ fontSize: '10px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.4px', marginTop: '2px' }}>
                               {badge.label}
@@ -919,20 +920,23 @@ export function ProgressSummary({ progress, loading, error, onRetry, onChooseSce
   if (!progress || progress.trendSessions.length === 0) {
     return <div className="card progress-empty"><div><div className="label">{heading}</div><h3>{emptyMessage || 'Completa tu primera práctica para comenzar a ver tu progreso'}</h3>{onChooseScenario && <p className="legend">Aquí aparecerán las tendencias y la comparación entre tus sesiones completadas.</p>}</div>{onChooseScenario && <button type="button" className="btn pri" onClick={onChooseScenario}>Elegir escenario</button>}</div>;
   }
+  const last = progress.trendSessions.length - 1;
+  const comparableLast = last > 0 && comparableScoringContexts(progress.trendSessions[last - 1], progress.trendSessions[last]);
   return (
     <div className="row" style={{ marginBottom: '18px', alignItems: 'stretch' }}>
       <TrendChart progress={progress} />
       <div className="card" style={{ flex: 1, minWidth: 0 }}>
         <div className="label">AVANCE POR ÁREA</div>
+        {!comparableLast && progress.trendSessions.length > 1 && <p className="legend">Estas sesiones no tienen una evaluación directamente comparable. Revisa sus informes para ver las zonas y el método utilizados.</p>}
         <table className="wf" style={{ marginTop: '10px' }}>
           <thead><tr><th>Área</th><th style={{ textAlign: 'center' }}>Actual</th><th style={{ textAlign: 'center' }}>Cambio</th></tr></thead>
           <tbody>
             {progress.areas.map((area, index) => (
               <tr key={area.areaKey}>
                 <td><i className="progress-area-key" style={{ backgroundColor: colorForArea(area, index) }} />{areaLabel(area.areaKey)}</td>
-                <td style={{ textAlign: 'center', fontWeight: 600 }}>{area.current ?? '—'}</td>
-                <td className={area.change === null || area.change === 0 ? 'change-neutral' : area.change > 0 ? 'change-up' : 'change-down'} style={{ textAlign: 'center', fontWeight: 600 }}>
-                  {area.change === null || area.change === 0 ? '—' : area.change > 0 ? `▲ +${area.change}` : `▼ ${Math.abs(area.change)}`}
+                <td style={{ textAlign: 'center', fontWeight: 600 }}>{area.current ?? 'No evaluable'}</td>
+                <td className={!comparableLast || area.change === null || area.change === 0 ? 'change-neutral' : area.change > 0 ? 'change-up' : 'change-down'} style={{ textAlign: 'center', fontWeight: 600 }}>
+                  {!comparableLast || area.change === null || area.change === 0 ? '—' : area.change > 0 ? `▲ +${area.change}` : `▼ ${Math.abs(area.change)}`}
                 </td>
               </tr>
             ))}
@@ -953,7 +957,12 @@ function TrendChart({ progress }: { progress: ProgressResponse }) {
     let current: string[] = [];
     area.values.forEach((value, index) => {
       if (value === null) { if (current.length) result.push(current); current = []; }
-      else current.push(`${getX(index)},${getY(value)}`);
+      else {
+        if (current.length && !comparableScoringContexts(progress.trendSessions[index - 1], progress.trendSessions[index])) {
+          result.push(current); current = [];
+        }
+        current.push(`${getX(index)},${getY(value)}`);
+      }
     });
     if (current.length) result.push(current);
     return result;
@@ -961,6 +970,7 @@ function TrendChart({ progress }: { progress: ProgressResponse }) {
   return (
     <div className="card" style={{ flex: 1.45, minWidth: 0 }}>
       <div className="label">TENDENCIA DE LAS ÁREAS (ÚLTIMAS {progress.lastN} SESIONES)</div>
+      <p className="legend">Las líneas unen únicamente sesiones con el mismo método y cobertura de evaluación.</p>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', marginTop: '10px' }} role="img" aria-labelledby="progress-chart-title progress-chart-desc">
         <title id="progress-chart-title">Tendencia de puntajes por área</title>
         <desc id="progress-chart-desc">Comparación de {progress.areas.length} áreas en {count} sesiones completadas.</desc>
@@ -971,7 +981,7 @@ function TrendChart({ progress }: { progress: ProgressResponse }) {
             {segments(area).map((points, segmentIndex) => points.length > 1 && <polyline key={segmentIndex} points={points.join(' ')} fill="none" stroke={color} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />)}
             {area.values.map((value, index) => value === null ? null : (
               <circle key={index} cx={getX(index)} cy={getY(value)} r="4" fill={color} tabIndex={0} role="img" aria-label={`${areaLabel(area.areaKey)}, ${progress.trendSessions[index]?.label}, ${progress.trendSessions[index]?.scenarioTitle}, ${formatDate(progress.trendSessions[index]?.completedAt)}, ${value} puntos`}>
-                <title>{areaLabel(area.areaKey)} · {progress.trendSessions[index]?.label} · {formatDate(progress.trendSessions[index]?.completedAt)} · {progress.trendSessions[index]?.scenarioTitle}: {value}</title>
+                <title>{`${areaLabel(area.areaKey)} · ${progress.trendSessions[index]?.label} · ${formatDate(progress.trendSessions[index]?.completedAt)} · ${progress.trendSessions[index]?.scenarioTitle}: ${value}`}</title>
               </circle>
             ))}
           </g>;
@@ -1016,7 +1026,7 @@ function DayPanel({ date, schedules, sessions, overdueBefore, busyId, onEdit, on
           <strong>{session.scenario.title}</strong>
           <small>
             {session.completedAt ? `Hora: ${new Date(session.completedAt).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false })} · ` : ''}
-            Puntaje: {session.report.overallScore ?? '—'}
+            Puntaje: {session.report.overallScore ?? 'No evaluable'}
           </small>
         </div>
         <button type="button" className="btn" onClick={() => onReport(session.sessionId)}>Ver informe</button>

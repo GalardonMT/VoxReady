@@ -416,7 +416,7 @@ export interface RecordingUrlResponse {
 export interface AreaScore {
   name: string;
   channel: string;
-  score: number;
+  score: number | null;
   criteria?: string;
   weight?: string;
 }
@@ -425,7 +425,7 @@ export interface CoachReport {
   sessionId: string;
   scenarioName: string;
   date: string;
-  globalScore: number;
+  globalScore: number | null;
   goodAspects: string[];
   improveAspects: string[];
   crossSignalQuote: string;
@@ -433,6 +433,8 @@ export interface CoachReport {
   metrics?: Record<string, unknown>;
   recordingUrl?: string;
   durationSeconds?: number;
+  bodyContinuity?: BodyContinuity;
+  scoringAvailability?: Record<string, unknown>;
 }
 
 export interface VisumExecutive {
@@ -449,8 +451,8 @@ export interface VisumExecutive {
 }
 
 export interface MetricsSummary {
-  eyeContactPct?: number;
-  shoulderStabilityScore?: number;
+  eyeContactPct?: number | null;
+  shoulderStabilityScore?: number | null;
   wpm?: number;
   fillerWordsCount?: number;
   fillerWordsDensityPct?: number;
@@ -477,10 +479,31 @@ export interface DialogueTurnVoiceMetrics {
 }
 
 export interface DialogueTurnVisionMetrics {
-  eyeContactPct: number;
-  shoulderStabilityScore?: number;
-  handsVisiblePct: number;
+  eyeContactPct: number | null;
+  shoulderStabilityScore?: number | null;
+  handsVisiblePct: number | null;
   framesAnalyzed: number;
+  bodyContinuity?: BodyContinuityWindow;
+}
+
+export interface BodyContinuityWindow {
+  bodyScore: number | null;
+  status: 'valid' | 'partial' | 'unavailable';
+  reason?: string | null;
+  evaluatedZones?: string[];
+  excludedZones?: string[];
+  weightCoverage?: number;
+  zones?: Record<string, { score: number | null; status: 'valid' | 'partial' | 'unavailable'; reason?: string | null; coverage?: number }>;
+}
+export interface BodyContinuity {
+  global: BodyContinuityWindow;
+  turns?: Record<string, BodyContinuityWindow>;
+  userExcludedZones?: string[];
+  referenceId?: string | null;
+  referenceRevision?: number | null;
+  scoringVersion?: string;
+  policyFingerprint?: string;
+  contractVersion?: string;
 }
 
 export interface DialogueTurnReportItem {
@@ -504,7 +527,7 @@ export interface DialogueTurnReportItem {
 export interface FullVisumReport {
   sessionId: string;
   status: string;
-  overallScore: number;
+  overallScore: number | null;
   scenarioTitle?: string;
   generatedAt?: string;
   recordingUrl?: string;
@@ -515,15 +538,18 @@ export interface FullVisumReport {
     crossSignal: string;
     visum?: VisumExecutive;
   };
-  areaScores: { area: string; value: number }[];
+  areaScores: { area: string; value: number | null }[];
+  bodyContinuity?: BodyContinuity;
+  scoringAvailability?: Record<string, unknown>;
   visumExecutive?: VisumExecutive;
   metricsSummary?: MetricsSummary;
   metrics?: {
     vision?: {
-      eyeContactPct?: number;
-      shoulderStabilityScore?: number;
-      bodySwayStd?: number;
-      handsVisiblePct?: number;
+      eyeContactPct?: number | null;
+      shoulderStabilityScore?: number | null;
+      bodySwayStd?: number | null;
+      handsVisiblePct?: number | null;
+      bodyContinuity?: BodyContinuity;
       totalFramesAnalyzed?: number;
       frames_analyzed?: number;
     };
@@ -827,6 +853,12 @@ export interface SessionHistoryItem {
   createdAt: string;
   practicedAt?: string;
   status: string;
-  overallScore: number;
+  overallScore: number | null;
+  scoringMethod?: 'personal' | 'legacy';
+  policyFingerprint?: string | null;
+  bodyReferenceId?: string;
+  scoringComparisonKey?: string;
+  bodyEvaluatedZones?: string[];
+  bodyUserExcludedZones?: string[];
   hasReport: boolean;
 }

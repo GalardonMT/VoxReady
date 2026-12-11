@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
+import json
 
 from fastapi import HTTPException
 import pytest
@@ -18,10 +19,11 @@ CLIENT_ID = "22222222-2222-2222-2222-222222222222"
 class ProgressCursor:
     """Small pyodbc-shaped cursor that serves deterministic result sets."""
 
-    def __init__(self, total, sessions, scores=()):
+    def __init__(self, total, sessions, scores=(), contexts=None):
         self.total = total
         self.sessions = sessions
         self.scores = scores
+        self.contexts = contexts if contexts is not None else [(row[5], '{}') for row in sessions]
         self.executions = []
         self._rows = []
 
@@ -34,6 +36,8 @@ class ProgressCursor:
             self._rows = list(self.sessions)
         elif "FROM dbo.area_score" in normalized:
             self._rows = list(self.scores)
+        elif 'SELECT r.id,p.summary_json' in normalized:
+            self._rows = list(self.contexts)
         else:
             raise AssertionError(f"Unexpected progress query: {normalized}")
         return self
@@ -94,6 +98,35 @@ def test_zero_sessions_returns_empty_progress(monkeypatch):
         "recentSessions": [],
     }
     assert len(cursor.executions) == 2
+
+
+def personal_report(reference='reference-one', coverage=.9, score=80):
+    return json.dumps({'bodyContinuity': {'referenceId': reference, 'policyFingerprint': 'policy',
+        'userExcludedZones': ['torso'], 'global': {'evaluatedZones': ['head', 'shoulders'],
+        'zones': {'head': {'score': score, 'status': 'valid', 'coverage': coverage, 'evaluatedMeasures': ['head.offsetX']}}}},
+        'scoringAvailability': {'areaWeights': {'expression': .25}, 'expressionEvaluation': {'weights': {'body': .3}}}})
+
+
+def test_comparison_key_tracks_reference_and_coverage_but_not_score():
+    first = progress_store.scoring_context(personal_report())
+    assert progress_store.comparable_scoring(first, progress_store.scoring_context(personal_report(score=30)))
+    assert not progress_store.comparable_scoring(first, progress_store.scoring_context(personal_report(reference='new-reference')))
+    assert not progress_store.comparable_scoring(first, progress_store.scoring_context(personal_report(coverage=.7)))
+    assert not progress_store.comparable_scoring(first, {'scoringMethod': 'legacy'})
+    assert not progress_store.comparable_scoring({}, {})
+    assert progress_store.scoring_context('invalid') == {}
+
+
+def test_progress_does_not_present_a_method_or_coverage_change_as_improvement(monkeypatch):
+    cursor = ProgressCursor(2, [session(2), session(1)], [('report-2', 'expression', 90), ('report-1', 'expression', 50)],
+        [('report-2', personal_report(coverage=.8)), ('report-1', personal_report(coverage=.9))])
+    install_database(monkeypatch, cursor)
+    result = progress_store.get_progress('offline', {}, 5)
+    assert result['areas'][0]['current'] == 90 and result['areas'][0]['change'] is None
+    assert result['recentSessions'][0]['scoringMethod'] == 'personal'
+    assert result['trendSessions'][0]['scoringComparisonKey'] != result['trendSessions'][1]['scoringComparisonKey']
+    query, params = cursor.executions[-1]
+    assert 's.user_id=? AND s.client_id=?' in query and params[-2:] == (USER_ID, CLIENT_ID)
 
 
 def test_one_session_has_current_scores_and_null_change(monkeypatch):

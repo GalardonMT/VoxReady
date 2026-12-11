@@ -1,0 +1,75 @@
+{
+  "exampleOnly": true,
+  "purpose": "calibration",
+  "captureId": "22222222-2222-4222-8222-222222222222",
+  "status": "partial",
+  "versions": {
+    "contractVersion": "body-reference-v1",
+    "captureProtocolVersion": "capture-seated-v1",
+    "measurementSchemaVersion": "body-2d-v1",
+    "extractorVersion": "illustrative-not-a-built-extractor",
+    "modelFingerprint": "illustrative-no-model-hash-yet",
+    "qualityPolicyVersion": "quality-draft-v1"
+  },
+  "posture": "seated",
+  "excludedZones": ["torso"],
+  "availableMeasures": ["shoulders.rollDeg"],
+  "measures": {
+    "shoulders.rollDeg": {
+      "status": "observed",
+      "reason": null,
+      "unit": "deg",
+      "comfortable": {
+        "median": 12,
+        "mad": 0.1,
+        "observedMs": 9500,
+        "coverage": 0.95,
+        "sampleCount": 20
+      },
+      "speaking": {
+        "median": 12,
+        "p05": 11,
+        "p95": 13,
+        "observedMs": 24500,
+        "coverage": 0.98,
+        "sampleCount": 50
+      }
+    },
+    "head.rollRelativeDeg": {
+      "status": "unavailable",
+      "reason": "low_confidence",
+      "unit": "deg",
+      "comfortable": null,
+      "speaking": null
+    },
+    "head.offsetX": {
+      "status": "unavailable",
+      "reason": "low_confidence",
+      "unit": "shoulder_width",
+      "comfortable": null,
+      "speaking": null
+    },
+    "head.offsetY": {
+      "status": "unavailable",
+      "reason": "low_confidence",
+      "unit": "shoulder_width",
+      "comfortable": null,
+      "speaking": null
+    },
+    "torso.rollDeg": {
+      "status": "unavailable",
+      "reason": "user_excluded",
+      "unit": "deg",
+      "comfortable": null,
+      "speaking": null
+    }
+  },
+  "quality": {
+    "evaluatedZones": ["shoulders"],
+    "zoneWeightCoverage": 0.3333333333333333,
+    "timelineSource": "client_monotonic_not_attested"
+  },
+  "score": null,
+  "evaluationReceipt": "EXAMPLE-NOT-A-VALID-RECEIPT",
+  "expiresAt": "2026-12-10T17:10:00Z"
+}

@@ -23,6 +23,7 @@ from microlesson_assignment_migration import ASSIGNMENT_SCHEMA_STEPS, verify_ass
 from metrics_migration import migrate as migrate_metrics, verify as verify_metrics
 from rubric_migration import migrate as migrate_rubric, verify as verify_rubric
 from labeling_migration import migrate as migrate_labeling, verify as verify_labeling
+from body_calibration_migration import migrate as migrate_body_calibration, verify as verify_body_calibration
 from seed_master_topics import connect, SeedError, SCENARIO_QUESTION_DDL, verify_link_schema
 
 REQUIRED = {
@@ -296,8 +297,10 @@ def main(argv=None):
             migrate_rubric(cursor)
             migrate_metrics(cursor)
             migrate_labeling(cursor)
+            migrate_body_calibration(cursor)
         verify(cursor)
         verify_labeling(cursor, SeedError)
+        verify_body_calibration(cursor)
         if args.verify_only:
             connection.rollback()
         else:

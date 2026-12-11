@@ -1,5 +1,7 @@
 """Read model for the authenticated spokesperson's progress screen."""
 from datetime import datetime, timezone
+import hashlib
+import json
 
 from fastapi import HTTPException
 
@@ -58,6 +60,61 @@ def _score(value):
     if value is None:
         return None
     return int(round(float(value)))
+
+
+def scoring_context(raw):
+    """Only a stored report can establish method/coverage comparability."""
+    try:
+        report = json.loads(raw) if isinstance(raw, str) and len(raw) <= 1048576 else None
+        if not isinstance(report, dict):
+            return {}
+        body = report.get('bodyContinuity') or ((report.get('metrics') or {}).get('vision') or {}).get('bodyContinuity')
+        if body is None:
+            return {'scoringMethod': 'legacy'}
+        if not isinstance(body, dict):
+            return {}
+        window = body.get('global') or {}
+        context = {'scoringMethod': 'personal', 'policyFingerprint': body.get('policyFingerprint'),
+                   'bodyReferenceId': body.get('referenceId'), 'bodyEvaluatedZones': sorted(window.get('evaluatedZones', [])),
+                   'bodyUserExcludedZones': sorted(body.get('userExcludedZones', []))}
+        if body.get('policyFingerprint') and body.get('referenceId'):
+            comparison = {**context, 'zones': window.get('zones'), 'scoring': report.get('scoringAvailability')}
+            # The scalar scores are outcomes, not comparison prerequisites.
+            scoring = comparison.get('scoring') or {}
+            comparison['scoring'] = {'areaWeights': scoring.get('areaWeights'),
+                                     'expressionWeights': (scoring.get('expressionEvaluation') or {}).get('weights')}
+            comparison['zones'] = {key: {field: value.get(field) for field in ('status', 'coverage', 'evaluatedMeasures')}
+                                   for key, value in (window.get('zones') or {}).items()}
+            context['scoringComparisonKey'] = hashlib.sha256(json.dumps(comparison, sort_keys=True, allow_nan=False).encode()).hexdigest()
+        return context
+    except (ValueError, TypeError, AttributeError):
+        return {}
+
+
+def load_scoring_contexts(cursor, report_ids, user_id, client_id):
+    if not report_ids:
+        return {}
+    contexts = {}
+    for offset in range(0, len(report_ids), 500):
+        chunk = report_ids[offset:offset + 500]
+        placeholders = ','.join('?' for _ in chunk)
+        cursor.execute(f"""SELECT r.id,p.summary_json
+            FROM dbo.report r JOIN dbo.[session] s ON s.id=r.session_id
+            OUTER APPLY (SELECT TOP (1) apr.summary_json FROM dbo.analysis_pipeline_result apr
+                WHERE apr.analysis_job_id=r.analysis_job_id AND apr.pipeline='fusion'
+                ORDER BY apr.created_at DESC,apr.id DESC) p
+            WHERE r.id IN ({placeholders}) AND s.user_id=? AND s.client_id=? AND s.is_deleted=0""",
+            *chunk, user_id, client_id)
+        for report_id, raw in cursor.fetchall():
+            contexts[str(report_id)] = scoring_context(raw)
+    return contexts
+
+
+def comparable_scoring(first, second):
+    if first.get('scoringMethod') == second.get('scoringMethod') == 'legacy':
+        return True
+    return bool(first.get('scoringMethod') == second.get('scoringMethod') == 'personal'
+                and first.get('scoringComparisonKey') and first.get('scoringComparisonKey') == second.get('scoringComparisonKey'))
 
 
 def _load_area_scores(cursor, report_ids):
@@ -153,7 +210,10 @@ def progress_for_spokesperson(cursor, spokesperson_id, client_id, last_n=5):
 
     report_ids = [str(row[5]) for row in rows_desc]
     scores = _load_area_scores(cursor, report_ids)
+    contexts = load_scoring_contexts(cursor, report_ids, spokesperson_id, client_id)
     comparison_internal = [_session_data(row, scores) for row in rows_desc]
+    for session in comparison_internal:
+        session.update(contexts.get(session['_reportId'], {}))
     recent_internal = comparison_internal[:last_n]
     trend_internal = list(reversed(recent_internal))
 
@@ -173,7 +233,8 @@ def progress_for_spokesperson(cursor, spokesperson_id, client_id, last_n=5):
             if len(comparison_internal) > 1
             else None
         )
-        change = current - previous if current is not None and previous is not None else None
+        comparable = len(comparison_internal) > 1 and comparable_scoring(comparison_internal[0], comparison_internal[1])
+        change = current - previous if current is not None and previous is not None and comparable else None
         areas.append(
             {
                 "areaKey": area_key,
@@ -192,6 +253,7 @@ def progress_for_spokesperson(cursor, spokesperson_id, client_id, last_n=5):
                 "scenarioTitle": session["scenarioTitle"],
                 "completedAt": session["completedAt"],
                 "overallScore": session["overallScore"],
+                **contexts.get(session['_reportId'], {}),
             }
         )
 
