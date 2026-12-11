@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { apiFetchBlob } from '../../services/apiClient';
+import { apiFetch } from '../../services/apiClient';
+import type { FullVisumReport } from '../../types/api';
 
 export function DownloadReportButton({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState(false);
@@ -11,21 +12,10 @@ export function DownloadReportButton({ sessionId }: { sessionId: string }) {
     setBusy(true);
     setError('');
     try {
-      const blob = await apiFetchBlob(`/api/sessions/${encodeURIComponent(sessionId)}/report/pdf`, {
-        cache: 'no-store', headers: { Accept: 'application/pdf' },
-      });
-      const url = URL.createObjectURL(blob);
-      try {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `reporte-voxready-${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100)}.pdf`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      } finally {
-        // Allow the browser to start the download before releasing the object URL.
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
+      const report = await apiFetch<FullVisumReport>(`/api/sessions/${encodeURIComponent(sessionId)}/report`, { cache: 'no-store' });
+      if (report.status !== 'completed') throw new Error('El informe todavía no está disponible.');
+      const { downloadHtmlReport } = await import('../../services/downloadHtmlReport');
+      await downloadHtmlReport(report, sessionId);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo descargar el informe.');
     } finally {

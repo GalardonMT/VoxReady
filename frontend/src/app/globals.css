@@ -200,6 +200,57 @@ body {
   animation: fadeIn 0.15s ease;
 }
 
+/* The PDF uses the same report HTML, with a fixed, light VoxReady palette. */
+.report-export {
+  --accent: #17354f;
+  --accent2: #db6427;
+  --panel: #ffffff;
+  --ink: #22303c;
+  --muted: #596d7c;
+  --line: #dbe2e8;
+  --soft: #f3f6f8;
+  color: var(--ink);
+  background: #fff;
+  font-family: 'Poppins', Arial, sans-serif;
+  animation: none !important;
+}
+.report-export .report-export-controls { display: none !important; }
+.report-export > [data-pdf-section] + [data-pdf-section] { margin-top: 24px; }
+.report-export .card { box-shadow: none; transition: none; }
+.report-export [data-pdf-section="Resumen"] {
+  background: #17354f !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.report-export-brand {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 12px;
+  margin-bottom: 18px;
+  background: #fff;
+  border-radius: 7px;
+}
+.report-export-brand img { display: block; width: 115px; height: auto; }
+.report-export-section-title {
+  font-size: 20px;
+  line-height: 1.3;
+  color: #17354f;
+  border-left: 5px solid #db6427;
+  padding: 3px 0 3px 12px;
+  margin: 0 0 6px;
+  break-after: avoid;
+}
+.report-export .report-export-turn,
+.report-export .report-export-text-block,
+.report-export .report-export-dimension,
+.report-export [data-pdf-section="Evaluación de contenidos"] > .card,
+.report-export [data-pdf-section="Síntesis y recomendaciones"] > .card,
+.report-export [data-pdf-section="Métricas de comunicación"] > .card {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.report-export .report-export-text-block { display: block; white-space: pre-wrap; }
+
 @keyframes fadeIn {
   from { opacity: 0.85; transform: translateY(2px); }
   to { opacity: 1; transform: translateY(0); }
