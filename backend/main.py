@@ -37,6 +37,7 @@ import consent_store
 import retention_store
 import retention_job
 import deletion_store
+from report_pdf import build_report_pdf
 from schemas.master_dashboard import MasterDashboardResponse
 from schemas.scenario import ScenarioDetailResponse, ScenarioPageResponse
 from labeling_api import create_labeling_router, LabelingProblem
@@ -1344,7 +1345,7 @@ def get_session_report(
         try:
             blob_service_client = BlobServiceClient.from_connection_string(STORAGE_CONN_STR)
             container_client = blob_service_client.get_container_client("reports")
-            report_blob_name = f"{session_id}_report.json"
+            report_blob_name = f"{access.get('external_session_id') or session_id}_report.json"
             blob_client = container_client.get_blob_client(report_blob_name)
 
             if blob_client.exists():
@@ -1432,7 +1433,9 @@ def get_session_report(
         recording_unavailable_reason = retention_eval["reason"]
 
     # 6. Extraer y formatear datos garantizando compatibilidad con contrato OpenAPI
-    overall = final_report.get("overallScore") or final_report.get("puntuacion_global", {}).get("score_general", 75)
+    overall = final_report.get("overallScore")
+    if overall is None:
+        overall = final_report.get("puntuacion_global", {}).get("score_general", 75)
     narrative_obj = final_report.get("narrative") or {}
     visum = narrative_obj.get("visum") or final_report.get("informe_ejecutivo_visum") or {}
 
@@ -1505,6 +1508,22 @@ def get_session_report(
         "transcript": final_report.get("transcript") or "",
         "dialogueTurns": final_report.get("dialogueTurns") or []
     }
+
+
+@app.get("/sessions/{session_id}/report/pdf")
+@app.get("/v1/sessions/{session_id}/report/pdf")
+@app.get("/api/sessions/{session_id}/report/pdf")
+@app.get("/v1/api/sessions/{session_id}/report/pdf")
+def download_session_report_pdf(session_id: str, user: dict = Depends(verify_token)):
+    # Use the same authorization, session state and normalized data as the report view.
+    report = get_session_report(session_id, user=user)
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", session_id)[:100] or "sesion"
+    return Response(
+        content=build_report_pdf(report),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="reporte-voxready-{safe_id}.pdf"',
+                 "Cache-Control": "no-store"},
+    )
 
 
 # Configuración maestra. Los tipos técnicos se mantienen separados de etiquetas UI.
@@ -1999,6 +2018,26 @@ def master_client_spokesperson_progress(
             cursor, client_id, spokesperson_id
         )
         return progress_store.progress_for_spokesperson(cursor, member_id, target_client_id, lastN)
+
+
+@app.get('/api/clients/{client_id}/spokespersons/{spokesperson_id}/reports')
+@app.get('/v1/api/clients/{client_id}/spokespersons/{spokesperson_id}/reports')
+def spokesperson_reports_history(
+    client_id: uuid.UUID, spokesperson_id: uuid.UUID,
+    page: Annotated[int, Query(ge=1)] = 1,
+    user: dict = Depends(verify_token),
+    response: Response = None,
+):
+    if response is not None:
+        response.headers['Cache-Control'] = 'no-store'
+    with master_store.database(SQL_CONN_STR) as cursor:
+        profile = master_store.resolve_user(cursor, user, allow_unassigned_master=True)
+        if profile['role'] != 'master_config' and (
+            profile['role'] != 'client_admin' or str(profile['client_id']) != str(client_id)
+        ):
+            raise HTTPException(403, 'No tienes acceso a estos informes.')
+        member_id, target_client_id = client_store.require_client_spokesperson(cursor, client_id, spokesperson_id)
+        return progress_store.report_history(cursor, member_id, target_client_id, page)
 
 
 @app.post('/api/master/clients/{client_id}/spokespersons')
