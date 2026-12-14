@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../context/I18nContext';
+import { useToast } from '../../context/ToastContext';
 import { masterTopicLabels as labels, masterTopicService as service } from '../../services/masterTopicService';
 import type { ClientInfo, LifecycleStatus, MasterAudience, MasterCategory, MasterDifficulty, MasterOptics,
   MasterQuestion, MasterScenarioFull, MasterScenarioInput, MasterTopicFull, MasterTopicInput } from '../../types/api';
@@ -17,6 +18,7 @@ interface Props { topicId: string | null; onBack: () => void; onCreated: (id: st
 
 export function MasterTopicEditorView({ topicId, onBack, onCreated }: Props) {
   const { t } = useI18n(); const d = t.masterTopics;
+  const showToast = useToast();
   const [topic, setTopic] = useState<MasterTopicFull | null>(null);
   const [draft, setDraft] = useState<TopicDraft>(newTopic);
   const [clients, setClients] = useState<ClientInfo[]>([]);
@@ -24,7 +26,6 @@ export function MasterTopicEditorView({ topicId, onBack, onCreated }: Props) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [scenarioEdit, setScenarioEdit] = useState<MasterScenarioFull | 'new' | null>(null);
 
   useEffect(() => {
@@ -37,14 +38,14 @@ export function MasterTopicEditorView({ topicId, onBack, onCreated }: Props) {
   }, [topicId, d.error]);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(topic ? topicDraft(topic) : newTopic()) || Object.values(pendingText).some(text => text.trim());
-  const patch = <K extends keyof TopicDraft>(key: K, value: TopicDraft[K]) => { setDraft(old => ({ ...old, [key]: value })); setNotice(''); };
+  const patch = <K extends keyof TopicDraft>(key: K, value: TopicDraft[K]) => { setDraft(old => ({ ...old, [key]: value })); };
   const saveTopic = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!draft.name.trim() || !draft.context.trim() || Object.values(pendingText).some(text => text.trim())) { setError(d.requiredTopic); return; }
-    setBusy(true); setError(''); setNotice('');
+    setBusy(true); setError('');
     try {
       const full = await service.saveTopic(draft, topic?.id);
-      setTopic(full); setDraft(topicDraft(full)); setNotice(d.saved);
+      setTopic(full); setDraft(topicDraft(full)); showToast(d.saved, 'success');
       if (!topicId) onCreated(full.id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : d.error); }
     finally { setBusy(false); }
@@ -67,7 +68,6 @@ export function MasterTopicEditorView({ topicId, onBack, onCreated }: Props) {
   return <div className="canvas-content">
     <div className="master-heading"><h2>{d.editor}</h2><button type="button" className="btn ghost" disabled={busy} onClick={onBack}>{d.back}</button></div>
     {error && <p role="alert" className="master-error">{error}</p>}
-    {notice && <p role="status" style={{ color: 'var(--accent)' }}>{notice}</p>}
     <form onSubmit={event => void saveTopic(event)}>
       <fieldset className="master-fieldset" disabled={busy || scenarioEdit !== null}>
         <div className="card">

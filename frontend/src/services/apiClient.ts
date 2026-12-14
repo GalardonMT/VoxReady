@@ -129,10 +129,10 @@ export async function getAuthToken(): Promise<string | null> {
   return null;
 }
 
-export async function apiFetch<T>(
+async function apiRequest(
   endpoint: string,
   options: RequestInit = {}
-): Promise<T> {
+): Promise<Response> {
   const url = `${API_BASE_URL}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
   const token = await getAuthToken();
 
@@ -187,9 +187,19 @@ export async function apiFetch<T>(
     throw new ApiError({ ...problem, status: response.status });
   }
 
+  return response;
+}
+
+export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const response = await apiRequest(endpoint, options);
   if (response.status === 204) {
     return {} as T;
   }
 
   return response.json() as Promise<T>;
+}
+
+export async function apiFetchBlob(endpoint: string, options: RequestInit = {}): Promise<Blob> {
+  const response = await apiRequest(endpoint, options);
+  return response.blob();
 }

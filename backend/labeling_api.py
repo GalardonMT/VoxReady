@@ -18,7 +18,7 @@ from fastapi.routing import APIRoute
 try:
     import labeling_store
     from schemas.labeling import (
-        LabelingCaseDetail, LabelingCaseList, LabelingCaseSort, LabelingQueueReason,
+        LabelingCaseDetail, LabelingCaseList, LabelingCaseSort, LabelingQueueReason, LabelingScenarioDetail,
         LeaseRequest, LeaseResponse,
         ProblemDetails, QualitySummaryResponse, RecordingUrlResponse,
         ReleaseLeaseRequest, ReviewListResponse, ReviewRequest, ReviewResponse,
@@ -26,7 +26,7 @@ try:
 except ImportError:
     from backend import labeling_store
     from backend.schemas.labeling import (
-        LabelingCaseDetail, LabelingCaseList, LabelingCaseSort, LabelingQueueReason,
+        LabelingCaseDetail, LabelingCaseList, LabelingCaseSort, LabelingQueueReason, LabelingScenarioDetail,
         LeaseRequest, LeaseResponse,
         ProblemDetails, QualitySummaryResponse, RecordingUrlResponse,
         ReleaseLeaseRequest, ReviewListResponse, ReviewRequest, ReviewResponse,
@@ -163,6 +163,8 @@ def create_labeling_router(*, verify_token_dependency, database_factory,
         router.add_api_route(path, _list_cases, methods=["GET"], response_model=LabelingCaseList, responses=ERROR_RESPONSES)
     for path in paths("/api/master/labeling-cases/{case_id}"):
         router.add_api_route(path, _case_detail, methods=["GET"], response_model=LabelingCaseDetail, responses=ERROR_RESPONSES)
+    for path in paths("/api/master/labeling-cases/{case_id}/scenario"):
+        router.add_api_route(path, _case_scenario, methods=["GET"], response_model=LabelingScenarioDetail, responses=ERROR_RESPONSES)
     for path in paths("/api/master/labeling-cases/{case_id}/lease"):
         router.add_api_route(path, _acquire_lease, methods=["POST"], response_model=LeaseResponse, responses=ERROR_RESPONSES)
         router.add_api_route(path, _release_lease, methods=["DELETE"], status_code=204, response_model=None, responses=ERROR_RESPONSES)
@@ -226,6 +228,12 @@ def _case_detail(case_id: uuid.UUID, request: Request):
     profile = _authorized(request)
     with _LABELING_DB() as cursor:
         return _utc_values(labeling_store.get_case_detail(cursor, case_id, actor_id=_actor(profile)))
+
+
+def _case_scenario(case_id: uuid.UUID, request: Request):
+    _authorized(request)
+    with _LABELING_DB() as cursor:
+        return labeling_store.get_case_scenario(cursor, case_id)
 
 
 def _acquire_lease(case_id: uuid.UUID, payload: LeaseRequest, request: Request):

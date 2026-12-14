@@ -9,7 +9,7 @@ import ts from 'typescript';
 const require = createRequire(import.meta.url);
 const source = readFileSync(new URL('../src/app/(spokesperson)/spokesperson/page.tsx', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
-const componentNames = ['HomePracticeView', 'ScenarioCatalog', 'TechConsentView', 'BodyCalibrationView', 'LiveSessionView', 'AnalyzingView', 'CoachReportView', 'FullVisumReportView', 'ProgressView', 'LessonView', 'CancelExerciseModal', 'PlatformHeader', 'SectionNavigation', 'ProtectedRoute'];
+const componentNames = ['HomePracticeView', 'ScenarioCatalog', 'TechConsentView', 'BodyCalibrationView', 'LiveSessionView', 'AnalyzingView', 'CoachReportView', 'FullVisumReportView', 'ProgressView', 'LessonView', 'PrivacyDataView', 'CancelExerciseModal', 'PlatformHeader', 'SectionNavigation', 'ProtectedRoute'];
 const components = Object.fromEntries(componentNames.map(name => [name, function Stub() {}]));
 function mount() {
   const hooks = []; let index = 0;

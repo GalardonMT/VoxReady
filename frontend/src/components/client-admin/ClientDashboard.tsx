@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../context/I18nContext';
+import { LoadingView } from '../common/LoadingView';
 import { clientAdminService } from '../../services/clientAdminService';
 import {
   clientScenarioLabels,
@@ -113,9 +114,7 @@ export const ClientDashboard: React.FC = () => {
 
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         {isLoading ? (
-          <div style={{ padding: '30px', textAlign: 'center', color: 'var(--muted)' }}>
-            Cargando escenarios asignados...
-          </div>
+          <LoadingView title="Cargando escenarios asignados…" description="Consultando los escenarios activos de tu empresa." />
         ) : scenarios.length === 0 ? (
           <div style={{ padding: '40px 20px', textAlign: 'center' }}>
             <p style={{ color: 'var(--muted)', fontSize: '14px' }}>

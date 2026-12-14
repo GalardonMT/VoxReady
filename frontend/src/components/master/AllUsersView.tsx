@@ -6,6 +6,7 @@ import { UserDirectory } from '../common/UserDirectory';
 import { SpokespersonDetail } from './ClientSpokespersonsView';
 import { userDirectoryService, userRoleLabels, type DirectoryUser } from '../../services/userDirectoryService';
 import styles from './AllUsersView.module.css';
+import { useSuccessToast, useToast } from '../../context/ToastContext';
 
 function creationDate(value: string) {
   const date = new Date(value);
@@ -17,11 +18,11 @@ function creationDate(value: string) {
 }
 
 export function AllUsersView({ onManage }: { onManage: (person: DirectoryUser) => void }) {
+  const notifySuccess = useSuccessToast();
+  const showToast = useToast();
   const [selected, setSelected] = useState<DirectoryUser | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [busyId, setBusyId] = useState('');
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
   const registered = selected ? creationDate(selected.createdAt) : null;
   const initials = selected?.displayName?.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toLocaleUpperCase('es') || selected?.email.charAt(0).toLocaleUpperCase('es');
 
@@ -31,19 +32,18 @@ export function AllUsersView({ onManage }: { onManage: (person: DirectoryUser) =
     if (!window.confirm(next === 'suspended'
       ? `Suspender a ${name} bloqueará su acceso incluso con una sesión iniciada. ¿Continuar?`
       : `¿Reactivar la cuenta de ${name}?${person.companyStatus === 'suspended' ? ' Su empresa seguirá suspendida y su acceso continuará bloqueado.' : ''}`)) return;
-    setBusyId(person.id); setError(''); setNotice('');
+    setBusyId(person.id);
     try {
       await userDirectoryService.setStatus(person.id, next);
-      setNotice(next === 'suspended' ? 'Cuenta suspendida.' : 'Cuenta reactivada.');
+      if (next === 'suspended') showToast('Cuenta suspendida.', 'danger');
+      else notifySuccess('Cuenta reactivada.');
       setRefreshKey(value => value + 1);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No se pudo cambiar el estado.');
+      showToast(cause instanceof Error ? cause.message : 'No se pudo cambiar el estado.', 'error');
     } finally { setBusyId(''); }
   }
 
   return <div className="canvas-content">
-    {notice && <p className="master-success" role="status">{notice}</p>}
-    {error && <p className="master-error" role="alert">{error}</p>}
     <div hidden={!!selected}>
       <UserDirectory scope="master" itemLabel="usuarios" refreshKey={refreshKey} actions={person => <>
         <button type="button" className="btn" onClick={() => setSelected(person)}>Ver detalles</button>

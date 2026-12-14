@@ -11,6 +11,8 @@ from fastapi import HTTPException
 import master_topics as store
 import spokesperson_store
 import user_directory
+import consent_store
+import retention_store
 from body_calibration_receipt import EvaluationScope, RecheckData, ReferenceData, VerifiedEvaluation
 
 
@@ -51,9 +53,11 @@ def _session_context(cursor, claims, session_id, *, lock=False):
     if lock:
         _account_lock(cursor, user_id, client_id)
     session = spokesperson_store.owned_session(cursor, {"id": user_id, "client_id": client_id}, session_id, lock=lock)
-    if str(session[2]).lower() != "created":
+    if str(session[2]).lower() != "consented":
         raise _problem(409, "BODY_SESSION_CLOSED", "La sesión ya no acepta calibraciones.")
-    policy = spokesperson_store.recording_retention(cursor, client_id)
+    if not consent_store.has_recorded_consent(cursor, str(UUID(str(session[0])))):
+        raise _problem(409, "CONSENT_REQUIRED", "Confirma el consentimiento de grabación antes de calibrar.")
+    policy = retention_store.get_effective_policy(cursor, client_id)
     return user_id, client_id, str(UUID(str(session[0]))), policy["version"]
 
 

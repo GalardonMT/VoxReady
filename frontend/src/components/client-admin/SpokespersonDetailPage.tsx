@@ -1,5 +1,9 @@
 'use client';
 
+import { DownloadReportButton } from '../common/DownloadReportButton';
+import { ReportHistory } from '../common/ReportHistory';
+import { useAuth } from '../../context/AuthContext';
+
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ProtectedRoute } from '../auth/ProtectedRoute';
@@ -89,6 +93,7 @@ export const SpokespersonDetailPage: React.FC<SpokespersonDetailPageProps> = ({ 
 
 const SpokespersonDetailView: React.FC<SpokespersonDetailPageProps> = ({ spokespersonId }) => {
   const router = useRouter();
+  const { user } = useAuth();
   const [days, setDays] = useState<Period>(30);
   const [detail, setDetail] = useState<ClientSpokespersonDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(true);
@@ -277,9 +282,10 @@ const SpokespersonDetailView: React.FC<SpokespersonDetailPageProps> = ({ spokesp
             </section>
           </div>
 
+          {user?.clientId && <ReportHistory key={`${user.clientId}:${spokespersonId}`} clientId={user.clientId} spokespersonId={spokespersonId} />}
           <section className="card" style={{ padding: 0, overflowX: 'auto', marginBottom: '16px' }}>
             <div style={{ padding: '16px 18px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'end', gap: '10px', flexWrap: 'wrap' }}>
-              <div><div className="label">Historial de sesiones</div><div className="legend">Solo datos operativos; no muestra grabaciones ni respuestas.</div></div>
+              <div><div className="label">Historial de sesiones</div><div className="legend">Descarga el informe de las sesiones completadas.</div></div>
               <div className="master-filters">
                 <label>Estado
                   <select className="field" value={sessionStatus} onChange={event => { setSessionsLoading(true); setSessionPage(1); setSessionStatus(event.target.value as SessionStatus); }}>
@@ -300,8 +306,8 @@ const SpokespersonDetailView: React.FC<SpokespersonDetailPageProps> = ({ spokesp
             {sessionsLoading ? <div role="status" className="spokesperson-empty" style={{ margin: '16px' }}>Cargando sesiones...</div>
               : sessionsError ? <div role="alert" className="master-error" style={{ margin: '16px' }}>{sessionsError}</div>
               : sessions.items.length === 0 ? <p className="spokesperson-empty" style={{ margin: '16px' }}>No hay sesiones para estos filtros.</p>
-              : <table className="wf"><thead><tr><th>Fecha</th><th>Escenario</th><th>Duración</th><th>Estado</th></tr></thead><tbody>
-                {sessions.items.map(item => <tr key={item.id}><td>{dateTime(item.activityAt)}</td><td>{item.scenarioTitle}</td><td>{item.durationSeconds === null ? 'Sin dato' : duration(item.durationSeconds)}</td><td><span className={statusClass(item.status)}>{sessionLabels[item.status]}</span></td></tr>)}
+              : <table className="wf"><thead><tr><th>Fecha</th><th>Escenario</th><th>Duración</th><th>Estado</th><th>Informe</th></tr></thead><tbody>
+                {sessions.items.map(item => <tr key={item.id}><td>{dateTime(item.activityAt)}</td><td>{item.scenarioTitle}</td><td>{item.durationSeconds === null ? 'Sin dato' : duration(item.durationSeconds)}</td><td><span className={statusClass(item.status)}>{sessionLabels[item.status]}</span></td><td>{item.status === 'completed' ? <DownloadReportButton sessionId={item.id} /> : '—'}</td></tr>)}
               </tbody></table>}
             {!sessionsLoading && !sessionsError && <Pagination page={sessions.page} totalPages={sessions.totalPages} totalItems={sessions.total} itemLabel="sesiones" onPageChange={page => { setSessionsLoading(true); setSessionPage(page); }} />}
           </section>

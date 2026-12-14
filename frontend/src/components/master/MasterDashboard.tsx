@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '../../context/I18nContext';
@@ -7,7 +7,7 @@ import { dashboardBars, dashboardNumber, dashboardQualityHasSmallSample } from '
 import type { MasterDashboardResponse } from '../../types/api';
 import { LoadingView } from '../common/LoadingView';
 
-export type MasterScreen = 'm1' | 'm2' | 'm3' | 'm4' | 'm5' | 'm6' | 'm7' | 'm8';
+export type MasterScreen = 'm1' | 'm2' | 'm3' | 'm4' | 'm5' | 'm6' | 'm7' | 'm8' | 'm9';
 
 interface MasterDashboardProps {
   onNavigate: (screen: MasterScreen) => void;

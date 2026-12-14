@@ -435,7 +435,7 @@ export const LiveSessionView: React.FC<LiveSessionViewProps> = ({
     return blob;
   }, []);
 
-  // Al terminar la locución del avatar (o en modo Mute/watchdog):
+  // Al terminar la locución del avatar (o al activarse el watchdog):
   // 1) Inicia turnAudioRecorder INMEDIATAMENTE (sin retraso para no cortar las primeras palabras)
   // 2) Bloquea solo el botón "Terminé de responder" por ~1 segundo para evitar doble clic accidental
   const handleAvatarSpeechEnd = useCallback(() => {
@@ -859,7 +859,6 @@ export const LiveSessionView: React.FC<LiveSessionViewProps> = ({
             questionIndex={questionIndex}
             turnKey={activeTurnKey}
             isFollowUp={activeFollowUp !== null}
-            allowRepeat={turnPhase === 'interviewer_speaking'}
             isPaused={isPaused || turnPhase === 'evaluating_followup' || turnPhase === 'completed'}
             onSpeechStart={() => setTurnPhase('interviewer_speaking')}
             onSpeechEnd={handleAvatarSpeechEnd}

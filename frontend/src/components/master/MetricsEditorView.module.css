@@ -57,9 +57,8 @@
 .hint { color: var(--muted); font-size: 11px; margin-top: 12px; }
 .error, .errorBanner { color: var(--danger); font-size: 12px; }
 .error { margin-top: 10px; }
-.errorBanner, .successBanner { padding: 11px 14px; border-radius: 8px; border: 1px solid currentColor; font-size: 12px; }
+.errorBanner { padding: 11px 14px; border-radius: 8px; border: 1px solid currentColor; font-size: 12px; }
 .errorBanner { background: color-mix(in srgb, var(--danger) 7%, var(--panel)); }
-.successBanner { color: var(--success); background: color-mix(in srgb, var(--success) 7%, var(--panel)); }
 .review { margin-top: 4px; padding: 22px; border: 1px solid var(--accent); border-radius: 14px; background: var(--panel); box-shadow: var(--card-shadow); }
 .discardConfirm { padding: 18px 20px; border: 1px solid var(--accent2); border-radius: 12px; background: var(--panel); }
 .discardConfirm h3 { color: var(--accent); font-size: 15px; margin: 0 0 6px; }

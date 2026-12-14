@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useI18n } from '../../context/I18nContext';
 import { VoceroScreen } from './HomePracticeView';
 import { sessionService, AzureReportResponse } from '../../services/sessionService';
+import { DownloadReportButton } from '../common/DownloadReportButton';
 
 interface AnalyzingViewProps {
   onNavigate: (screen: VoceroScreen) => void;
@@ -259,6 +260,7 @@ export const AnalyzingView: React.FC<AnalyzingViewProps> = ({
           >
             {isCompleted ? 'Ver Reporte de IA del Coach ➔' : '⏳ Preparando informe... por favor espere'}
           </button>
+          {isCompleted && <div style={{ marginTop: '12px' }}><DownloadReportButton sessionId={sessionId} /></div>}
         </div>
       </div>
     </div>

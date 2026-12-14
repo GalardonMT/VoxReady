@@ -54,7 +54,7 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
   // Estados de micrófono en tiempo real
   const [audioLevel, setAudioLevel] = useState(0); // 0 a 100
   const [micPassed, setMicPassed] = useState(false);
-  const MIC_THRESHOLD = 20; // Umbral mínimo de audio requerido (20%) para asegurar que se habló claro
+  const MIC_THRESHOLD = 15; // Umbral mínimo de audio requerido (15%) para asegurar que se habló claro
 
   // Estados de iluminación en tiempo real
   const [lightLevel, setLightLevel] = useState(0); // 0 a 100

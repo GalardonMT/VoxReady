@@ -49,8 +49,7 @@
 .discard { border: 0; background: transparent; color: #963e27; font: inherit; font-size: 11px; cursor: pointer; margin-left: auto; padding: 8px; }
 .discard:disabled { opacity: .5; cursor: default; }
 .actions p { font-size: 11px; color: #647888; line-height: 1.6; margin: 12px 0 0; }
-.notice, .error { padding: 14px 16px; border-radius: 8px; font-size: 12px; line-height: 1.6; background: #eaf4ee; color: #245a40; }
-.error { background: #fff0eb; color: #8e3520; }
+.error { padding: 14px 16px; border-radius: 8px; font-size: 12px; line-height: 1.6; background: #fff0eb; color: #8e3520; }
 .validation { font-size: 11px; color: #955022; line-height: 1.8; padding-left: 18px; margin-bottom: 0; }
 @media (max-width: 760px) {
   .descriptorGrid { grid-template-columns: 1fr; }

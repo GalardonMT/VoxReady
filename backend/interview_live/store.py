@@ -7,7 +7,10 @@ import logging
 import uuid
 from typing import Any
 
-import pyodbc
+try:
+    from sql_ids import connect_sql
+except ImportError:
+    from backend.sql_ids import connect_sql
 
 from .migration import normalize_sql_conn_str
 
@@ -24,7 +27,7 @@ def _safe_uuid(value: str | None) -> str | None:
 
 
 def _connect(conn_str: str):
-    return pyodbc.connect(normalize_sql_conn_str(conn_str), timeout=12)
+    return connect_sql(normalize_sql_conn_str(conn_str), timeout=12)
 
 
 def get_turn_by_index(conn_str: str, session_id: str, turn_index: int) -> dict[str, Any] | None:

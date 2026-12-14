@@ -43,7 +43,7 @@ def test_session_exposes_required_body_gate_even_if_feature_is_disabled(monkeypa
 def test_report_preserves_zero_or_unavailable_and_body_context(monkeypatch, score):
     monkeypatch.setattr(main, 'SQL_CONN_STR', '')
     monkeypatch.setattr(main.spokesperson_store, 'require_session_access', lambda *args, **kwargs: {'id': 'owned'})
-    monkeypatch.setattr(main, '_generate_playback_sas_url', lambda *args: None)
+    monkeypatch.setattr(main, '_generate_playback_sas_url', lambda *args, **kwargs: (None, None))
     monkeypatch.setattr(main, 'STORAGE_CONN_STR', 'test-storage')
     sdk = MagicMock()
     blob = sdk.from_connection_string.return_value.get_container_client.return_value.get_blob_client.return_value
@@ -64,7 +64,7 @@ def test_tables_only_report_keeps_personal_method_without_inventing_posture(monk
     monkeypatch.setattr(main, 'STORAGE_CONN_STR', '')
     monkeypatch.setattr(main.spokesperson_store, 'require_session_access',
                         lambda *args, **kwargs: {'id': 'owned'})
-    monkeypatch.setattr(main, '_generate_playback_sas_url', lambda *args: None)
+    monkeypatch.setattr(main, '_generate_playback_sas_url', lambda *args, **kwargs: (None, None))
 
     class Cursor:
         query = ''
@@ -109,7 +109,7 @@ def authorized_session(monkeypatch):
         return {
             'id': '00112233-4455-6677-8899-aabbccddeeff',
             'scenario_id': '00112233-4455-6677-8899-aabbccddeeff',
-            'status': 'created',
+            'status': 'consented',
             'external_session_id': _session_id,
             'profile': {'id': 'test-user', 'client_id': 'test-client', 'role': 'spokesperson'},
         }
@@ -117,6 +117,7 @@ def authorized_session(monkeypatch):
     monkeypatch.setattr(main.spokesperson_store, 'require_session_access', allow)
     # The fixture is a legacy session; required body selections are verified in SQL tests.
     monkeypatch.setattr(main, '_require_body_reference', lambda *_args: None)
+    monkeypatch.setattr(main.consent_store, 'require_recorded_consent', lambda *_a, **_k: None)
 
 
 @pytest.fixture
@@ -384,18 +385,34 @@ async def test_unauthorized_session_never_reaches_blob_or_worker(monkeypatch):
     def deny(*_args, **_kwargs):
         raise HTTPException(404, 'Sesión no encontrada.')
 
+    cursor = MagicMock()
+
+    @contextmanager
+    def fake_db(_connection_string):
+        yield cursor
+
     blob = MagicMock()
     worker = AsyncMock()
     monkeypatch.setattr(main.spokesperson_store, 'require_session_access', deny)
+    monkeypatch.setattr(main.spokesperson_store, 'owned_session', deny)
+    monkeypatch.setattr(main.consent_store.store, 'database', fake_db)
+    monkeypatch.setattr(
+        main.consent_store.store,
+        'resolve_user',
+        lambda *_a, **_k: {'id': 'other-user', 'client_id': 'other-client', 'role': 'spokesperson'},
+    )
     monkeypatch.setattr(main, 'BlobServiceClient', blob)
     monkeypatch.setattr(main, 'trigger_worker_analysis', worker)
     monkeypatch.setattr(main, 'STORAGE_CONN_STR', 'test-storage')
     user = {'sub': 'other-user'}
+    fake_request = SimpleNamespace(client=SimpleNamespace(host='127.0.0.1'), headers={})
+    fake_response = SimpleNamespace(headers={})
+    valid_consent = main.ConsentRequest(acceptRecording=True, acknowledgeDeletion=True, policyVersion='1.0')
     for call in (
         lambda: main.get_upload_sas_url('other-session', user),
         lambda: main.get_playback_sas_url('other-session', user),
         lambda: main.get_session_report('other-session', user),
-        lambda: main.grant_consent('other-session', main.ConsentRequest(), user),
+        lambda: main.grant_consent('other-session', valid_consent, fake_request, fake_response, user),
     ):
         with pytest.raises(HTTPException) as error:
             call()
@@ -403,6 +420,7 @@ async def test_unauthorized_session_never_reaches_blob_or_worker(monkeypatch):
     with pytest.raises(HTTPException) as error:
         await main.finish_session('other-session', main.FinishSessionRequest(), user)
     assert error.value.status_code == 404
+    cursor.execute.assert_not_called()
     blob.from_connection_string.assert_not_called()
     worker.assert_not_awaited()
 
@@ -415,3 +433,19 @@ async def test_finish_rejects_blob_from_another_session(monkeypatch, authorized_
         await main.finish_session('my-session', main.FinishSessionRequest(blobPath='recordings/other-session.webm'), {'sub': 'test-user'})
     assert error.value.status_code == 422
     worker.assert_not_awaited()
+
+
+def test_deprecated_follow_up_endpoints_are_removed():
+    from fastapi.testclient import TestClient
+
+    client = TestClient(main.app)
+    for path in (
+        '/sessions/00112233-4455-6677-8899-aabbccddeeff/follow-up',
+        '/v1/sessions/00112233-4455-6677-8899-aabbccddeeff/follow-up',
+        '/api/sessions/00112233-4455-6677-8899-aabbccddeeff/follow-up',
+        '/v1/api/sessions/00112233-4455-6677-8899-aabbccddeeff/follow-up',
+        '/api/ai/follow-up',
+        '/v1/api/ai/follow-up',
+    ):
+        response = client.post(path, json={})
+        assert response.status_code == 404, f'Deprecated route still exposed: {path}'

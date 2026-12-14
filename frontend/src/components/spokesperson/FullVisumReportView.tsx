@@ -3,7 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import { VoceroScreen } from './HomePracticeView';
 import { sessionService } from '../../services/sessionService';
+import { describeRecordingAvailability } from '../../services/retentionPolicyRules';
 import { FullVisumReport } from '../../types/api';
+import { DownloadReportButton } from '../common/DownloadReportButton';
 import { RecordingVideoPlayer } from './RecordingVideoPlayer';
 import { SpokespersonLoadingView } from './SpokespersonLoadingView';
 import { PostureReportCard } from './PostureReportCard';
@@ -12,14 +14,30 @@ import { getPostureReport } from '../../services/postureReportModel';
 interface FullVisumReportViewProps {
   onNavigate: (screen: VoceroScreen, extra?: string) => void;
   sessionId?: string;
+  exportReport?: FullVisumReport;
+}
+
+function ReportText({ text, forPdf }: { text: string; forPdf: boolean }) {
+  if (!forPdf) return <>{text}</>;
+  const parts: string[] = [];
+  let remaining = text;
+  while (remaining.length > 600) {
+    const at = remaining.lastIndexOf(' ', 600);
+    const end = at > 0 ? at + 1 : 600;
+    parts.push(remaining.slice(0, end));
+    remaining = remaining.slice(end);
+  }
+  if (remaining) parts.push(remaining);
+  return <>{parts.map((part, index) => <span key={index} className="report-export-text-block">{part}</span>)}</>;
 }
 
 export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
   onNavigate,
-  sessionId = 'session-e2e-final-002'
+  sessionId = 'session-e2e-final-002',
+  exportReport,
 }) => {
-  const [report, setReport] = useState<FullVisumReport | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [report, setReport] = useState<FullVisumReport | null>(exportReport ?? null);
+  const [loading, setLoading] = useState(!exportReport);
   const [retryNonce, setRetryNonce] = useState(0);
   const [showVideoModal, setShowVideoModal] = useState(false);
   const [videoUrl, setVideoUrl] = useState<string>('');
@@ -28,6 +46,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
   const [activeTab, setActiveTab] = useState<'visum' | 'metrics' | 'judge' | 'transcript'>('visum');
 
   useEffect(() => {
+    if (exportReport) return;
     let active = true;
     async function loadReport() {
       try {
@@ -41,7 +60,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
     }
     void loadReport();
     return () => { active = false; };
-  }, [sessionId, retryNonce]);
+  }, [sessionId, retryNonce, exportReport]);
 
   const activeSessionId = report?.sessionId || sessionId;
   const audio = report?.metrics?.audio;
@@ -49,14 +68,16 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
     report?.durationSeconds ||
     audio?.duracionSegundos ||
     report?.metricsSummary?.durationSeconds;
+  const recordingState = describeRecordingAvailability(report);
 
   const handleOpenVideo = async () => {
+    if (!recordingState.available) return;
     setShowVideoModal(true);
     if (videoUrl) return;
     setVideoLoading(true);
     setVideoError('');
     try {
-      let url = report?.recordingUrl;
+      let url = report?.recordingUrl || '';
       if (!url) {
         url = await sessionService.getPlaybackUrl(activeSessionId);
       }
@@ -65,8 +86,8 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       } else {
         setVideoError('La grabación no está disponible. Es posible que el almacenamiento no esté configurado o que la grabación no se haya completado.');
       }
-    } catch {
-      setVideoError('Error al obtener la URL de reproducción. Intente nuevamente.');
+    } catch (err) {
+      setVideoError(err instanceof Error && err.message ? err.message : 'Error al obtener la URL de reproducción. Intente nuevamente.');
     } finally {
       setVideoLoading(false);
     }
@@ -82,8 +103,8 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       } else {
         setVideoError('La grabación no está disponible.');
       }
-    } catch {
-      setVideoError('Error al obtener la URL de reproducción.');
+    } catch (err) {
+      setVideoError(err instanceof Error && err.message ? err.message : 'Error al obtener la URL de reproducción.');
     } finally {
       setVideoLoading(false);
     }
@@ -179,9 +200,9 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
   }
 
   return (
-    <div className="canvas-content body-report" style={{ maxWidth: '1040px', margin: '0 auto', paddingBottom: '60px' }}>
+    <div className={`canvas-content body-report${exportReport ? ' report-export' : ''}`} style={{ maxWidth: '1040px', margin: '0 auto', paddingBottom: '60px' }}>
       {/* Botón superior de retorno */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
+      <div className="report-export-controls" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
         <button
           type="button"
           className="btn"
@@ -191,6 +212,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
           <span>←</span> Volver a la Vista Previa
         </button>
         <div style={{ display: 'flex', gap: '8px' }}>
+          <DownloadReportButton sessionId={activeSessionId} />
           <button
             type="button"
             className="btn"
@@ -205,9 +227,10 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       {/* Cabecera Principal / Banner del Reporte */}
       <div
         className="card"
+        data-pdf-section="Resumen"
         style={{
           background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.98) 100%)',
-          border: '1px solid rgba(99, 102, 241, 0.25)',
+          border: '1px solid rgba(219, 100, 39, 0.25)',
           borderRadius: '14px',
           padding: '24px',
           marginBottom: '20px',
@@ -216,6 +239,10 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '20px' }}>
           <div>
+            {exportReport && <div className="report-export-brand">{/* The PDF renderer needs the original image element. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/VoxReady_logo.png" alt="VoxReady" />
+            </div>}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
               <span
                 style={{
@@ -225,9 +252,9 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                   letterSpacing: '1px',
                   padding: '3px 9px',
                   borderRadius: '6px',
-                  background: 'rgba(99, 102, 241, 0.2)',
-                  color: '#818cf8',
-                  border: '1px solid rgba(99, 102, 241, 0.35)'
+                  background: 'rgba(219, 100, 39, 0.2)',
+                  color: '#db6427',
+                  border: '1px solid rgba(219, 100, 39, 0.35)'
                 }}
               >
                 VISUM Media Training & AI
@@ -240,7 +267,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
               Informe Ejecutivo y Pedagógico de Vocería
             </h1>
             <p style={{ fontSize: '13px', color: '#94a3b8', margin: 0 }}>
-              Sesión: <code style={{ color: '#818cf8', fontWeight: 600 }}>{activeSessionId}</code> · Generado:{' '}
+              Sesión: <code style={{ color: '#db6427', fontWeight: 600 }}>{activeSessionId}</code> · Generado:{' '}
               {report?.generatedAt
                 ? new Date(report.generatedAt).toLocaleString('es-CL', {
                     day: 'numeric',
@@ -346,6 +373,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
 
       {/* Tabs de navegación de contenido */}
       <div
+        className="report-export-controls"
         style={{
           display: 'flex',
           gap: '8px',
@@ -428,8 +456,9 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       {/* =========================================================================
           TAB 1: SÍNTESIS Y CORRECCIONES VISUM
           ========================================================================= */}
-      {activeTab === 'visum' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+      {(exportReport || activeTab === 'visum') && (
+        <div data-pdf-section="Síntesis y recomendaciones" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          {exportReport && <h2 className="report-export-section-title">Síntesis y recomendaciones</h2>}
           {/* Banner de Señal Cruzada / Incongruencia (si existe) */}
           {crossSignal && (
             <div
@@ -445,7 +474,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
                 <span style={{ fontSize: '18px' }}>⚠️</span>
                 <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: '#ef4444', letterSpacing: '0.6px' }}>
-                  Alerta Pedagógica de Señal Cruzada (Incongruencia Detectada)
+                  Observación pedagógica de señal cruzada
                 </span>
               </div>
               <p style={{ fontSize: '13.5px', lineHeight: 1.6, margin: 0 }}>
@@ -510,8 +539,8 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
           {/* Fórmula Recomendada de Visum */}
           <div
             style={{
-              background: 'linear-gradient(135deg, rgba(79, 70, 229, 0.15) 0%, rgba(99, 102, 241, 0.08) 100%)',
-              border: '1px solid rgba(99, 102, 241, 0.3)',
+              background: 'linear-gradient(135deg, rgba(219, 100, 39, 0.15) 0%, rgba(219, 100, 39, 0.08) 100%)',
+              border: '1px solid rgba(219, 100, 39, 0.3)',
               borderRadius: '12px',
               padding: '20px 24px'
             }}
@@ -588,8 +617,9 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       {/* =========================================================================
           TAB 2: MÉTRICAS DE LABORATORIO (VISIÓN Y AUDIO)
           ========================================================================= */}
-      {activeTab === 'metrics' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+      {(exportReport || activeTab === 'metrics') && (
+        <div data-pdf-section="Métricas de comunicación" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          {exportReport && <h2 className="report-export-section-title">Métricas de comunicación</h2>}
           {/* Métricas de Visión MediaPipe */}
           <div className="card" style={{ padding: '20px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
@@ -634,7 +664,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Cuadros Procesados</div>
                 <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--ink)' }}>
-                  {formatMetric(vision?.totalFramesAnalyzed)}
+                  {formatMetric(vision?.totalFramesAnalyzed ?? vision?.frames_analyzed)}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Muestreo continuo</div>
               </div>
@@ -726,9 +756,10 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       {/* =========================================================================
           TAB 3: CRITERIOS DEL JUEZ DE CRISIS (LLM 7 DIMENSIONES)
           ========================================================================= */}
-      {activeTab === 'judge' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {(exportReport || activeTab === 'judge') && (
+        <div data-pdf-section="Evaluación de contenidos" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div className="card" style={{ padding: '20px' }}>
+            {exportReport && <h2 className="report-export-section-title">Evaluación de contenidos</h2>}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
               <div>
                 <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
@@ -770,6 +801,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                   return (
                     <div
                       key={idx}
+                      className="report-export-dimension"
                       style={{
                         background: 'var(--soft)',
                         border: '1px solid var(--line)',
@@ -811,8 +843,9 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       {/* =========================================================================
           TAB 4: IMPACTO POR RESPUESTA Y TRANSCRIPCIÓN COMPLETA
           ========================================================================= */}
-      {activeTab === 'transcript' && (
-        <div className="card" style={{ padding: '22px' }}>
+      {(exportReport || activeTab === 'transcript') && (
+        <div className="card" data-pdf-section="Respuestas y transcripción" style={{ padding: '22px' }}>
+          {exportReport && <h2 className="report-export-section-title">Respuestas y transcripción</h2>}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
             <div style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--accent2)' }}>
               💬 Desglose de Impacto por Respuesta (3 Capas: Contenido, Voz y Visión)
@@ -839,8 +872,8 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                 const ev = turn.evaluation;
                 const vm = turn.voiceMetrics;
                 const vis = turn.visionMetrics;
-                const impInfo = ev ? impactMeta[ev.impact] || impactMeta.neutro : null;
-                const pertInfo = ev ? pertinenceMeta[ev.pertinenceStatus] || pertinenceMeta.responde : null;
+                const impInfo = ev ? impactMeta[ev.impact] : null;
+                const pertInfo = ev ? pertinenceMeta[ev.pertinenceStatus] : null;
                 const reasonLabel = turn.triggerReason
                   ? triggerReasonLabels[turn.triggerReason] || turn.triggerReason
                   : null;
@@ -856,6 +889,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                 return (
                   <div
                     key={turn.turnId || `${turn.turnIndex}-${idx}`}
+                    className="report-export-turn"
                     style={{
                       background: 'var(--soft)',
                       borderRadius: '10px',
@@ -886,8 +920,8 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                             letterSpacing: '0.5px',
                             padding: '3px 9px',
                             borderRadius: '999px',
-                            background: isFu ? 'rgba(245, 158, 11, 0.14)' : 'rgba(99, 102, 241, 0.14)',
-                            color: isFu ? '#f59e0b' : '#818cf8'
+                            background: isFu ? 'rgba(245, 158, 11, 0.14)' : 'rgba(219, 100, 39, 0.14)',
+                            color: isFu ? '#f59e0b' : '#db6427'
                           }}
                         >
                           {isFu
@@ -966,7 +1000,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                       <span style={{ color: '#10b981', fontWeight: 700, fontSize: '12px', display: 'block', marginBottom: '4px' }}>
                         Vocero:
                       </span>
-                      {turn.transcript?.trim() || '(Sin transcripción inteligible registrada en este turno)'}
+                      <ReportText text={turn.transcript?.trim() || '(Sin transcripción inteligible registrada en este turno)'} forPdf={!!exportReport} />
                     </div>
 
                     {/* Capa A: Veredicto estratégico del Juez en este turno */}
@@ -976,7 +1010,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                           marginTop: '10px',
                           padding: '10px 12px',
                           borderRadius: '8px',
-                          background: ev.redLineRisk === 'infraccion' ? 'rgba(239, 68, 68, 0.08)' : 'rgba(99, 102, 241, 0.06)',
+                          background: ev.redLineRisk === 'infraccion' ? 'rgba(239, 68, 68, 0.08)' : 'rgba(219, 100, 39, 0.06)',
                           border: ev.redLineRisk === 'infraccion' ? '1px solid rgba(239, 68, 68, 0.35)' : '1px solid var(--line)',
                           fontSize: '12.5px',
                           lineHeight: 1.5,
@@ -1007,8 +1041,8 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                                 fontWeight: 700,
                                 padding: '2px 8px',
                                 borderRadius: '6px',
-                                background: 'rgba(99, 102, 241, 0.15)',
-                                color: '#818cf8'
+                                background: 'rgba(219, 100, 39, 0.15)',
+                                color: '#db6427'
                               }}
                             >
                               Técnica: {ev.controlTechnique}
@@ -1066,7 +1100,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                                       : '#ef4444'
                                 }}
                               >
-                                {vm.wpm.toFixed(0)} WPM
+                                {typeof vm.wpm === 'number' ? `${vm.wpm.toFixed(0)} WPM` : '—'}
                               </strong>
                             </span>
                             <span>
@@ -1125,21 +1159,33 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                 whiteSpace: 'pre-wrap'
               }}
             >
-              {report?.transcript || 'Transcripción no disponible para esta sesión.'}
+              <ReportText text={report?.transcript || 'Transcripción no disponible para esta sesión.'} forPdf={!!exportReport} />
             </div>
           )}
         </div>
       )}
 
       {/* Botones de acción inferiores */}
-      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '24px' }}>
-        <button
-          type="button"
-          className="btn"
-          onClick={handleOpenVideo}
-        >
-          ▷ Ver mi grabación
-        </button>
+      <div className="report-export-controls" style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '24px', alignItems: 'center' }}>
+        {recordingState.available ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={handleOpenVideo}
+          >
+            ▷ Ver mi grabación
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn"
+            disabled
+            title={recordingState.message}
+            style={{ opacity: 0.55, cursor: 'not-allowed' }}
+          >
+            ▷ Ver mi grabación (no disponible)
+          </button>
+        )}
         <button
           type="button"
           className="btn"
@@ -1162,6 +1208,34 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
           📈 Ver Mi Historial de Progreso →
         </button>
       </div>
+
+      {!recordingState.available && (
+        <p
+          className="report-export-controls"
+          role="status"
+          style={{
+            marginTop: '10px',
+            marginBottom: 0,
+            fontSize: '12px',
+            color: 'var(--muted)',
+          }}
+        >
+          🔒 {recordingState.message}
+        </p>
+      )}
+      {recordingState.available && recordingState.expiresLabel && (
+        <p
+          className="report-export-controls"
+          style={{
+            marginTop: '10px',
+            marginBottom: 0,
+            fontSize: '12px',
+            color: 'var(--muted)',
+          }}
+        >
+          🔒 {recordingState.expiresLabel} según la política de retención vigente.
+        </p>
+      )}
 
       {/* Modal de Video */}
       {showVideoModal && (
@@ -1207,7 +1281,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                   🎬 Mi Grabación
                 </h3>
                 <p style={{ fontSize: '12px', color: '#64748b', margin: '4px 0 0 0' }}>
-                  Sesión: <code style={{ color: '#818cf8' }}>{activeSessionId}</code>
+                  Sesión: <code style={{ color: '#db6427' }}>{activeSessionId}</code>
                 </p>
               </div>
               <button
@@ -1253,7 +1327,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                       width: '40px',
                       height: '40px',
                       border: '3px solid rgba(129, 140, 248, 0.2)',
-                      borderTopColor: '#818cf8',
+                      borderTopColor: '#db6427',
                       borderRadius: '50%',
                       animation: 'spin 0.8s linear infinite'
                     }}
@@ -1283,7 +1357,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                   <button
                     type="button"
                     className="btn"
-                    style={{ marginTop: '8px', fontSize: '12px', color: '#818cf8', borderColor: '#818cf8' }}
+                    style={{ marginTop: '8px', fontSize: '12px', color: '#db6427', borderColor: '#db6427' }}
                     onClick={handleRetryVideo}
                   >
                     🔄 Reintentar
@@ -1311,7 +1385,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
               }}
             >
               <span style={{ fontSize: '11px', color: '#64748b', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span>🔒</span> Grabación protegida · Almacenamiento seguro y confidencial
+                <span>🔒</span> Grabación protegida · {recordingState.expiresLabel || 'Almacenamiento seguro y confidencial'}
               </span>
               <button
                 type="button"

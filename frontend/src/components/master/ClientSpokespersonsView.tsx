@@ -8,6 +8,7 @@ import { clientService } from '../../services/clientService';
 import { useI18n } from '../../context/I18nContext';
 import { ProgressSummary } from '../spokesperson/ProgressView';
 import { LoadingView } from '../common/LoadingView';
+import { ReportHistory } from '../common/ReportHistory';
 
 function errorMessage(cause: unknown, fallback: string): string {
   return cause instanceof Error && cause.message ? cause.message : fallback;
@@ -60,6 +61,7 @@ export function SpokespersonDetail({ clientId, spokesperson }: {
             <div className="v">{progress.sessionsCount}</div>
           </div>
           <ProgressSummary progress={progress} loading={false} error="" onRetry={load} emptyMessage={d.emptyProgress} heading={d.progressHeading} />
+          <ReportHistory key={`${clientId}:${spokesperson.id}`} clientId={clientId} spokespersonId={spokesperson.id} />
         </>}
   </section>;
 }

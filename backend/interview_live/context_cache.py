@@ -8,7 +8,10 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 
-import pyodbc
+try:
+    from sql_ids import connect_sql
+except ImportError:
+    from backend.sql_ids import connect_sql
 
 from .config import FollowUpPolicy, get_follow_up_policy, normalize_difficulty
 from .migration import normalize_sql_conn_str
@@ -87,7 +90,7 @@ class SessionContextCache:
 def load_session_context_from_sql(conn_str: str, session_id: str) -> SessionInterviewContext:
     """Load immutable scenario, topic, key messages, red lines, and base questions."""
     normalized = normalize_sql_conn_str(conn_str)
-    with pyodbc.connect(normalized, timeout=10) as conn:
+    with connect_sql(normalized, timeout=10) as conn:
         cur = conn.cursor()
         cur.execute(
             """

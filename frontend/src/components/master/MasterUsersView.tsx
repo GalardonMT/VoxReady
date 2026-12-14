@@ -6,18 +6,20 @@ import { masterUserService, type MasterInvitation, type MasterUsers } from '../.
 import { buildInvitationUrl, invitationOrigin } from '../../services/invitationUrl';
 import styles from './UsersManagerView.module.css';
 import { LoadingView } from '../common/LoadingView';
+import { useSuccessToast, useToast } from '../../context/ToastContext';
 
 const states = { pending: 'Sin enlace', invited: 'Enlace vigente', expired: 'Enlace vencido', activated: 'Activado' };
 const globalWarning = 'El configurador maestro podrá administrar todas las empresas, usuarios, contenidos y evaluaciones de VoxReady, y crear otros maestros.';
 
 export function MasterUsersView() {
+  const notifySuccess = useSuccessToast();
+  const showToast = useToast();
   const [data, setData] = useState<MasterUsers | null>(null);
   const [name, setName] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
   const [link, setLink] = useState('');
   const [filter, setFilter] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -34,12 +36,12 @@ export function MasterUsersView() {
     event.preventDefault();
     if (busy || !acknowledged || !data?.creationAvailable || !name.trim()) return;
     if (!window.confirm(`${globalWarning}\n\nSe preparará el acceso para “${name.trim()}”. La persona elegirá su cuenta al activar. ¿Crear este acceso global?`)) return;
-    setBusy(true); setError(''); setNotice(''); setLink('');
+    setBusy(true); setError(''); setLink('');
     try {
       const result = await masterUserService.create(name, acknowledged);
       setData(current => current ? { ...current, items: [...current.items, result] } : current);
       setName(''); setAcknowledged(false);
-      setNotice('Acceso maestro pendiente creado. Genera el enlace para invitar a la persona.');
+      notifySuccess('Acceso maestro pendiente creado. Genera el enlace para invitar a la persona.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'No se pudo crear el acceso.'); }
     finally { setBusy(false); }
   }
@@ -47,7 +49,7 @@ export function MasterUsersView() {
   async function generate(item: MasterInvitation) {
     if (busy || !data?.creationAvailable) return;
     if (!window.confirm(`${globalWarning}\n\nEl enlace permitirá activar una cuenta con esos permisos. ${item.expiresAt ? 'El enlace anterior quedará invalidado. ' : ''}¿Generar el enlace para “${item.displayName}”?`)) return;
-    setBusy(true); setError(''); setNotice(''); setLink('');
+    setBusy(true); setError(''); setLink('');
     try {
       const origin = invitationOrigin();
       const result = await masterUserService.invitation(item.id, true);
@@ -60,7 +62,7 @@ export function MasterUsersView() {
 
   async function copy() {
     if (!link || !window.confirm(`${globalWarning}\n\nComparte el enlace únicamente con la persona autorizada mediante un canal privado. Quien lo reciba podrá elegir la cuenta que activará. ¿Copiar para compartir?`)) return;
-    try { await navigator.clipboard.writeText(link); setNotice('Enlace copiado. Compártelo únicamente con la persona autorizada.'); }
+    try { await navigator.clipboard.writeText(link); showToast('Enlace copiado. Compártelo únicamente con la persona autorizada.', 'info'); }
     catch { setError('No se pudo copiar. Puedes seleccionar el enlace y copiarlo manualmente.'); }
   }
 
@@ -73,7 +75,6 @@ export function MasterUsersView() {
     <p className="client-info-banner is-warning"><CircleAlert size={20} aria-hidden="true" /><span>{globalWarning}</span></p>
     {busy && <p role="status">Procesando…</p>}
     {error && <p className="master-error" role="alert">{error}</p>}
-    {notice && <p className="master-success" role="status">{notice}</p>}
     {data && !data.creationAvailable && <p className="master-error" role="status">La creación de maestros aún no está habilitada. Contacta al administrador de la plataforma.</p>}
     <form className={`card ${styles.form}`} onSubmit={event => void create(event)}>
       <h3>Crear acceso maestro</h3>

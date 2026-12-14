@@ -6,6 +6,7 @@ import uuid
 
 from fastapi import HTTPException
 import master_topics as store
+import retention_store
 
 SESSION_SCHEMA_DDL = """
 IF COL_LENGTH('dbo.session', 'external_session_id') IS NULL
@@ -243,8 +244,9 @@ def get_session(connection_string, claims, session_id):
         except ImportError:
             from backend.interview_live.config import get_follow_up_policy
         followup_policy = get_follow_up_policy(raw_difficulty)
+        policy = retention_store.get_effective_policy(cursor, profile['client_id'])
         return {'sessionId': session[3] or str(session[0]), 'scenarioId': str(session[1]), 'status': session[2],
                 'difficulty': followup_policy.difficulty,
                 'followUpPolicy': followup_policy.to_payload(),
                 'questions': questions,
-                'retentionPolicy': recording_retention(cursor, profile['client_id'])}
+                'retentionPolicy': policy}

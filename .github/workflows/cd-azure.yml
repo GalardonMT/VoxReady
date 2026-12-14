@@ -1,0 +1,147 @@
+name: CD · Despliegue Manual a Azure Container Apps
+
+# Disparo manual controlado (workflow_dispatch).
+# Para activar despliegue automático en producción (Alloxentric), ver .github/CICD_GUIDE.md.
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Servicio a construir y desplegar
+        type: choice
+        required: true
+        default: backend
+        options:
+          - backend
+          - worker
+          - vision
+          - all
+      image_tag:
+        description: Etiqueta opcional (vacío = sha-<commit> inmutable recomendado)
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: cd-azure-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ACR_NAME: ${{ vars.ACR_NAME || 'crvoxreadyst' }}
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-voxready-dev' }}
+  ACA_BACKEND_NAME: ${{ vars.ACA_BACKEND_NAME || 'ca-backend-api' }}
+  ACA_WORKER_NAME: ${{ vars.ACA_WORKER_NAME || 'ca-analysis-worker' }}
+  ACA_VISION_NAME: ${{ vars.ACA_VISION_NAME || 'ca-vision-service' }}
+
+jobs:
+  deploy:
+    name: Build ACR & Update Container Apps (${{ inputs.service }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar secretos OIDC de Azure configurados
+        shell: bash
+        env:
+          CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ -z "$TENANT_ID" ] || [ -z "$SUBSCRIPTION_ID" ]; then
+            echo "::error::Faltan secretos OIDC de Azure (AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID). Revisa .github/CICD_GUIDE.md."
+            exit 1
+          fi
+
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Resolver etiqueta inmutable de imagen
+        id: tag
+        shell: bash
+        run: |
+          RAW_TAG="${{ inputs.image_tag }}"
+          if [ -n "$RAW_TAG" ]; then
+            TAG="$RAW_TAG"
+          else
+            TAG="sha-$(git rev-parse --short=7 HEAD)"
+          fi
+          echo "value=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Etiqueta de despliegue: $TAG"
+
+      - name: Iniciar sesión en Azure vía OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Iniciar sesión en Azure Container Registry
+        run: az acr login --name "$ACR_NAME"
+
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build & Push backend-api
+        if: inputs.service == 'backend' || inputs.service == 'all'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          target: runtime
+          push: true
+          tags: ${{ env.ACR_NAME }}.azurecr.io/backend-api:${{ steps.tag.outputs.value }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Actualizar Container App backend
+        if: inputs.service == 'backend' || inputs.service == 'all'
+        run: |
+          az containerapp update \
+            --name "$ACA_BACKEND_NAME" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --image "${ACR_NAME}.azurecr.io/backend-api:${{ steps.tag.outputs.value }}"
+          FQDN=$(az containerapp show -n "$ACA_BACKEND_NAME" -g "$AZURE_RESOURCE_GROUP" --query properties.configuration.ingress.fqdn -o tsv)
+          echo "Smoke check https://${FQDN}/health"
+          curl --fail --silent --show-error --retry 5 --retry-delay 5 "https://${FQDN}/health"
+
+      - name: Build & Push analysis-worker
+        if: inputs.service == 'worker' || inputs.service == 'all'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./worker
+          file: ./worker/Dockerfile
+          push: true
+          tags: ${{ env.ACR_NAME }}.azurecr.io/analysis-worker:${{ steps.tag.outputs.value }}
+          cache-from: type=gha,scope=worker
+          cache-to: type=gha,scope=worker,mode=max
+
+      - name: Actualizar Container App worker
+        if: inputs.service == 'worker' || inputs.service == 'all'
+        run: |
+          az containerapp update \
+            --name "$ACA_WORKER_NAME" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --image "${ACR_NAME}.azurecr.io/analysis-worker:${{ steps.tag.outputs.value }}"
+
+      - name: Build & Push vision-service
+        if: inputs.service == 'vision' || inputs.service == 'all'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./voxready-vision
+          file: ./voxready-vision/Dockerfile
+          push: true
+          tags: ${{ env.ACR_NAME }}.azurecr.io/vision-service:${{ steps.tag.outputs.value }}
+          cache-from: type=gha,scope=vision
+          cache-to: type=gha,scope=vision,mode=max
+
+      - name: Actualizar Container App vision
+        if: inputs.service == 'vision' || inputs.service == 'all'
+        run: |
+          az containerapp update \
+            --name "$ACA_VISION_NAME" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --image "${ACR_NAME}.azurecr.io/vision-service:${{ steps.tag.outputs.value }}"
+          FQDN=$(az containerapp show -n "$ACA_VISION_NAME" -g "$AZURE_RESOURCE_GROUP" --query properties.configuration.ingress.fqdn -o tsv)
+          echo "Smoke check https://${FQDN}/health"
+          curl --fail --silent --show-error --retry 5 --retry-delay 5 "https://${FQDN}/health"

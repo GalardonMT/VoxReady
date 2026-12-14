@@ -33,6 +33,7 @@ function view({ people = [], selectedId = null, loading = false, error = '', pro
     '../../services/clientService': { clientService: {} },
     '../spokesperson/ProgressView': { ProgressSummary: () => React.createElement('div', null, 'Gráfico de progreso') },
     '../common/LoadingView': { LoadingView: ({ title, description }) => React.createElement('div', { role: 'status' }, title, ' ', description) },
+    '../common/ReportHistory': { ReportHistory: ({ clientId, spokespersonId }) => React.createElement('div', null, `Informes ${clientId} ${spokespersonId}`) },
   };
   vm.runInNewContext(`(function(require,module,exports){${compiled}\n})`, {})(
     name => imports[name] ?? require(name), module, module.exports,
@@ -67,6 +68,7 @@ test('zero sessions remain a real zero; a failed detail does not show a count', 
   assert.match(zero, /Sesiones completadas/);
   assert.match(zero, /class="v">0</);
   assert.match(zero, /Gráfico de progreso/);
+  assert.match(zero, /Informes client-1 person-1/);
   assert.doesNotMatch(zero, /<form|type="checkbox"|Guardar vínculos/);
   const failed = view({ people: [person], selectedId: person.id, detailError: 'Sin conexión' });
   assert.match(failed, /role="alert"/);

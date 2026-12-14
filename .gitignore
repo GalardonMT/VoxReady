@@ -153,6 +153,8 @@ LOCAL_DOCKER.md
 lab-worker/
 discurso_prueba_entrevista.txt
 indicaciones/
+plans/
+docs/
 
 # Material local de preparacion de accesos: fuera de esta entrega.
 /DOCKER_AZURE.md
@@ -169,3 +171,6 @@ indicaciones/
 /scripts/apply_spokesperson_choice_schema.py
 /scripts/run_access_api.py
 /scripts/test_access_offline.py
+
+
+.playwright-cli/

@@ -7,6 +7,7 @@ import { withClient } from '../../services/microlessonRules';
 import { latestAssignmentIds } from '../../services/microlessonPresentation';
 import { ApiError, NetworkError } from '../../services/apiClient';
 import { LoadingView } from '../common/LoadingView';
+import { useDangerToast, useSuccessToast } from '../../context/ToastContext';
 
 const emptyForm: MicrolessonInput = {
   clientId: '', scenarioId: '', title: '', topicTag: '', durationMinutes: null,
@@ -27,6 +28,8 @@ const loadErrorMessage = (cause: unknown) => {
 };
 
 export const MicrolessonManagerView: React.FC = () => {
+  const notifySuccess = useSuccessToast();
+  const notifyDanger = useDangerToast();
   const [clients, setClients] = useState<ClientInfo[]>([]);
   const [lessons, setLessons] = useState<Microlesson[]>([]);
   const [clientFilter, setClientFilter] = useState('');
@@ -38,7 +41,6 @@ export const MicrolessonManagerView: React.FC = () => {
   const [loadError, setLoadError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
 
   const reload = async () => {
     setLoadState('loading'); setLoadError('');
@@ -60,10 +62,11 @@ export const MicrolessonManagerView: React.FC = () => {
 
   const changeStatus = async (lesson: Microlesson) => {
     const next = lesson.status === 'active' ? 'archived' : 'active';
-    setBusyId(lesson.id); setError(''); setNotice('');
+    setBusyId(lesson.id); setError('');
     try {
       await masterMicrolessonService.status(lesson.id, next);
-      setNotice(next === 'active' ? 'Microlección reactivada.' : 'Microlección archivada.');
+      if (next === 'active') notifySuccess('Microlección reactivada.');
+      else notifyDanger('Microlección archivada.');
       await reload();
     } catch (cause) { setError(errorMessage(cause, 'No se pudo cambiar el estado.')); }
     finally { setBusyId(null); }
@@ -76,14 +79,13 @@ export const MicrolessonManagerView: React.FC = () => {
   return <div className="canvas-content">
     <div className="master-heading">
       <div><h2>Gestión de microlecciones</h2><p className="legend">Contenido educativo por empresa y escenario. No forma parte de la evaluación.</p></div>
-      <button type="button" className="btn pri" disabled={editing !== null || loadState !== 'success' || clients.length === 0} onClick={() => { setEditing('new'); setAssigning(null); setError(''); setNotice(''); }}>＋ Nueva microlección</button>
+      <button type="button" className="btn pri" disabled={editing !== null || loadState !== 'success' || clients.length === 0} onClick={() => { setEditing('new'); setAssigning(null); setError(''); }}>＋ Nueva microlección</button>
     </div>
     {loadError && <div className="master-error" role="alert"><p>{loadError}</p><button type="button" className="btn ghost" onClick={() => void reload()}>Reintentar</button></div>}
     {error && <p role="alert" className="master-error">{error}</p>}
-    {notice && <p role="status" className="master-success">{notice}</p>}
     {editing && <MicrolessonEditor key={editing === 'new' ? 'new' : editing.id} clients={clients}
       existing={editing === 'new' ? undefined : editing} onCancel={() => setEditing(null)}
-      onSaved={async saved => { setEditing(null); setNotice(`Microlección “${saved.title}” guardada correctamente.`); await reload(); }} />}
+      onSaved={async saved => { setEditing(null); notifySuccess(`Microlección “${saved.title}” guardada correctamente.`); await reload(); }} />}
     {assigning && <MicrolessonAssignmentPanel key={assigning.id} lesson={assigning} onClose={() => setAssigning(null)} />}
 
     <section className="card" aria-labelledby="microlesson-list-title">
@@ -104,6 +106,8 @@ export const MicrolessonManagerView: React.FC = () => {
 };
 
 const MicrolessonAssignmentPanel: React.FC<{ lesson: Microlesson; onClose: () => void }> = ({ lesson, onClose }) => {
+  const notifySuccess = useSuccessToast();
+  const notifyDanger = useDangerToast();
   const [spokespersons, setSpokespersons] = useState<MicrolessonSpokesperson[]>([]);
   const [assignments, setAssignments] = useState<MicrolessonAssignment[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -111,7 +115,6 @@ const MicrolessonAssignmentPanel: React.FC<{ lesson: Microlesson; onClose: () =>
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
 
   const reload = async () => {
     setLoading(true); setError('');
@@ -135,33 +138,33 @@ const MicrolessonAssignmentPanel: React.FC<{ lesson: Microlesson; onClose: () =>
 
   const assign = async () => {
     if (!selectedIds.length || !Number.isInteger(sortOrder) || sortOrder < 1) return;
-    setBusy(true); setError(''); setNotice('');
+    setBusy(true); setError('');
     try {
       await masterMicrolessonService.assign(lesson.id, selectedIds, sortOrder);
       await reload();
-      setNotice('Microlección asignada a los voceros seleccionados.');
+      notifySuccess('Microlección asignada a los voceros seleccionados.');
     } catch (cause) { setError(errorMessage(cause, 'No se pudo asignar la microlección.')); }
     finally { setBusy(false); }
   };
 
   const reorder = async (assignment: MicrolessonAssignment, nextOrder: number) => {
     if (!Number.isInteger(nextOrder) || nextOrder < 1) { setError('El orden debe ser un número entero positivo.'); return; }
-    setBusy(true); setError(''); setNotice('');
+    setBusy(true); setError('');
     try {
       await masterMicrolessonService.reorder(lesson.id, assignment.id, nextOrder);
       await reload();
-      setNotice('Orden actualizado.');
+      notifySuccess('Orden actualizado.');
     } catch (cause) { setError(errorMessage(cause, 'No se pudo cambiar el orden.')); }
     finally { setBusy(false); }
   };
 
   const revoke = async (assignment: MicrolessonAssignment) => {
     if (!window.confirm(`¿Archivar la asignación de ${assignment.userDisplayName}? El historial se conservará.`)) return;
-    setBusy(true); setError(''); setNotice('');
+    setBusy(true); setError('');
     try {
       await masterMicrolessonService.revoke(lesson.id, assignment.id);
       await reload();
-      setNotice('Asignación archivada.');
+      notifyDanger('Asignación archivada.');
     } catch (cause) { setError(errorMessage(cause, 'No se pudo archivar la asignación.')); }
     finally { setBusy(false); }
   };
@@ -169,7 +172,6 @@ const MicrolessonAssignmentPanel: React.FC<{ lesson: Microlesson; onClose: () =>
   return <section className="card microlesson-assignment-panel" aria-label={`Asignar ${lesson.title}`}>
     <div className="master-heading"><div><h3>Asignar voceros</h3><p className="legend">{lesson.title} · {lesson.clientName}</p></div><button type="button" className="btn ghost" onClick={onClose}>Cerrar</button></div>
     {error && <div className="master-error" role="alert"><p>{error}</p><button type="button" className="btn" onClick={() => void reload()}>Reintentar</button></div>}
-    {notice && <p className="master-success" role="status">{notice}</p>}
     {loading ? <LoadingView title="Cargando asignaciones…" description="Buscando los voceros y sus microlecciones asignadas." /> : <>
       <div className="microlesson-assignment-form">
         <fieldset disabled={busy || !available.length}>
@@ -214,6 +216,7 @@ const AssignmentRow: React.FC<{
 };
 
 const MicrolessonEditor: React.FC<{ clients: ClientInfo[]; existing?: Microlesson; onCancel: () => void; onSaved: (lesson: Microlesson) => void; }> = ({ clients, existing, onCancel, onSaved }) => {
+  const notifyDanger = useDangerToast();
   const [form, setForm] = useState<MicrolessonInput>(existing ? {
     clientId: existing.clientId, scenarioId: existing.scenarioId, title: existing.title, topicTag: existing.topicTag ?? '', durationMinutes: existing.durationMinutes,
     learningObjective: existing.learningObjective, theoryContent: existing.theoryContent, exampleContent: existing.exampleContent ?? '', status: existing.status,
@@ -269,7 +272,7 @@ const MicrolessonEditor: React.FC<{ clients: ClientInfo[]; existing?: Microlesso
   const removeVideo = async () => {
     if (!persistedId) return;
     setBusy(true); setError(''); setUploadStatus('Retirando video…');
-    try { await masterMicrolessonService.removeVideo(persistedId); setHasVideo(false); setVideoName(''); setConfirmRemove(false); setUploadStatus('Video retirado.'); }
+    try { await masterMicrolessonService.removeVideo(persistedId); setHasVideo(false); setVideoName(''); setConfirmRemove(false); setUploadStatus(''); notifyDanger('Video retirado.'); }
     catch (cause) { setError(errorMessage(cause, 'No se pudo retirar el video.')); setUploadStatus(''); }
     finally { setBusy(false); }
   };

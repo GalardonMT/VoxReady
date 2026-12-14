@@ -160,12 +160,28 @@ def test_exact_case_number_search_can_find_a_case_beyond_first_page(cursor_facto
 @pytest.mark.parametrize("uppercase", [False, True])
 def test_search_by_returned_speaker_code_and_partial_code(cursor_factory, uppercase):
     rows = population()
-    identifier = rows[0][22].upper() if uppercase else rows[0][22]
-    code = "VOC-" + hashlib.sha256(f"voxready-labeling-v1:{identifier}".encode("ascii")).hexdigest()[:8].upper()
+    canonical = rows[0][22].lower()
+    code = "VOC-" + hashlib.sha256(f"voxready-labeling-v1:{canonical}".encode("ascii")).hexdigest()[:8].upper()
     for q in (code.lower(), code[4:].lower()):
         result = query(cursor_factory(rows, uppercase=uppercase), q=q)
         assert [item["caseNumber"] for item in result["items"]] == ["1"]
         assert result["items"][0]["speakerCode"] == code
+
+
+def test_search_by_speaker_name_is_accent_insensitive(cursor_factory):
+    rows = population()
+    named = list(rows[0]); named[-1] = "María José"; rows[0] = tuple(named)
+    result = query(cursor_factory(rows), q="MARIA JOSE")
+    assert [item["caseNumber"] for item in result["items"]] == ["1"]
+    assert result["items"][0]["speakerName"] == "María José"
+
+
+def test_search_by_company_name_is_accent_insensitive(cursor_factory):
+    rows = population()
+    named = list(rows[0]); named[21] = "Compañía Álamo"; rows[0] = tuple(named)
+    result = query(cursor_factory(rows), q="COMPANIA ALAMO")
+    assert [item["caseNumber"] for item in result["items"]] == ["1"]
+    assert result["items"][0]["client"]["displayName"] == "Compañía Álamo"
 
 
 def test_combined_filters_counts_and_accent_insensitive_title(cursor_factory):
@@ -186,7 +202,7 @@ def test_search_characters_are_literal_and_never_interpolated(cursor_factory, te
     cursor = cursor_factory(population())
     assert query(cursor, q=text)["total"] == 0
     sql, params = next((sql, params) for sql, params in cursor.statements if "labeling:list:page" in sql)
-    assert params[:2] == (text, text) and sql.count("?") == len(params)
+    assert params[:4] == (text, text, text, text) and sql.count("?") == len(params)
     if len(text) > 1:
         assert text not in sql
 
@@ -229,7 +245,7 @@ def test_empty_population_and_smaller_legacy_limit(cursor_factory):
 
 def test_blank_query_does_not_filter_and_private_fields_are_not_searched(cursor_factory):
     assert query(cursor_factory(population()), q="  ")["total"] == 23
-    for text in (population()[0][22], "Organización de prueba", "victim_recog"):
+    for text in (population()[0][22], population()[0][3], "victim_recog"):
         assert query(cursor_factory(population()), q=text)["total"] == 0
 
 
@@ -334,7 +350,8 @@ def test_driver_probe_selects_casing_without_changing_hash_encoding(cursor_facto
     lower = store._speaker_code_sql(cursor_factory([]))
     upper = store._speaker_code_sql(cursor_factory([], uppercase=True))
     assert "LOWER(CONVERT(varchar(36),s.user_id))" in lower
-    assert "UPPER(CONVERT(varchar(36),s.user_id))" in upper
+    assert lower == upper
+    assert "UPPER(" not in lower
     assert "N'voxready" not in lower and "'SHA2_256'" in lower
 
 

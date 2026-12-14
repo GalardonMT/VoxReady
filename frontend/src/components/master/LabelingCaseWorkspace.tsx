@@ -22,19 +22,43 @@ import type {
   LabelingLease,
   LabelingMetric,
   LabelingReview,
+  LabelingRubricArea,
 } from '../../types/api';
 import { LabelingRecordingPlayer } from './LabelingRecordingPlayer';
 import styles from './LabelingCaseWorkspace.module.css';
 import { LoadingView } from '../common/LoadingView';
+import { useToast } from '../../context/ToastContext';
 
 const EMPTY_FORM: LabelingReviewForm = {
   overallComment: '', rubric: {}, metrics: {}, idempotencyKey: '',
+};
+
+const RUBRIC_DESCRIPTIONS: Record<LabelingRubricArea['areaKey'], string> = {
+  expression: 'Contacto visual, postura y gestos durante la intervención.',
+  voice: 'Claridad, ritmo, pausas y seguridad al hablar.',
+  coherence: 'Orden de las ideas y consistencia con los mensajes clave.',
+  empathy: 'Reconocimiento del impacto en las personas y calidez del mensaje.',
+};
+
+const METRIC_DESCRIPTIONS: Record<string, string> = {
+  'voice.wpm': 'Cantidad de palabras pronunciadas por minuto.',
+  'voice.filler_density': 'Proporción de muletillas en el discurso.',
+  'voice.prolonged_pause': 'Silencios de más de 1,5 segundos.',
+  'voice.hesitation_pause': 'Titubeos y pausas de entre 0,7 y 1,5 segundos.',
+  'voice.phonation_ratio': 'Proporción del tiempo de grabación con voz activa.',
+  'voice.asr_confidence': 'Confianza promedio del reconocimiento de voz.',
+  'vision.eye_contact': 'Tiempo de mirada hacia la cámara.',
+  'vision.posture': 'Estabilidad de la postura de los hombros.',
+  'vision.sway_tolerance': 'Variación lateral del movimiento del torso.',
+  'content.red_line_cap': 'Límite del puntaje cuando se infringe una línea roja.',
+  'empathy.victim_recog': 'Prioridad que el mensaje da a las personas afectadas.',
 };
 
 interface WorkspaceProps {
   item: LabelingCase;
   onQueuesChanged: (savedCase: LabelingCase) => Promise<void>;
   onEditingStateChange?: (state: LabelingEditingState) => void;
+  onScenarioDetails: () => void;
 }
 
 function nextKey(): string {
@@ -49,7 +73,8 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : 'No fue posible completar la operación.';
 }
 
-export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateChange }: WorkspaceProps) {
+export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateChange, onScenarioDetails }: WorkspaceProps) {
+  const showToast = useToast();
   const [detail, setDetail] = useState<LabelingCaseDetail | null>(null);
   const [reviews, setReviews] = useState<LabelingReview[]>([]);
   const [currentReview, setCurrentReview] = useState<LabelingReview | null>(null);
@@ -66,7 +91,6 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
   const [readOnly, setReadOnly] = useState(true);
   const [operationError, setOperationError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [now, setNow] = useState(0);
 
   const reportEditing = useCallback((patch: Partial<LabelingEditingState>) => {
@@ -177,7 +201,6 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
     reportEditing({ dirty: hasLabelingReviewChanges(labelingReviewReducer(form, action), baselineRef.current) });
     dispatch(action);
     setErrors({});
-    setNotice(null);
   };
 
   const beginNewReview = async () => {
@@ -189,7 +212,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
       const claimed = await labelingService.acquireLease(item.caseId);
       storeLease(claimed);
       setReadOnly(false);
-      setNotice('Nueva revisión iniciada. La revisión confirmada permanece intacta hasta guardar.');
+      showToast('Nueva revisión iniciada. La revisión confirmada permanece intacta hasta guardar.', 'success');
     } catch (claimError) {
       setReadOnly(true);
       setOperationError(problemCode(claimError) === 'LEASE_CONFLICT'
@@ -235,7 +258,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
       } : previous);
       replaceForm(createLabelingReviewForm(detail, saved, nextKey()));
       setReadOnly(true);
-      setNotice(`Revisión #${saved.reviewNo} confirmada. El caso pasó a Revisadas.`);
+      showToast(`Revisión #${saved.reviewNo} confirmada. El caso pasó a Revisadas.`, 'success');
       void onQueuesChanged(confirmed);
     } catch (submitError) {
       const code = problemCode(submitError);
@@ -262,7 +285,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
     };
     try {
       await navigator.clipboard.writeText(JSON.stringify(draft, null, 2));
-      setNotice('Borrador copiado al portapapeles. No incluye el token de reserva.');
+      showToast('Borrador copiado al portapapeles. No incluye el token de reserva.', 'neutral');
     } catch {
       setOperationError('No fue posible copiar el borrador.');
     }
@@ -326,12 +349,20 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
           <span className={styles.eyebrow}>Revisión de calidad</span>
           <h1>Caso #{detail.caseNumber}</h1>
           <p className={styles.caseContext}>{detail.scenario.title}</p>
+          <p className={styles.scenarioId}>ID del escenario: <strong>{detail.scenario.id}</strong></p>
           <div className={styles.caseMeta}>
-            <span>Vocero <strong>{detail.speakerCode}</strong></span>
+            <span>Vocero <strong>{detail.speakerName || 'Nombre no disponible'}</strong></span>
+            <span>Empresa: <strong>{detail.client.displayName}</strong></span>
             <span>Duración: <strong>{formatDuration(detail.session.durationSeconds)}</strong></span>
           </div>
+          <p className={styles.speakerId}>ID del vocero: <strong>{detail.speakerId}</strong></p>
         </div>
-        <span className={styles.caseReason}>{labelingReasonLabel(detail)}</span>
+        <div className={styles.caseHeaderAside}>
+          <span className={styles.caseReason}>{labelingReasonLabel(detail)}</span>
+          <button type="button" className={styles.scenarioDetailsButton} onClick={onScenarioDetails}>
+            Ver detalle del escenario
+          </button>
+        </div>
       </header>
 
       <div className={styles.statusRow}>
@@ -341,7 +372,6 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
         <span className={styles.sessionDate}>Sesión · {formatCaseDateTime(detail.session.finishedAt, 'es-CL', LABELING_TIME_ZONE)}</span>
       </div>
 
-      {notice && <div role="status" className={styles.notice}>{notice}</div>}
       {operationError && <div role="alert" className={`${styles.notice} ${styles.errorText}`}>{operationError}</div>}
       {conflict && (
         <div className={styles.conflict}>
@@ -353,7 +383,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
         </div>
       )}
 
-      <form onSubmit={submit}>
+      <form onSubmit={submit} noValidate>
         <div className={styles.comparisonGrid} role="group" aria-label="Grabación y calibración">
           <section className={styles.recordingPanel} aria-labelledby={`recording-heading-${item.caseId}`}>
             <h2 className={styles.panelTitle} id={`recording-heading-${item.caseId}`}>Grabación de la sesión</h2>
@@ -377,6 +407,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
                   key={area.areaId}
                   id={`rubric-${area.areaId}`}
                   label={area.label}
+                  description={RUBRIC_DESCRIPTIONS[area.areaKey]}
                   aiValue={area.aiValue}
                   showRubricDifference
                   value={field?.value ?? ''}
@@ -386,7 +417,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
                   commentError={errors[`rubric.${area.areaId}.comment`]}
                   min={0}
                   max={100}
-                  step={0.01}
+                  step={0.1}
                   onValue={value => change('rubricValue', area.areaId, value)}
                   onComment={value => change('rubricComment', area.areaId, value)}
                 />
@@ -465,6 +496,7 @@ export function LabelingCaseWorkspace({ item, onQueuesChanged, onEditingStateCha
 interface ScoreFieldProps {
   id: string;
   label: string;
+  description?: string;
   aiValue: number | null;
   showRubricDifference?: boolean;
   value: string;
@@ -487,6 +519,7 @@ function ScoreField(props: ScoreFieldProps) {
     <div className={styles.scoreField}>
       <div className={styles.scoreRow}>
         <label htmlFor={props.id} className={styles.fieldLabel}>{props.label}</label>
+        {props.description && <p id={`${props.id}-description`} className={styles.fieldDescription}>{props.description}</p>}
         <span className={styles.aiValue}>IA: {props.aiValue ?? '—'} →</span>
         <input
           id={props.id}
@@ -498,6 +531,7 @@ function ScoreField(props: ScoreFieldProps) {
           disabled={props.disabled}
           onChange={event => props.onValue(event.target.value)}
           aria-invalid={Boolean(props.error)}
+          aria-describedby={props.description ? `${props.id}-description` : undefined}
           className={styles.scoreInput}
         />
       </div>
@@ -538,6 +572,7 @@ function MetricField({ metric, ...props }: {
       {...props}
       id={`metric-${metric.metricKey.replace(/[^a-z0-9_-]/gi, '-')}`}
       label={`${metric.label} (${metric.unit})`}
+      description={METRIC_DESCRIPTIONS[metric.metricKey] ?? `Mide ${metric.label.toLowerCase()} durante la práctica.`}
       aiValue={metric.aiValue}
       min={metric.observation?.technicalMin ?? undefined}
       max={metric.observation?.technicalMax ?? undefined}

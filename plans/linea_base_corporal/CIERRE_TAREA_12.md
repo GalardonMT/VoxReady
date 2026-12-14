@@ -43,16 +43,17 @@ No se detectó un defecto nuevo que exija cambiar el código en T12.
    verificar la migración, claves de recibo, token interno, autorización entre
    empresas, límites de carga, retención de logs/proxy/telemetría y la salida
    sin referencia. Mantener la opción desactivada hasta cerrar esa prueba.
-4. Conectar `purge_account_data` al flujo autorizado de eliminación de cuenta
-   cuando ese flujo exista y verificar el borrado completo allí.
+4. El flujo de borrado completo de cuenta incorporado después en `main` ya
+   llama a `purge_account_data`; verificarlo también en el entorno desplegado.
+   Revisar con el equipo el tratamiento de referencias creadas en una sesión
+   cuando la solicitud borra solo esa sesión.
 
 ## Diff y propuesta de commit
 
-La rama está un commit por delante de `origin/main`. Los cambios locales sin
-commit incluyen las correcciones de T10, pruebas de navegador y contraste de
-T11, y este cierre de T12. `git diff --check`, TypeScript, ESLint dirigido y
-compilación de producción pasaron; los conteos de pruebas están en T11. No se
-creó commit ni se publicó esta tanda de cambios.
+Después de este cierre se integró el `main` actualizado en la rama para
+preparar el PR. Se resolvieron los conflictos de consentimiento, borrado,
+informes y límites de carga. La verificación posterior incluye compilación de
+producción, pruebas dirigidas y SQL Server local. La activación sigue pendiente.
 
 Mensaje propuesto para la revisión del commit:
 

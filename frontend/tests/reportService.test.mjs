@@ -13,7 +13,9 @@ function service(raw) {
   const compiledModule = { exports: {} };
   vm.runInNewContext(`(function(require,module,exports){${compiled}\n})`, { console })(name =>
     name === './apiClient' ? { apiFetch: async () => raw, isAccessError: () => false }
-      : name === './postureReportModel' ? postureModel : require(name), compiledModule, compiledModule.exports);
+      : name === './postureReportModel' ? postureModel
+        : name === './retentionPolicyRules' ? { describeRecordingAvailability: () => ({ available: false }), recordingUnavailableMessage: () => '' }
+          : require(name), compiledModule, compiledModule.exports);
   return compiledModule.exports.sessionService;
 }
 const body = { global: { status: 'unavailable', bodyScore: null, zones: {} }, userExcludedZones: [] };

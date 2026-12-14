@@ -213,7 +213,7 @@ def test_context_cache_lru_and_ttl():
     assert cache.get("s3") is c3
 
 
-def _build_test_client(tmp_path, *, difficulty: str, followup_result: FollowUpEvaluationResult | None = None, session_status: str = "created"):
+def _build_test_client(tmp_path, *, difficulty: str, followup_result: FollowUpEvaluationResult | None = None, session_status: str = "consented"):
     ctx = _make_context(difficulty)
     cache = SessionContextCache()
     cache.put(ctx.session_id, ctx)

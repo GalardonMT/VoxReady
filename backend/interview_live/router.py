@@ -8,6 +8,11 @@ from typing import Callable, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
+try:
+    from sql_ids import canonical_identifier
+except ImportError:
+    from backend.sql_ids import canonical_identifier
+
 from . import store
 from .audio_background import schedule_turn_audio_background
 from .config import InterviewLiveSettings, get_settings
@@ -72,20 +77,23 @@ def create_interview_live_router(
         if not sql_conn_str:
             raise HTTPException(status_code=503, detail="Azure SQL no está configurado.")
 
+        session_id = canonical_identifier(session_id)
         settings = settings_getter()
 
         # 1. Validar propiedad y estado activo de la sesión
         access = await asyncio.to_thread(
             require_session_access_fn, sql_conn_str, user, session_id
         )
-        internal_session_id = str(access["id"])
+        internal_session_id = canonical_identifier(access["id"])
         if require_body_reference_fn is not None:
             await asyncio.to_thread(require_body_reference_fn, sql_conn_str, internal_session_id)
         session_status = str(access.get("status") or "").lower()
-        if session_status not in ("created", "consented"):
+        if session_status != "consented":
             raise HTTPException(
                 status_code=409,
-                detail="La sesión ya no acepta nuevos turnos de entrevista.",
+                detail="Se requiere consentimiento biométrico registrado antes de enviar turnos de entrevista."
+                if session_status == "created"
+                else "La sesión ya no acepta nuevos turnos de entrevista.",
             )
 
         # 2. Validar tipo MIME y tamaño del audio recibido
@@ -306,10 +314,11 @@ def create_interview_live_router(
         if not sql_conn_str:
             raise HTTPException(status_code=503, detail="Azure SQL no está configurado.")
 
+        session_id = canonical_identifier(session_id)
         access = await asyncio.to_thread(
             require_session_access_fn, sql_conn_str, user, session_id, read_only=True
         )
-        internal_session_id = str(access["id"])
+        internal_session_id = canonical_identifier(access["id"])
         rows = await asyncio.to_thread(
             store.list_session_turns, sql_conn_str, internal_session_id
         )

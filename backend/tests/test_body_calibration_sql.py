@@ -31,6 +31,8 @@ def database(monkeypatch):
     if any(char in password for char in ";{}"):  # refuse a second connection-string field
         pytest.fail("Invalid test password format")
     monkeypatch.delenv("VOXREADY_ENTRA_IDENTITY_ENABLED", raising=False)
+    monkeypatch.setattr(body.retention_store, "get_effective_policy",
+                        lambda cursor, client: body.spokesperson_store.recording_retention(cursor, client))
     address = f"DRIVER={{ODBC Driver 18 for SQL Server}};SERVER=127.0.0.1,{port};UID=sa;PWD={password};TrustServerCertificate=yes"
     name = f"VoxReadyBodyT5_{uuid4().hex}"
     admin = pyodbc.connect(address, autocommit=True, timeout=5)
@@ -46,7 +48,9 @@ def database(monkeypatch):
                     client_id UNIQUEIDENTIFIER,scenario_id UNIQUEIDENTIFIER,status NVARCHAR(20),
                     external_session_id NVARCHAR(128),is_deleted BIT);
                 CREATE TABLE dbo.retention_policy(client_id UNIQUEIDENTIFIER,version_label NVARCHAR(64),
-                    keep NVARCHAR(32),term_days INT,is_current BIT,effective_from DATETIME2);""")
+                    keep NVARCHAR(32),term_days INT,is_current BIT,effective_from DATETIME2);
+                CREATE TABLE dbo.consent(id UNIQUEIDENTIFIER DEFAULT NEWID(),session_id UNIQUEIDENTIFIER,
+                    accept_recording BIT,acknowledge_deletion BIT);""")
             migration.migrate(cursor)
             migration.verify(cursor)
             migration.rollback_empty(cursor)
@@ -78,8 +82,9 @@ def session(cursor, user, company):
     external = f"test-{session_id}"
     cursor.execute("""INSERT dbo.[session]
         (id,user_id,client_id,scenario_id,status,external_session_id,is_deleted)
-        VALUES(?,?,?,?, 'created',?,0)""", session_id, user["oid"], company,
+        VALUES(?,?,?,?, 'consented',?,0)""", session_id, user["oid"], company,
                    str(uuid4()), external)
+    cursor.execute("INSERT dbo.consent(session_id,accept_recording,acknowledge_deletion) VALUES(?,1,1)", session_id)
     return session_id, external
 
 
