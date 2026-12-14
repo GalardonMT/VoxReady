@@ -2,7 +2,8 @@
 
 import { useConfirm } from '../../context/ConfirmContext';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { EditorDialog } from '../common/EditorDialog';
 import { useI18n } from '../../context/I18nContext';
 import { VoceroScreen } from './HomePracticeView';
 import { sessionFlowService, type CatalogScenario } from '../../services/sessionFlowService';
@@ -155,10 +156,20 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
   const [calMonth, setCalMonth] = useState(today.getMonth());
   const [selectedDate, setSelectedDate] = useState(todayKey);
   const [editing, setEditing] = useState<ScheduleItem | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const scheduleTrigger = useRef<HTMLElement | null>(null);
+  const restoreScheduleFocus = useRef(false);
   const [formDate, setFormDate] = useState(todayKey);
   const [scenarioId, setScenarioId] = useState('');
   const [actionError, setActionError] = useState('');
   const [busyId, setBusyId] = useState('');
+  useEffect(() => {
+    if (scheduleOpen || calendarLoading || busyId || !restoreScheduleFocus.current) return;
+    const target = scheduleTrigger.current?.isConnected
+      ? scheduleTrigger.current
+      : document.querySelector<HTMLElement>('[data-schedule-create]');
+    if (target) { target.focus(); restoreScheduleFocus.current = false; }
+  }, [scheduleOpen, calendarLoading, busyId]);
   const [recommendations, setRecommendations] = useState<MicrolessonRecommendations | null>(null);
   const [recommendationsLoading, setRecommendationsLoading] = useState(true);
   const [recommendationsError, setRecommendationsError] = useState('');
@@ -254,6 +265,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
     const date = localDateKey(new Date(calYear, calMonth, day));
     setSelectedDate(date);
     setEditing(null);
+    setScheduleOpen(false);
     setFormDate(date);
     setActionError('');
   };
@@ -270,6 +282,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
       setCalYear(selected.getFullYear());
       setCalMonth(selected.getMonth());
       setEditing(null);
+      setScheduleOpen(false);
       await loadCalendar();
     } catch (error) {
       setActionError(errorText(error));
@@ -278,10 +291,20 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
     }
   };
 
-  const editSchedule = (item: ScheduleItem) => {
+  const editSchedule = (item: ScheduleItem, trigger: HTMLButtonElement) => {
+    scheduleTrigger.current = trigger;
+    restoreScheduleFocus.current = true;
     setEditing(item);
+    setScheduleOpen(true);
     setFormDate(item.date);
     setScenarioId(item.scenario?.available ? item.scenario.id : scenarios[0]?.id ?? '');
+    setActionError('');
+  };
+
+  const closeSchedule = () => {
+    setScheduleOpen(false);
+    setEditing(null);
+    setFormDate(selectedDate);
     setActionError('');
   };
 
@@ -473,9 +496,18 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
             />
           )}
 
-          {canScheduleSelected && (
-            <div className="progress-form">
-              <div style={{ fontWeight: 600, fontSize: '13px' }}>{editing ? 'Editar práctica' : 'Agendar una práctica'}</div>
+          {canScheduleSelected && <button type="button" className="btn pri" data-schedule-create style={{ marginTop: 14 }} onClick={event => {
+            scheduleTrigger.current = event.currentTarget;
+            restoreScheduleFocus.current = true;
+            setEditing(null);
+            setFormDate(selectedDate);
+            setActionError('');
+            setScheduleOpen(true);
+          }}>Agendar una práctica</button>}
+          {scheduleOpen && <EditorDialog titleId="schedule-dialog-title" busy={busyId !== ''} onClose={closeSchedule} returnFocus={scheduleTrigger.current}>
+            <div className="progress-schedule-dialog">
+              <h3 id="schedule-dialog-title">{editing ? 'Editar práctica' : 'Agendar una práctica'}</h3>
+              <div className="progress-form">
               <label className="progress-field">Fecha
                 <input type="date" value={formDate} min={todayKey} max={localDateKey(new Date(today.getFullYear(), today.getMonth() + 12, today.getDate()))} onChange={(event) => setFormDate(event.target.value)} />
               </label>
@@ -488,13 +520,14 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
               {scenarioError && <ErrorBox message={scenarioError} onRetry={loadScenarios} />}
               {actionError && <div className="progress-error" role="alert">{actionError}</div>}
               <div className="progress-actions">
-                {editing && <button type="button" className="btn ghost" onClick={() => { setEditing(null); setFormDate(selectedDate); }}>Cerrar edición</button>}
+                <button type="button" className="btn ghost" disabled={busyId !== ''} onClick={closeSchedule}>Cancelar</button>
                 <button type="button" className="btn pri" disabled={!scenarioId || busyId !== '' || !isSchedulableDate(formDate, today)} onClick={() => void saveSchedule()}>
                   {busyId === (editing?.id ?? 'create') ? 'Guardando…' : editing ? 'Guardar cambios' : 'Agendar práctica'}
                 </button>
               </div>
+              </div>
             </div>
-          )}
+          </EditorDialog>}
           {!canScheduleSelected && <p className="legend">Las fechas pasadas se conservan solo para consultar el historial.</p>}
           </>
           )}
@@ -976,7 +1009,7 @@ function DayPanel({ date, schedules, sessions, overdueBefore, busyId, onEdit, on
   sessions: CalendarResponse['sessions'];
   overdueBefore: string;
   busyId: string;
-  onEdit: (item: ScheduleItem) => void;
+  onEdit: (item: ScheduleItem, trigger: HTMLButtonElement) => void;
   onCancel: (item: ScheduleItem) => void;
   onStart: (item: ScheduleItem) => void;
   onReport: (sessionId: string) => void;
@@ -988,7 +1021,7 @@ function DayPanel({ date, schedules, sessions, overdueBefore, busyId, onEdit, on
       <div className="progress-day-item" key={item.id}>
         <div><span className="progress-status scheduled">{item.date < overdueBefore ? 'Pendiente atrasada' : 'Agendada'}</span><strong>{item.scenario?.title ?? 'Escenario no disponible'}</strong>{item.scenario && !item.scenario.available && <small>El escenario fue archivado. Selecciona otro para poder iniciar.</small>}</div>
         <div className="progress-actions">
-          <button type="button" className="btn" onClick={() => onEdit(item)}>Editar</button>
+          <button type="button" className="btn" onClick={event => onEdit(item, event.currentTarget)}>Editar</button>
           <button type="button" className="btn" disabled={busyId === item.id} onClick={() => onCancel(item)}>Cancelar</button>
           <button type="button" className="btn pri" disabled={!item.scenario?.available || busyId === item.id} onClick={() => onStart(item)}>Ver escenario</button>
         </div>

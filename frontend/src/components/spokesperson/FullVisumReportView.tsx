@@ -17,6 +17,7 @@ interface FullVisumReportViewProps {
   onNavigate: (screen: VoceroScreen, extra?: string) => void;
   sessionId?: string;
   exportReport?: FullVisumReport;
+  returnScreen?: 'u6' | 'u7';
 }
 
 function ReportText({ text, forPdf }: { text: string; forPdf: boolean }) {
@@ -37,6 +38,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
   onNavigate,
   sessionId = 'session-e2e-final-002',
   exportReport,
+  returnScreen = 'u6',
 }) => {
   const [report, setReport] = useState<FullVisumReport | null>(exportReport ?? null);
   const [loading, setLoading] = useState(!exportReport);
@@ -65,6 +67,8 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
   }, [sessionId, retryNonce, exportReport]);
 
   const activeSessionId = report?.sessionId || sessionId;
+  const returnLabel = returnScreen === 'u7' ? 'Volver a mi progreso' : 'Volver a la vista previa';
+  const returnToPreviousView = () => onNavigate(returnScreen, returnScreen === 'u6' ? activeSessionId : undefined);
   const audio = report?.metrics?.audio;
   const expectedDuration =
     report?.durationSeconds ||
@@ -186,7 +190,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
           setLoading(true);
           setRetryNonce(current => current + 1);
         }}>Reintentar</button>
-        <button type="button" className="btn ghost" onClick={() => onNavigate('u6', sessionId)}>Volver a la evaluación</button>
+        <button type="button" className="btn ghost" onClick={returnToPreviousView}>{returnLabel}</button>
       </div>
     </div>;
   }
@@ -198,10 +202,10 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
         <button
           type="button"
           className="btn"
-          onClick={() => onNavigate('u6', activeSessionId)}
+          onClick={returnToPreviousView}
           style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}
         >
-          <span>←</span> Volver a la Vista Previa
+          <span>←</span> {returnLabel}
         </button>
         <div style={{ display: 'flex', gap: '8px' }}>
           <DownloadReportButton sessionId={activeSessionId} />
@@ -1240,9 +1244,9 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
         <button
           type="button"
           className="btn"
-          onClick={() => onNavigate('u6', activeSessionId)}
+          onClick={returnToPreviousView}
         >
-          ← Volver a Vista Previa
+          ← {returnLabel}
         </button>
         <button
           type="button"

@@ -42,13 +42,20 @@ test('disabled labeling removes the queue entry while preserving the other evalu
 test('nested active screens identify both their group and their current destination', () => {
   for (const [activeScreen, group, label] of [
     ['m7', 'evaluation', 'Editor de métricas'],
-    ['m5', 'content', 'Editor de temas y escenarios'],
+    ['m5', 'content', 'Catálogo de temas'],
   ]) {
     const html = view({ activeScreen });
     assert.match(html, new RegExp(`data-trigger="${group}" data-active="true"`));
     assert.match(html, new RegExp(`aria-current="page"[^>]*>[\\s\\S]*?${label}`));
     assert.equal((html.match(/aria-current="page"/g) || []).length, 1);
   }
+});
+
+test('content menu exposes the catalog and micro lessons without a separate editor entry', () => {
+  const html = view();
+  assert.match(html, /Catálogo de temas/);
+  assert.match(html, /Microlecciones/);
+  assert.doesNotMatch(html, /Editor de temas y escenarios|Crea y ajusta contenidos/);
 });
 
 test('closed disclosures expose named native buttons and hide their options initially', () => {

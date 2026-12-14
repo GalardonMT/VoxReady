@@ -56,6 +56,7 @@ function SpokespersonContent() {
     userId: string;
     clientId: string | null;
   } | null>(null);
+  const [fullReportReturnScreen, setFullReportReturnScreen] = useState<'u6' | 'u7'>('u6');
 
   const activeSession =
     selectedSession &&
@@ -68,6 +69,7 @@ function SpokespersonContent() {
   const entry = practiceEntry?.userId === user.userId && practiceEntry.clientId === user.clientId ? practiceEntry : null;
 
   const handleVoceroNavigate = (screen: VoceroScreen, extra?: string) => {
+    if (screen === 'u8') setFullReportReturnScreen(voceroScreen === 'u7' ? 'u7' : 'u6');
     if (screen === 'lesson') {
       if (voceroScreen !== 'lesson') setLessonReturnScreen(voceroScreen);
       setSelectedLesson(extra ?? '');
@@ -227,6 +229,7 @@ function SpokespersonContent() {
             key={activeSessionId}
             onNavigate={handleVoceroNavigate}
             sessionId={activeSessionId}
+            returnScreen={fullReportReturnScreen}
           />
         )}
         {voceroScreen === 'u7' && (
