@@ -18,6 +18,8 @@ import secrets
 import uuid
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import sql_ids
+
 
 LEASE_MINUTES = 20
 MAX_LIST_LIMIT = 10
@@ -118,7 +120,8 @@ def _json_object(raw, field):
 
 
 def _pseudonym(prefix, value):
-    digest = hashlib.sha256(f"voxready-labeling-v1:{value}".encode("utf-8")).hexdigest()
+    canonical = sql_ids.canonical_identifier(value)
+    digest = hashlib.sha256(f"voxready-labeling-v1:{canonical}".encode("utf-8")).hexdigest()
     return f"{prefix}-{digest[:8].upper()}"
 
 
@@ -503,25 +506,11 @@ def _list_date_bounds(period_from, period_to):
     return tuple(bounds)
 
 
-def _speaker_code_sql(cursor):
-    """Match the driver's UUID text representation without changing public codes.
-
-    pyodbc can return strings or UUID objects; string casing is driver-owned.
-    Probe the same SQL type used by speaker_id before hashing ASCII varchar.
-    """
-    probe = "abcdef01-abcd-4abc-8abc-abcdef012345"
-    cursor.execute("/* labeling:list:uuid-format */ SELECT CAST(? AS uniqueidentifier)", probe)
-    row = cursor.fetchone()
-    rendered = str(row[0]) if row else ""
-    if rendered == probe:
-        casing = "LOWER"
-    elif rendered == probe.upper():
-        casing = "UPPER"
-    else:
-        raise LabelingStoreError("DEPENDENCY_UNAVAILABLE", "Formato UUID SQL no compatible.", status=503)
+def _speaker_code_sql(_cursor=None):
+    """Compute the dynamic VOC pseudonym using canonical lowercase RFC 4122 UUIDs."""
     return (
         "'VOC-' + LEFT(CONVERT(varchar(64),HASHBYTES('SHA2_256',"
-        f"'voxready-labeling-v1:' + {casing}(CONVERT(varchar(36),s.user_id))),2),8)"
+        "'voxready-labeling-v1:' + LOWER(CONVERT(varchar(36),s.user_id))),2),8)"
     )
 
 

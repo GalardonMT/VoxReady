@@ -38,6 +38,7 @@ import retention_store
 import retention_job
 import deletion_store
 import http_hardening
+import sql_ids
 from report_pdf import build_report_pdf
 from schemas.master_dashboard import MasterDashboardResponse
 from schemas.scenario import ScenarioDetailResponse, ScenarioPageResponse
@@ -358,7 +359,7 @@ def sync_or_get_user(
 
     try:
         conn_str = _normalize_sql_conn_str(SQL_CONN_STR)
-        with pyodbc.connect(conn_str, timeout=10) as conn:
+        with sql_ids.connect_sql(conn_str, timeout=10) as conn:
             cursor = conn.cursor()
             row = None
             if user_uuid:
@@ -602,7 +603,7 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
     if SQL_CONN_STR:
         try:
             conn_str = _normalize_sql_conn_str(SQL_CONN_STR)
-            with pyodbc.connect(conn_str, timeout=10) as conn:
+            with sql_ids.connect_sql(conn_str, timeout=10) as conn:
                 cur = conn.cursor()
 
                 profile = master_store.resolve_user(cur, user, allow_unassigned_master=True)
@@ -663,10 +664,10 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
                         practiced_at = iso_date
                     score_val = int(round(float(row[5] or 0)))
                     sessions_list.append({
-                        "sessionId": str(row[0]),
-                        "session_id": str(row[0]),
-                        "scenarioId": str(row[1]) if row[1] else "crisis-voceria-01",
-                        "scenario_id": str(row[1]) if row[1] else "crisis-voceria-01",
+                        "sessionId": sql_ids.canonical_identifier(row[0]),
+                        "session_id": sql_ids.canonical_identifier(row[0]),
+                        "scenarioId": sql_ids.canonical_identifier(row[1]) if row[1] else "crisis-voceria-01",
+                        "scenario_id": sql_ids.canonical_identifier(row[1]) if row[1] else "crisis-voceria-01",
                         "scenarioTitle": str(row[2] or "Simulación de Vocería en Crisis"),
                         "scenario_title": str(row[2] or "Simulación de Vocería en Crisis"),
                         "scenarioDescription": str(row[8]).strip() if row[8] else None,
@@ -691,6 +692,7 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
 @app.get("/v1/sessions/{session_id}")
 @app.get("/api/sessions/{session_id}")
 def get_session(session_id: str, user: dict = Depends(verify_token)):
+    session_id = sql_ids.canonical_identifier(session_id)
     if SQL_CONN_STR:
         return spokesperson_store.get_session(SQL_CONN_STR, user, session_id)
     return {
@@ -726,6 +728,7 @@ def get_session(session_id: str, user: dict = Depends(verify_token)):
 @app.post("/api/sessions/{session_id}/cancel")
 @app.post("/v1/api/sessions/{session_id}/cancel")
 def cancel_session(session_id: str, user: dict = Depends(verify_token)):
+    session_id = sql_ids.canonical_identifier(session_id)
     return spokesperson_store.cancel_session(SQL_CONN_STR, user, session_id)
 
 
@@ -740,6 +743,7 @@ def grant_consent(
     response: Response,
     user: dict = Depends(verify_token),
 ):
+    session_id = sql_ids.canonical_identifier(session_id)
     response.headers["Cache-Control"] = "no-store"
     forwarded_for = (request.headers.get("x-forwarded-for") or "").split(",", 1)[0].strip()
     client_ip = forwarded_for or (request.client.host if request.client else None)
@@ -780,6 +784,7 @@ def create_dev_token(payload: DevTokenRequest):
 @app.put("/sessions/{session_id}/mock-upload")
 @app.put("/v1/sessions/{session_id}/mock-upload")
 def mock_upload(session_id: str, user: dict = Depends(verify_token)):
+    session_id = sql_ids.canonical_identifier(session_id)
     if not DEV_AUTH or STORAGE_CONN_STR:
         raise HTTPException(status_code=404, detail="Ruta de carga simulada no disponible.")
     return {"status": "uploaded"}
@@ -794,6 +799,7 @@ def get_upload_sas_url(
     payload: RecordingUrlRequest | None = None,
 ):
     """Genera URL prefirmada temporal para subida directa desde el navegador (PUT)"""
+    session_id = sql_ids.canonical_identifier(session_id)
     if payload and payload.contentType is not None:
         normalized_mime = payload.contentType.split(";", 1)[0].strip().lower()
         if normalized_mime not in ALLOWED_RECORDING_CONTENT_TYPES:
@@ -884,8 +890,8 @@ def _candidate_playback_blob_names(
     external_session_id: str | None = None,
 ) -> list[str]:
     candidates: list[str] = []
-    for raw in (external_session_id, session_id, session_id.lower() if session_id else None):
-        cleaned = str(raw or "").strip()
+    for raw in (external_session_id, session_id):
+        cleaned = sql_ids.canonical_identifier(raw)
         if not cleaned:
             continue
         blob_name = f"recordings/{cleaned}.webm"
@@ -919,6 +925,7 @@ def get_playback_sas_url(
     response: Response = None,
 ):
     """Genera URL prefirmada temporal de LECTURA para reproducir la grabación desde el navegador"""
+    session_id = sql_ids.canonical_identifier(session_id)
     if response is not None:
         response.headers["Cache-Control"] = "no-store"
     access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id, read_only=True)
@@ -1004,8 +1011,9 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
     Finaliza la grabación de la sesión, registra el job de análisis en Azure SQL
     y dispara la inferencia asíncrona en ca-analysis-worker vía HTTP interno (escalado 0 a 1).
     """
+    session_id = sql_ids.canonical_identifier(session_id)
     access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id)
-    session_uuid = access['id']
+    session_uuid = sql_ids.canonical_identifier(access['id'])
     job_id = str(uuid.uuid4())
     rubric_version_id = None
     blob_path = f"recordings/{session_id}.webm"
@@ -1016,7 +1024,7 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
     if SQL_CONN_STR:
         try:
             conn_str = _normalize_sql_conn_str(SQL_CONN_STR)
-            with pyodbc.connect(conn_str, timeout=10) as conn:
+            with sql_ids.connect_sql(conn_str, timeout=10) as conn:
                 cur = conn.cursor()
                 cur.execute("""SELECT id, status, rubric_version_id FROM session WITH (UPDLOCK,HOLDLOCK)
                                WHERE id=? AND user_id=? AND client_id=? AND is_deleted=0""",
@@ -1190,6 +1198,8 @@ def _generate_playback_sas_url(
     """Genera URL temporal SAS de lectura para la grabación; nunca retorna una URL pública fija."""
     if not STORAGE_CONN_STR:
         return None, "storage_unconfigured"
+    session_id = sql_ids.canonical_identifier(session_id)
+    external_session_id = sql_ids.canonical_optional_identifier(external_session_id)
     try:
         blob_service_client = BlobServiceClient.from_connection_string(STORAGE_CONN_STR)
         blob_name = f"recordings/{external_session_id or session_id}.webm"
@@ -1232,6 +1242,7 @@ def get_session_report(
     response: Response = None,
 ):
     """Obtiene el reporte consolidado normalizado desde Blob Storage y Azure SQL"""
+    session_id = sql_ids.canonical_identifier(session_id)
     if response is not None:
         response.headers["Cache-Control"] = "no-store"
     access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id, read_only=True)
@@ -1243,7 +1254,7 @@ def get_session_report(
         try:
             conn_str = _normalize_sql_conn_str(SQL_CONN_STR)
             valid_uuid = access.get("id") or _safe_uuid(session_id) or str(uuid.uuid5(uuid.NAMESPACE_DNS, session_id))
-            with pyodbc.connect(conn_str, timeout=10) as conn:
+            with sql_ids.connect_sql(conn_str, timeout=10) as conn:
                 cur = conn.cursor()
                 cur.execute("""
                     SELECT s.status, sc.title
@@ -1285,7 +1296,7 @@ def get_session_report(
         try:
             conn_str = _normalize_sql_conn_str(SQL_CONN_STR)
             valid_uuid = access.get("id") or _safe_uuid(session_id) or str(uuid.uuid5(uuid.NAMESPACE_DNS, session_id))
-            with pyodbc.connect(conn_str, timeout=10) as conn:
+            with sql_ids.connect_sql(conn_str, timeout=10) as conn:
                 cur = conn.cursor()
                 cur.execute("""
                     SELECT TOP 1 apr.summary_json
@@ -1319,7 +1330,7 @@ def get_session_report(
     if SQL_CONN_STR and not report_data:
         try:
             conn_str = _normalize_sql_conn_str(SQL_CONN_STR)
-            with pyodbc.connect(conn_str, timeout=10) as conn:
+            with sql_ids.connect_sql(conn_str, timeout=10) as conn:
                 cur = conn.cursor()
                 cur.execute("""
                     SELECT r.id, r.overall_score, r.narrative_strengths, r.narrative_improvements,
@@ -1475,6 +1486,7 @@ def get_session_report(
 @app.get("/api/sessions/{session_id}/report/pdf")
 @app.get("/v1/api/sessions/{session_id}/report/pdf")
 def download_session_report_pdf(session_id: str, user: dict = Depends(verify_token)):
+    session_id = sql_ids.canonical_identifier(session_id)
     # Use the same authorization, session state and normalized data as the report view.
     report = get_session_report(session_id, user=user)
     safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", session_id)[:100] or "sesion"

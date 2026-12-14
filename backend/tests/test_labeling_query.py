@@ -160,8 +160,8 @@ def test_exact_case_number_search_can_find_a_case_beyond_first_page(cursor_facto
 @pytest.mark.parametrize("uppercase", [False, True])
 def test_search_by_returned_speaker_code_and_partial_code(cursor_factory, uppercase):
     rows = population()
-    identifier = rows[0][22].upper() if uppercase else rows[0][22]
-    code = "VOC-" + hashlib.sha256(f"voxready-labeling-v1:{identifier}".encode("ascii")).hexdigest()[:8].upper()
+    canonical = rows[0][22].lower()
+    code = "VOC-" + hashlib.sha256(f"voxready-labeling-v1:{canonical}".encode("ascii")).hexdigest()[:8].upper()
     for q in (code.lower(), code[4:].lower()):
         result = query(cursor_factory(rows, uppercase=uppercase), q=q)
         assert [item["caseNumber"] for item in result["items"]] == ["1"]
@@ -334,7 +334,8 @@ def test_driver_probe_selects_casing_without_changing_hash_encoding(cursor_facto
     lower = store._speaker_code_sql(cursor_factory([]))
     upper = store._speaker_code_sql(cursor_factory([], uppercase=True))
     assert "LOWER(CONVERT(varchar(36),s.user_id))" in lower
-    assert "UPPER(CONVERT(varchar(36),s.user_id))" in upper
+    assert lower == upper
+    assert "UPPER(" not in lower
     assert "N'voxready" not in lower and "'SHA2_256'" in lower
 
 

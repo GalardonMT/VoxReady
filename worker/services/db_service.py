@@ -20,6 +20,36 @@ except (ImportError, ValueError):
 logger = get_logger("services.db_service")
 
 
+def guid_output_converter(raw_bytes) -> Optional[str]:
+    """Decode SQL Server UNIQUEIDENTIFIER (pyodbc.SQL_GUID) to lowercase RFC 4122 UUID."""
+    if raw_bytes is None:
+        return None
+    if isinstance(raw_bytes, memoryview):
+        raw_bytes = raw_bytes.tobytes()
+    if isinstance(raw_bytes, (bytes, bytearray)):
+        if len(raw_bytes) == 16:
+            return str(uuid.UUID(bytes_le=bytes(raw_bytes)))
+        text = bytes(raw_bytes).decode("ascii", errors="strict").strip().strip("{}")
+        return str(uuid.UUID(text))
+    text = str(raw_bytes).strip().strip("{}")
+    return str(uuid.UUID(text))
+
+
+def canonical_identifier(value) -> str:
+    """Normalize valid UUID strings to lowercase; preserve non-UUID opaque identifiers."""
+    if value is None:
+        return ""
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    text = str(value).strip()
+    if not text:
+        return ""
+    try:
+        return str(uuid.UUID(text))
+    except (ValueError, TypeError, AttributeError):
+        return text
+
+
 
 USER_AREA_PROGRESS_REFRESH_DML = """
 ;WITH target_actor AS (
@@ -204,6 +234,8 @@ class DatabaseService:
                     f"Conectando a Azure SQL Serverless (intento {attempt}/{self.max_retries})..."
                 )
                 conn = pyodbc.connect(conn_str, timeout=30)
+                if hasattr(conn, "add_output_converter") and hasattr(pyodbc, "SQL_GUID"):
+                    conn.add_output_converter(pyodbc.SQL_GUID, guid_output_converter)
                 logger.info("Conexión exitosa a Azure SQL Database.")
                 return conn
             except pyodbc.Error as e:

@@ -5,6 +5,7 @@ import glob
 import shutil
 import logging
 import subprocess
+import uuid
 from datetime import datetime, timezone
 import requests
 from openai import OpenAI
@@ -203,6 +204,10 @@ def evaluate_with_llm(scenario_id: str, transcript: str) -> dict:
 def upload_report_to_blob(session_id: str, report_data: dict):
     if not STORAGE_CONN:
         return
+    try:
+        session_id = str(uuid.UUID(str(session_id).strip()))
+    except (ValueError, TypeError, AttributeError):
+        session_id = str(session_id).strip()
     try:
         blob_service = BlobServiceClient.from_connection_string(STORAGE_CONN)
         container_client = blob_service.get_container_client("reports")
@@ -484,10 +489,16 @@ def process_message(body: dict):
     if not session_id or not job_id or not blob_path:
         raise ValueError("El evento debe identificar sesión, job y grabación.")
     logging.info("El pipeline Service Bus heredado está deshabilitado; usando el pipeline canónico.")
+    def _norm_id(raw):
+        text = str(raw).strip()
+        try:
+            return str(uuid.UUID(text))
+        except (ValueError, TypeError, AttributeError):
+            return text
     return process_session_pipeline(
-        session_id=str(session_id),
-        job_id=str(job_id),
-        rubric_version_id=payload.get("rubric_version_id"),
+        session_id=_norm_id(session_id),
+        job_id=_norm_id(job_id),
+        rubric_version_id=_norm_id(payload.get("rubric_version_id")) if payload.get("rubric_version_id") else None,
         blob_path=str(blob_path),
         turns=list(payload.get("turns") or []),
     )

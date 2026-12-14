@@ -5,6 +5,7 @@ import uuid
 
 import pyodbc
 import entra_access
+import sql_ids
 from fastapi import HTTPException
 
 logger = logging.getLogger("uvicorn.error")
@@ -27,9 +28,7 @@ def database(connection_string):
         raise HTTPException(503, "Azure SQL no está configurado.")
     conn = None
     try:
-        if "DRIVER=" not in connection_string.upper():
-            connection_string = "DRIVER={ODBC Driver 18 for SQL Server};" + connection_string
-        conn = pyodbc.connect(connection_string, timeout=30, autocommit=False)
+        conn = sql_ids.connect_sql(connection_string, timeout=30, autocommit=False)
         conn.timeout = 30
         cursor = conn.cursor()
         cursor.execute("SET XACT_ABORT ON; SET LOCK_TIMEOUT 15000;")

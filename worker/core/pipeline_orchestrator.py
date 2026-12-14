@@ -428,10 +428,23 @@ def analyze_vision(frame_files: list) -> dict:
     return res
 
 
+def _canonical_worker_id(value: object) -> str:
+    if value is None:
+        return ""
+    text = str(value).strip()
+    if not text:
+        return ""
+    try:
+        return str(uuid.UUID(text))
+    except (ValueError, TypeError, AttributeError):
+        return text
+
+
 def upload_report_to_blob(session_id: str, report_data: dict):
     """Guarda el informe consolidado en formato JSON en el contenedor 'reports' de Azure Blob Storage."""
     if not STORAGE_CONN:
         return
+    session_id = _canonical_worker_id(session_id)
     try:
         blob_service = BlobServiceClient.from_connection_string(STORAGE_CONN)
         container_client = blob_service.get_container_client("reports")
@@ -465,6 +478,9 @@ def process_session_pipeline(
     9. Almacenamiento del JSON consolidado en Blob Storage.
     Si cualquier paso no cuenta con información suficiente o falla, se lanza una excepción explícita.
     """
+    session_id = _canonical_worker_id(session_id)
+    job_id = _canonical_worker_id(job_id)
+    rubric_version_id = _canonical_worker_id(rubric_version_id) if rubric_version_id else None
     logger.info(f"=== Iniciando Pipeline Multimodal Estricto: Sesión {session_id} (Job: {job_id}) ===")
     session_tmp_dir = os.path.join("/tmp", f"session_{session_id}")
     os.makedirs(session_tmp_dir, exist_ok=True)
@@ -478,7 +494,7 @@ def process_session_pipeline(
             raise RuntimeError("Azure SQL es obligatorio para resolver la sesion del analisis.")
         db_svc = DatabaseService()
         db_metadata = db_svc.get_session_context(session_id, job_id)
-        internal_session_id = str(db_metadata["session_id"])
+        internal_session_id = _canonical_worker_id(db_metadata["session_id"])
         if rubric_version_id and str(rubric_version_id).lower() != db_metadata["rubric_version_id"].lower():
             raise ValueError("La rubrica solicitada no coincide con la sesion.")
         if blob_path != f"recordings/{session_id}.webm" and not blob_path.endswith(f"{session_id}.webm") and not blob_path.endswith(f"{session_id}.mp4"):
