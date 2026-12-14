@@ -1,5 +1,4 @@
 import { apiFetch } from './apiClient';
-import type { BodyConfiguration } from './bodyCalibrationService';
 
 export interface CatalogScenario {
   id: string;
@@ -34,7 +33,6 @@ export interface FollowUpPolicy {
 }
 
 export interface SessionSetup {
-  bodyCalibration?: BodyConfiguration;
   sessionId: string;
   scenarioId: string;
   status: string;

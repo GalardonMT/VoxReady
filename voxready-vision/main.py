@@ -2,7 +2,6 @@ from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import JSONResponse
 from typing import List, Dict, Any
 from core.analyzer import MultimodalVisionAnalyzer
-from core.body_calibration_api import create_body_calibration_router
 
 app = FastAPI(
     title="ca-vision-service",
@@ -11,7 +10,6 @@ app = FastAPI(
 )
 
 analyzer = MultimodalVisionAnalyzer()
-app.include_router(create_body_calibration_router())
 
 
 @app.get("/health")
@@ -73,7 +71,7 @@ async def analyze_frame(file: UploadFile = File(...)):
         posture_stability = max(0.0, 100.0 - (res.get("shoulder_slope", 0.0) * 1500.0))
         return {
             "valid": True,
-            "face_detected": res["face_detected"],
+            "face_detected": res.get("valid"),
             "pose_detected": res.get("pose_detected"),
             "eye_contact": res.get("eye_contact"),
             "mirada_directa": res.get("eye_contact"),

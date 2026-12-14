@@ -430,7 +430,7 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
       if (onBegin) {
         onBegin();
       } else if (onNavigate) {
-        onNavigate(setup.bodyCalibration?.required ? 'body' : 'u4');
+        onNavigate('u4');
       }
     } catch (cause) {
       if (!scope.active) return;
@@ -909,7 +909,7 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
               onClick={handleBegin}
               disabled={!isEnabled}
             >
-              {submitting ? 'Registrando consentimiento…' : `${setup?.bodyCalibration?.required ? 'Continuar' : d.beginBtn} →`}
+              {submitting ? 'Registrando consentimiento…' : `${d.beginBtn} →`}
             </button>
             <button
               type="button"

@@ -36,7 +36,6 @@ COPY migrations/004_master_access.sql ./migrations/004_master_access.sql
 COPY rubric_store.py rubric_migration.py consent_migration.py consent_store.py retention_migration.py retention_store.py retention_job.py deletion_migration.py deletion_store.py ./
 COPY migrations/005_user_account_status.sql ./migrations/005_user_account_status.sql
 COPY rubric_store.py rubric_migration.py ./
-COPY body_calibration_api.py body_calibration_migration.py body_calibration_receipt.py body_calibration_store.py ./
 
 FROM application AS test
 COPY tests ./tests

@@ -240,8 +240,6 @@ class FakeDeletionCursor:
                 ]
         elif q.startswith("select object_id(n'dbo.labeling_case'"):
             self._row = (100,)
-        elif q.startswith("select object_id(n'dbo.body_baseline'"):
-            self._row = (102,)
         elif q.startswith("select object_id(n'dbo.pending_access'"):
             self._row = (101,)
         elif q.startswith("select id, recording_evidence_path, recording_version_id from dbo.labeling_case"):
@@ -476,9 +474,6 @@ def test_approve_single_session_erases_blobs_including_pending_labeling_and_scru
 def test_approve_full_account_erases_all_sessions_and_anonymizes_user(monkeypatch):
     cursor = FakeDeletionCursor()
     _patch_owned_session(monkeypatch, cursor)
-    purged_body_accounts = []
-    monkeypatch.setattr(deletion_store.body_calibration_store, "purge_account_data",
-                        lambda _cursor, **scope: purged_body_accounts.append(scope))
     storage = FakeBlobService(
         [
             ("recordings", f"recordings/ext-{SESS_1}.webm", None),
@@ -504,7 +499,6 @@ def test_approve_full_account_erases_all_sessions_and_anonymizes_user(monkeypatc
     assert result["status"] == "completed"
     assert result["executionSummary"]["sessionsErased"] == 2
     assert result["executionSummary"]["accountAnonymized"] is True
-    assert purged_body_accounts == [{"user_id": USER_A, "client_id": CLIENT_A}]
     assert cursor.sessions[SESS_1]["is_deleted"] is True
     assert cursor.sessions[SESS_2]["is_deleted"] is True
     assert cursor.sessions[SESS_OTHER]["is_deleted"] is False

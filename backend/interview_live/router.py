@@ -42,7 +42,6 @@ def create_interview_live_router(
     settings_getter: Callable[[], InterviewLiveSettings] = get_settings,
     context_cache: SessionContextCache | None = None,
     followup_service_factory: Callable[[InterviewLiveSettings], GeminiFollowUpService] | None = None,
-    require_body_reference_fn: Callable | None = None,
 ) -> APIRouter:
     """Build decoupled APIRouter mountable in backend/main.py or standalone service."""
     router = APIRouter(tags=["interview-live"])
@@ -85,8 +84,6 @@ def create_interview_live_router(
             require_session_access_fn, sql_conn_str, user, session_id
         )
         internal_session_id = canonical_identifier(access["id"])
-        if require_body_reference_fn is not None:
-            await asyncio.to_thread(require_body_reference_fn, sql_conn_str, internal_session_id)
         session_status = str(access.get("status") or "").lower()
         if session_status != "consented":
             raise HTTPException(
