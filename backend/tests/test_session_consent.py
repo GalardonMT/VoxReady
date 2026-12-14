@@ -184,7 +184,7 @@ def test_record_consent_is_idempotent_when_already_consented_with_same_policy(mo
     assert not any(sql.startswith("insert ") or sql.startswith("update ") for sql, _ in cursor.calls)
 
 
-@pytest.mark.parametrize("bad_status", ["analyzing", "completed", "failed", "canceled"])
+@pytest.mark.parametrize("bad_status", ["analyzing", "completed", "failed", "cancelled"])
 def test_record_consent_rejects_non_created_sessions(monkeypatch, bad_status):
     cursor = ConsentCursor(session_status=bad_status)
     _patch_store(monkeypatch, cursor)

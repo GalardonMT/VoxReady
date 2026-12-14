@@ -14,7 +14,7 @@ CONSENT_ALLOWED_SESSION_STATUSES = (
     "created",
     "consented",
     "analyzing",
-    "canceled",
+    "cancelled",
     "failed",
     "completed",
 )
@@ -134,23 +134,13 @@ IF NOT EXISTS (
 
 CONSENT_SESSION_STATUS_STEPS = (
     """
-IF EXISTS (
-    SELECT 1 FROM sys.check_constraints
-    WHERE parent_object_id = OBJECT_ID(N'dbo.session')
-      AND name = N'CK_session_status'
-      AND (LOWER(definition) LIKE N'%''cancelled''%'
-           OR LOWER(definition) NOT LIKE N'%''canceled''%'
-           OR LOWER(definition) NOT LIKE N'%''consented''%')
-)
-    ALTER TABLE dbo.session DROP CONSTRAINT CK_session_status;
-
 UPDATE dbo.session
 SET status = CASE
     WHEN LOWER(LTRIM(RTRIM(status))) IN (N'processing', N'analyzing') THEN N'analyzing'
-    WHEN LOWER(LTRIM(RTRIM(status))) IN (N'canceled', N'cancelled') THEN N'canceled'
+    WHEN LOWER(LTRIM(RTRIM(status))) IN (N'canceled', N'cancelled') THEN N'cancelled'
     ELSE LOWER(LTRIM(RTRIM(status)))
 END
-WHERE status NOT IN (N'created', N'consented', N'analyzing', N'canceled', N'failed', N'completed')
+WHERE status NOT IN (N'created', N'consented', N'analyzing', N'cancelled', N'failed', N'completed')
   AND LOWER(LTRIM(RTRIM(status))) IN (
       N'created', N'consented', N'processing', N'analyzing', N'canceled', N'cancelled', N'failed', N'completed'
   );
@@ -159,7 +149,7 @@ IF EXISTS (
     SELECT 1
     FROM dbo.session
     WHERE status IS NULL
-       OR status NOT IN (N'created', N'consented', N'analyzing', N'canceled', N'failed', N'completed')
+       OR status NOT IN (N'created', N'consented', N'analyzing', N'cancelled', N'failed', N'completed')
 )
     THROW 51013, 'dbo.session contiene estados fuera del conjunto canonico con consented.', 1;
 
@@ -168,9 +158,7 @@ IF EXISTS (
     FROM sys.check_constraints
     WHERE parent_object_id = OBJECT_ID(N'dbo.session')
       AND name = N'CK_session_status'
-      AND (LOWER(definition) NOT LIKE N'%''consented''%'
-           OR LOWER(definition) NOT LIKE N'%''canceled''%'
-           OR LOWER(definition) LIKE N'%''cancelled''%')
+      AND LOWER(definition) NOT LIKE N'%''consented''%'
 )
 BEGIN
     ALTER TABLE dbo.session DROP CONSTRAINT CK_session_status;
@@ -184,7 +172,7 @@ IF NOT EXISTS (
 )
     ALTER TABLE dbo.session WITH CHECK
         ADD CONSTRAINT CK_session_status
-        CHECK (status IN (N'created', N'consented', N'analyzing', N'canceled', N'failed', N'completed'));
+        CHECK (status IN (N'created', N'consented', N'analyzing', N'cancelled', N'failed', N'completed'));
 """,
 )
 

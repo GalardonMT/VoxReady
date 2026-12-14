@@ -38,10 +38,9 @@ def test_consent_migration_is_additive_idempotent_and_guards_completeness():
 
     # Extends CK_session_status to allow 'consented' alongside canonical states.
     status_sql = _normalized("\n".join(cm.CONSENT_SESSION_STATUS_STEPS))
-    assert "n'created', n'consented', n'analyzing', n'canceled', n'failed', n'completed'" in status_sql
+    assert "n'created', n'consented', n'analyzing', n'cancelled', n'failed', n'completed'" in status_sql
     assert "with check add constraint ck_session_status" in status_sql
-    assert status_sql.index("drop constraint ck_session_status") < status_sql.index("update dbo.session")
-    assert "n'cancelled') then n'canceled'" in status_sql
+    assert "n'canceled', n'cancelled') then n'cancelled'" in status_sql
 
 
 def test_migrate_executes_every_step_in_order():
@@ -76,7 +75,7 @@ class MetadataCursor:
         self.bad_client_index = bad_client_index
         self.bad_session_status_check = bad_session_status_check
         self.session_status_definition = session_status_definition or (
-            "([status]=N'completed' OR [status]=N'failed' OR [status]=N'canceled' "
+            "([status]=N'completed' OR [status]=N'failed' OR [status]=N'cancelled' "
             "OR [status]=N'analyzing' OR [status]=N'consented' OR [status]=N'created')"
         )
         self._row = None

@@ -92,7 +92,7 @@ export const sessionFlowService = {
     });
   },
   cancelSession(id: string) {
-    return apiFetch<{ sessionId: string; status: 'canceled' }>(`/sessions/${encodeURIComponent(id)}/cancel`, {
+    return apiFetch<{ sessionId: string; status: 'cancelled' }>(`/sessions/${encodeURIComponent(id)}/cancel`, {
       method: 'POST'
     });
   }
