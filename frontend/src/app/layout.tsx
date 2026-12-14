@@ -5,6 +5,7 @@ import { I18nProvider } from '../context/I18nContext';
 import { AuthProvider } from '../context/AuthContext';
 import { MsalWrapper } from '../components/auth/MsalWrapper';
 import { ToastProvider } from '../context/ToastContext';
+import { ConfirmProvider } from '../context/ConfirmContext';
 
 export const metadata: Metadata = {
   title: 'VoxReady — Plataforma de Entrenamiento en Vocería de Crisis',
@@ -26,7 +27,7 @@ export default function RootLayout({
           <I18nProvider>
             <MsalWrapper>
               <AuthProvider>
-                <ToastProvider>{children}</ToastProvider>
+                <ToastProvider><ConfirmProvider>{children}</ConfirmProvider></ToastProvider>
               </AuthProvider>
             </MsalWrapper>
           </I18nProvider>

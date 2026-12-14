@@ -21,6 +21,8 @@ import { LoadingView } from '../common/LoadingView';
 
 interface QualityReviewPanelProps {
   mode: 'rubric' | 'metrics';
+  currentRubricVersionId?: string;
+  currentRubricVersionLabel?: string;
   metricLabels?: Record<string, string>;
   onOpenCase: (caseId: string) => void;
 }
@@ -40,8 +42,9 @@ function categoryForMetric(metricKey: string): string {
   return metricKey.split('.')[0] ?? 'other';
 }
 
-export function QualityReviewPanel({ mode, metricLabels = {}, onOpenCase }: QualityReviewPanelProps) {
+export function QualityReviewPanel({ mode, currentRubricVersionId, currentRubricVersionLabel, metricLabels = {}, onOpenCase }: QualityReviewPanelProps) {
   const [period, setPeriod] = useState<QualityPeriod>('30');
+  const [chosenRubricVersionId, setChosenRubricVersionId] = useState('');
   const [summary, setSummary] = useState<LabelingQualitySummary | null>(null);
   const [evidence, setEvidence] = useState<ReviewedCaseEvidence[]>([]);
   const [loading, setLoading] = useState(true);
@@ -86,6 +89,13 @@ export function QualityReviewPanel({ mode, metricLabels = {}, onOpenCase }: Qual
   const governance = summary ? governanceContext(summary) : null;
   const rubricItems = summary ? rubricEvidence(summary) : [];
   const rubricAgreement = summary?.rubricAgreement ?? [];
+  const rubricVersionIds = [...new Set([currentRubricVersionId, ...rubricItems.map(item => item.rubricVersionId),
+    ...rubricAgreement.map(item => item.rubricVersionId)].filter((id): id is string => Boolean(id)))];
+  const selectedRubricVersionId = chosenRubricVersionId && rubricVersionIds.includes(chosenRubricVersionId)
+    ? chosenRubricVersionId : currentRubricVersionId ?? rubricVersionIds[0] ?? '';
+  const selectedRubricItems = rubricItems.filter(item => item.rubricVersionId === selectedRubricVersionId);
+  const selectedAgreement = rubricAgreement.find(item => item.rubricVersionId === selectedRubricVersionId);
+  const selectedEvidence = evidence.filter(item => item.rubricVersionId === selectedRubricVersionId);
   const metricItems = summary ? metricEvidence(summary) : [];
   const categories = [...new Set(metricItems.map(item => categoryForMetric(item.metricKey)))];
 
@@ -113,35 +123,45 @@ export function QualityReviewPanel({ mode, metricLabels = {}, onOpenCase }: Qual
       {!loading && !error && summary && (
         <>
           <div className={styles.summary}>
-            <div><strong>{summary.reviewedCases}</strong><span>casos revisados</span></div>
-            <div><strong>{mode === 'rubric' ? rubricItems.length : metricItems.length}</strong><span>{mode === 'rubric' ? 'áreas/versiones' : 'métricas/mapeos'}</span></div>
-            <div><strong>{evidence.length}</strong><span>comentarios recientes consultables</span></div>
+            <div><strong>{mode === 'rubric' ? selectedAgreement?.reviewedCases ?? 0 : summary.reviewedCases}</strong><span>casos revisados</span></div>
+            <div><strong>{mode === 'rubric' ? selectedRubricItems.length : metricItems.length}</strong><span>{mode === 'rubric' ? 'áreas de la versión' : 'métricas/mapeos'}</span></div>
+            <div><strong>{mode === 'rubric' ? selectedEvidence.length : evidence.length}</strong><span>casos recientes consultables</span></div>
           </div>
+
+          {mode === 'rubric' && (
+            <label className={styles.versionPicker}>Versión de rúbrica
+              <select value={selectedRubricVersionId} onChange={event => setChosenRubricVersionId(event.target.value)}>
+                {rubricVersionIds.map(id => <option key={id} value={id}>
+                  {id === currentRubricVersionId ? `Vigente · ${currentRubricVersionLabel ?? shortIdentity(id)}` : `Histórica · ${shortIdentity(id)}`}
+                </option>)}
+              </select>
+            </label>
+          )}
 
           {mode === 'rubric' && (
             <section aria-label="Acuerdo IA-humano por versión de rúbrica" className={styles.agreementList}>
               <h3>Acuerdo IA-humano</h3>
               <p>La diferencia media de cada área es puntaje humano − puntaje IA: positiva si el experto puntuó más alto y negativa si puntuó más bajo. El acuerdo global es 100 % menos la diferencia absoluta media. Solo revisiones vigentes.</p>
-              {rubricAgreement.length === 0 ? (
+              {!selectedAgreement ? (
                 <span className={styles.state}>Sin datos de acuerdo para este período.</span>
-              ) : rubricAgreement.map(item => (
-                <div className={styles.agreementCard} key={item.rubricVersionId}>
-                  <div><strong>Rúbrica {shortIdentity(item.rubricVersionId)}</strong><span>{item.reviewedCases} casos · {item.sampleCount} puntajes comparados</span></div>
-                  <div><strong>{new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(item.agreementPercent)} %</strong><span>Diferencia absoluta media: {new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(item.meanAbsoluteError)} pts</span></div>
+              ) : (
+                <div className={styles.agreementCard} key={selectedAgreement.rubricVersionId}>
+                  <div><strong>Rúbrica {shortIdentity(selectedAgreement.rubricVersionId)}</strong><span>{selectedAgreement.reviewedCases} casos · {selectedAgreement.sampleCount} puntajes comparados</span></div>
+                  <div><strong>{new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(selectedAgreement.agreementPercent)} %</strong><span>Diferencia absoluta media: {new Intl.NumberFormat('es-CL', { maximumFractionDigits: 2 }).format(selectedAgreement.meanAbsoluteError)} pts</span></div>
                 </div>
-              ))}
+              )}
             </section>
           )}
 
           {mode === 'rubric' ? (
             <div className={styles.grid}>
-              {rubricItems.map(item => (
+              {selectedRubricItems.map(item => (
                 <EvidenceCard key={`${item.rubricVersionId}:${item.areaKey}`}
                   title={areaLabels[item.areaKey] ?? item.areaKey}
                   identity={`Rúbrica ${shortIdentity(item.rubricVersionId)}`}
                   sampleCount={item.sampleCount} meanDelta={item.meanDelta}
                   increased={item.increasedCount} decreased={item.decreasedCount} unchanged={item.unchangedCount}
-                  comments={rubricComments(evidence, item.areaKey)} onOpenCase={onOpenCase} />
+                  comments={rubricComments(evidence, item.areaKey, item.rubricVersionId)} onOpenCase={onOpenCase} />
               ))}
             </div>
           ) : (
@@ -171,7 +191,7 @@ export function QualityReviewPanel({ mode, metricLabels = {}, onOpenCase }: Qual
             </aside>
           )}
 
-          {(mode === 'rubric' ? rubricItems : metricItems).length === 0 && (
+          {(mode === 'rubric' ? selectedRubricItems : metricItems).length === 0 && (
             <p className={styles.state}>No hay calibraciones confirmadas para este período.</p>
           )}
         </>
@@ -204,11 +224,19 @@ function EvidenceCard({ title, identity, sampleCount, meanDelta, unit = 'pts', i
         {comments.length === 0 && <p>Sin comentarios específicos recientes.</p>}
         {comments.map(item => (
           <div key={`${item.review.reviewId}:${item.comment}`} className={styles.comment}>
-            <p>{item.comment}</p>
-            <button type="button" onClick={() => onOpenCase(item.caseId)}>Abrir {item.caseNumber}</button>
+            <CommentPreview text={item.comment} />
+            <button type="button" onClick={() => onOpenCase(item.caseId)}>Abrir revisión del caso #{item.caseNumber}</button>
           </div>
         ))}
       </div>
     </article>
   );
+}
+
+function CommentPreview({ text }: { text: string }) {
+  const characters = Array.from(text);
+
+  return <p className={styles.commentText}>
+    {characters.length > 50 ? `${characters.slice(0, 50).join('')}...` : text}
+  </p>;
 }

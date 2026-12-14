@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../context/ConfirmContext';
+
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../../context/I18nContext';
 import { VoceroScreen } from './HomePracticeView';
@@ -68,6 +70,7 @@ function colorForArea(area: ProgressArea, index: number): string {
 }
 
 export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReviewScenario }) => {
+  const confirmAction = useConfirm();
   const { t } = useI18n();
   const d = t.L.u7;
   const today = useMemo(() => new Date(), []);
@@ -283,7 +286,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({ onNavigate, onReview
   };
 
   const cancelSchedule = async (item: ScheduleItem) => {
-    if (!window.confirm('¿Quieres cancelar esta práctica agendada?')) return;
+    if (!await confirmAction('¿Quieres cancelar esta práctica agendada?')) return;
     setBusyId(item.id);
     setActionError('');
     try {

@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../context/ConfirmContext';
+
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, ShieldAlert, XCircle } from 'lucide-react';
 import type {
@@ -43,6 +45,7 @@ function formatDateTime(iso: string | null): string {
 }
 
 export const DeletionRequestsView: React.FC = () => {
+  const confirmAction = useConfirm();
   const notifyDanger = useDangerToast();
   const [items, setItems] = useState<MasterDeletionRequest[]>([]);
   const [clients, setClients] = useState<ClientInfo[]>([]);
@@ -106,7 +109,7 @@ export const DeletionRequestsView: React.FC = () => {
           }.`
         : `¿Rechazar la solicitud de ${request.subjectDisplayName} con la justificación indicada?`;
 
-    if (!window.confirm(confirmText)) return;
+    if (!await confirmAction(confirmText)) return;
 
     setProcessingId(request.id);
     try {

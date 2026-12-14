@@ -6,7 +6,7 @@ const summary = number => ({ reviewId: id(1000 + number), reviewNo: 1, reviewerC
 const item = (number, status = 'pending') => ({
   caseId: id(number), caseNumber: String(number), status, queueReason: number % 2 ? 'critical' : 'routine',
   reasonDetail: {}, client: { code: 'CLI-TEST', displayName: 'Organización sintética' }, speakerCode: `VOC-${String(number).padStart(8, '0')}`,
-  speakerName: `Vocero de prueba ${number}`,
+  speakerName: `Vocero de prueba ${number}`, rubricVersionId: id(3000),
   scenario: { id: id(5000 + number), title: `Escenario de prueba ${number}` }, session: { startedAt: '2026-12-01T03:00:00Z', finishedAt: '2026-12-01T03:04:00Z', durationSeconds: 240 },
   report: { reportId: id(2000 + number), generatedAt: '2026-12-01T03:04:05Z', overallScore: number }, criticalAreas: [],
   lease: { state: status === 'pending' ? 'available' : 'not_claimable', ownerCode: null, expiresAt: null },
@@ -205,21 +205,46 @@ test('switching cases asks before discarding; cancel keeps edits and undo remove
   const api = await mockApi(page);
   await ready(page);
   await editor(page).fill('Borrador');
-  page.once('dialog', dialog => dialog.dismiss());
   await cards(page).nth(1).click();
+  const confirmation = page.getByRole('dialog', { name: 'Confirmar acción' });
+  await expect(confirmation).toBeVisible();
+  const bounds = await confirmation.boundingBox();
+  const viewport = page.viewportSize();
+  expect(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2)).toBeLessThan(3);
+  expect(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2)).toBeLessThan(3);
+  await expect(confirmation.getByRole('button', { name: 'Cancelar', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(confirmation).toHaveCount(0);
   await expect(heading(page, 23)).toBeVisible();
   await expect(editor(page)).toHaveValue('Borrador');
-  page.once('dialog', dialog => dialog.accept());
   await cards(page).nth(1).click();
+  await confirmation.getByRole('button', { name: 'Confirmar', exact: true }).click();
   await expect(heading(page, 22)).toBeVisible();
   await expect(editor(page)).toBeEnabled();
   await editor(page).fill('Deshacer'); await editor(page).fill('');
-  let prompted = false;
-  page.on('dialog', async dialog => { prompted = true; await dialog.dismiss(); });
   await cards(page).nth(2).click();
   await expect(heading(page, 21)).toBeVisible();
-  expect(prompted).toBe(false);
+  await expect(confirmation).toHaveCount(0);
   expect(api.logs.some(call => call.method === 'DELETE')).toBe(true);
+});
+
+test('mobile confirmation locks scrolling and Cancel preserves the draft', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = await mockApi(page);
+  await ready(page);
+  await editor(page).fill('Borrador móvil');
+  await cards(page).nth(1).click();
+  const dialog = page.getByRole('dialog', { name: 'Confirmar acción' });
+  await expect(dialog).toBeVisible();
+  const box = await dialog.boundingBox();
+  expect(Math.abs(box.x + box.width / 2 - 195)).toBeLessThan(3);
+  expect(Math.abs(box.y + box.height / 2 - 422)).toBeLessThan(3);
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+  await dialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(editor(page)).toHaveValue('Borrador móvil');
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
+  expect(api.logs.some(call => call.method === 'DELETE')).toBe(false);
 });
 
 test('server order, filter dates, independent tab drafts and clearing controls', async ({ page }) => {

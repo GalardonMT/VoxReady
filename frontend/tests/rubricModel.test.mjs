@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rubricDraftPayload, rubricFingerprint, validateRubric } from '../src/services/rubricModel.ts';
+import { prepareRubricAreas, rubricDraftPayload, rubricFingerprint, validateRubric } from '../src/services/rubricModel.ts';
 
 const areas = () => ['expression', 'voice', 'coherence', 'empathy'].map(areaKey => ({
   id: areaKey, areaKey, name: areaKey, channel: 'Canal', criteria: 'Criterios', weight: 25,
@@ -9,6 +9,22 @@ const areas = () => ['expression', 'voice', 'coherence', 'empathy'].map(areaKey 
 
 test('a complete four-area rubric is valid', () => {
   assert.deepEqual(validateRubric(areas()), []);
+});
+
+test('weights can change using inherited or default criteria without rewriting existing text', () => {
+  const published = areas();
+  const input = areas();
+  input[0].descriptors.high = '';
+  input[1].descriptors.low = 'Criterio personalizado';
+  const prepared = prepareRubricAreas(input, published);
+  assert.equal(prepared[0].descriptors.high, published[0].descriptors.high);
+  assert.equal(prepared[1].descriptors.low, 'Criterio personalizado');
+  const empty = areas().map(area => ({ ...area, descriptors: { high: '', medium: '', low: '' } }));
+  const defaults = prepareRubricAreas(empty);
+  defaults[0].weight = 30;
+  defaults[1].weight = 20;
+  assert.deepEqual(validateRubric(defaults), []);
+  assert.equal(empty[0].descriptors.high, '');
 });
 
 test('invalid totals, steps and missing descriptors block saving and publishing', () => {

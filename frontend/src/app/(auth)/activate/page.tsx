@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../../context/ConfirmContext';
+
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -21,6 +23,7 @@ function MicrosoftMark() {
 }
 
 function EntraActivation() {
+  const confirmAction = useConfirm();
   const { instance, accounts, inProgress } = useMsal();
   const { refreshProfile } = useAuth();
   const [invitation, setInvitation] = useState<InvitationInspection | null>(null);
@@ -71,7 +74,7 @@ function EntraActivation() {
   }
 
   async function activate() {
-    if (invitation?.role === 'master_config' && !window.confirm('Activarás un acceso de configurador maestro con administración sobre todas las empresas y permiso para crear otros maestros. ¿Vincular este acceso a la cuenta seleccionada?')) return;
+    if (invitation?.role === 'master_config' && !await confirmAction('Activarás un acceso de configurador maestro con administración sobre todas las empresas y permiso para crear otros maestros. ¿Vincular este acceso a la cuenta seleccionada?')) return;
     setBusy(true); setError('');
     try {
       const accessToken = await bearer();

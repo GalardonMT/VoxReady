@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../context/ConfirmContext';
+
 import React, { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, History, Play, ShieldCheck, Trash2 } from 'lucide-react';
 import type {
@@ -50,6 +52,7 @@ export const ClientRetentionPolicyView: React.FC<{
   client: ClientInfo;
   onBack: () => void;
 }> = ({ client, onBack }) => {
+  const confirmAction = useConfirm();
   const notifySuccess = useSuccessToast();
   const showToast = useToast();
   const [policyData, setPolicyData] = useState<MasterRetentionPolicyResponse | null>(null);
@@ -127,7 +130,7 @@ export const ClientRetentionPolicyView: React.FC<{
   const handleRunSweep = async (dryRun: boolean) => {
     setSweepError('');
     if (!dryRun) {
-      const confirmed = window.confirm(
+      const confirmed = await confirmAction(
         `¿Ejecutar la purga real de grabaciones vencidas o "solo métricas" para ${client.name}?\n\nSe eliminarán permanentemente los videos elegibles en Azure Blob Storage (sin borrar métricas ni transcripciones, y protegiendo microlecciones y casos de etiquetado pendientes).`,
       );
       if (!confirmed) return;
@@ -194,7 +197,7 @@ export const ClientRetentionPolicyView: React.FC<{
         ? `¿Guardar la nueva política "${summary}" para ${client.name}?\n\nEsto emitirá una nueva versión auditable, exigirá re-consentimiento en sesiones en espera y bloqueará de inmediato la reproducción de video en reportes.`
         : `¿Guardar la nueva política "${summary}" para ${client.name}?\n\nEsto emitirá una nueva versión auditable para las próximas sesiones y aplicará el límite más restrictivo sobre grabaciones anteriores.`;
 
-    if (!window.confirm(confirmationText)) return;
+    if (!await confirmAction(confirmationText)) return;
 
     setSaving(true);
     try {

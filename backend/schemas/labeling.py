@@ -99,6 +99,7 @@ class LabelingCaseItem(PublicModel):
     client: ClientSummary
     speakerCode: str
     speakerName: str
+    rubricVersionId: UUID
     scenario: ScenarioSummary
     session: SessionSummary
     report: ReportSummary

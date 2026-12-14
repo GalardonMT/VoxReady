@@ -1,0 +1,8 @@
+.dialog { position: fixed; inset: auto; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100vw - 28px)); max-height: 85dvh; margin: 0; padding: 24px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: 0 20px 60px rgb(10 24 39 / 20%); }
+.dialog::backdrop { background: rgb(10 24 39 / 58%); }
+.header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.header h2 { margin: 0; font-size: 19px; line-height: 1.4; }
+.close { border: 0; border-radius: 6px; background: var(--soft); color: var(--ink); padding: 2px 9px; font: inherit; font-size: 22px; cursor: pointer; }
+.close:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+.message { margin: 18px 0 24px; font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
