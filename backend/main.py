@@ -317,12 +317,10 @@ try:
     from schemas.session import TurnInterval, FinishSessionRequest, WorkerTriggerPayload
     from schemas.schedule import ScheduleCreateRequest, ScheduleStartRequest, ScheduleUpdateRequest
     from services.worker_client import trigger_worker_analysis
-    from services.ai_inference import FollowUpInput, FollowUpResponse, get_ai_inference_service
 except (ImportError, ValueError):
     from backend.schemas.session import TurnInterval, FinishSessionRequest, WorkerTriggerPayload
     from backend.schemas.schedule import ScheduleCreateRequest, ScheduleStartRequest, ScheduleUpdateRequest
     from backend.services.worker_client import trigger_worker_analysis
-    from backend.services.ai_inference import FollowUpInput, FollowUpResponse, get_ai_inference_service
 
 # 5. Servicios de persistencia de usuarios (Azure SQL)
 def _normalize_sql_conn_str(conn_str: str) -> str:
@@ -1179,53 +1177,6 @@ async def finish_session(session_id: str, payload: FinishSessionRequest, user: d
         "analysisId": job_id,
         "estimatedSeconds": 45
     }
-
-
-@app.post("/sessions/{session_id}/follow-up", response_model=FollowUpResponse, deprecated=True)
-@app.post("/v1/sessions/{session_id}/follow-up", response_model=FollowUpResponse, deprecated=True)
-@app.post("/api/sessions/{session_id}/follow-up", response_model=FollowUpResponse, deprecated=True)
-@app.post("/v1/api/sessions/{session_id}/follow-up", response_model=FollowUpResponse, deprecated=True)
-async def generate_session_follow_up(
-    session_id: str,
-    payload: FollowUpInput,
-    user: dict = Depends(verify_token)
-):
-    """
-    [DEPRECATED] Usar POST /v1/interview-live/sessions/{session_id}/turns con audio nativo.
-    """
-    ai_svc = get_ai_inference_service()
-
-    # Si no se proporcionan líneas rojas explícitas, recuperarlas desde Azure SQL si la sesión existe
-    if not payload.topicRedLines and SQL_CONN_STR:
-        try:
-            conn_str = _normalize_sql_conn_str(SQL_CONN_STR)
-            with pyodbc.connect(conn_str, timeout=5) as conn:
-                cur = conn.cursor()
-                cur.execute("""
-                    SELECT r.text 
-                    FROM dbo.topic_red_line r
-                    JOIN dbo.scenario s ON s.topic_id = r.topic_id
-                    JOIN dbo.session sess ON sess.scenario_id = s.id
-                    WHERE sess.id = ? AND (r.status IS NULL OR r.status = 'active')
-                """, _safe_uuid(session_id))
-                rows = cur.fetchall()
-                if rows:
-                    payload.topicRedLines = [r[0] for r in rows if r[0]]
-        except Exception as e_rl:
-            logger.warning(f"Aviso recuperando líneas rojas para follow-up: {e_rl}")
-
-    return ai_svc.generate_dynamic_follow_up(payload)
-
-
-@app.post("/api/ai/follow-up", response_model=FollowUpResponse, deprecated=True)
-@app.post("/v1/api/ai/follow-up", response_model=FollowUpResponse, deprecated=True)
-async def generate_direct_follow_up(
-    payload: FollowUpInput,
-    user: dict = Depends(verify_token)
-):
-    """[DEPRECATED] Usar POST /v1/interview-live/sessions/{session_id}/turns."""
-    ai_svc = get_ai_inference_service()
-    return ai_svc.generate_dynamic_follow_up(payload)
 
 
 def _generate_playback_sas_url(

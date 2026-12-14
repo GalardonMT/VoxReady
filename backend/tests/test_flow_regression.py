@@ -330,3 +330,19 @@ async def test_finish_rejects_blob_from_another_session(monkeypatch, authorized_
         await main.finish_session('my-session', main.FinishSessionRequest(blobPath='recordings/other-session.webm'), {'sub': 'test-user'})
     assert error.value.status_code == 422
     worker.assert_not_awaited()
+
+
+def test_deprecated_follow_up_endpoints_are_removed():
+    from fastapi.testclient import TestClient
+
+    client = TestClient(main.app)
+    for path in (
+        '/sessions/00112233-4455-6677-8899-aabbccddeeff/follow-up',
+        '/v1/sessions/00112233-4455-6677-8899-aabbccddeeff/follow-up',
+        '/api/sessions/00112233-4455-6677-8899-aabbccddeeff/follow-up',
+        '/v1/api/sessions/00112233-4455-6677-8899-aabbccddeeff/follow-up',
+        '/api/ai/follow-up',
+        '/v1/api/ai/follow-up',
+    ):
+        response = client.post(path, json={})
+        assert response.status_code == 404, f'Deprecated route still exposed: {path}'
