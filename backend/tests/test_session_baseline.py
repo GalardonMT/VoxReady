@@ -197,6 +197,54 @@ def test_baseline_skip_and_get_endpoints(authed_client, monkeypatch):
     assert res_get.json()["sessionId"] == SESSION_LOWER
 
 
+def test_baseline_analyze_forwards_user_excluded_zones_and_skips_when_all_excluded(authed_client, monkeypatch):
+    monkeypatch.setattr(main, "SQL_CONN_STR", "")
+    monkeypatch.setattr(main.consent_store, "require_recorded_consent", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        main.spokesperson_store,
+        "require_session_access",
+        lambda *_a, **_k: _make_access("consented"),
+    )
+
+    captured = []
+
+    async def _fake_worker(payload, *, wait_timeout_seconds=18.0):
+        captured.append(payload)
+        return {
+            "outcome": "completed",
+            "data": {
+                "status": "ready",
+                "qualityStatus": "good",
+                "framesAnalyzed": 24,
+                "visibleZones": ["head", "shoulders", "torso", "hands"],
+                "excludedZones": ["hands"],
+                "baselineMetrics": {"userExcludedZones": ["hands"]},
+            },
+        }
+
+    monkeypatch.setattr(main, "trigger_worker_baseline_analysis", _fake_worker)
+
+    res = authed_client.post(
+        f"/v1/sessions/{SESSION_UPPER}/baseline/analyze",
+        json={"excludedZones": ["HANDS", "unknown_zone", "hands"]},
+    )
+    assert res.status_code == 200
+    assert captured[-1].excludedZones == ["hands"]
+    body = res.json()
+    assert body["visibleZones"] == ["head", "shoulders", "torso"]
+    assert body["excludedZones"] == ["hands"]
+
+    # Excluir las 4 zonas omite calibración sin invocar al worker
+    before_calls = len(captured)
+    res_all = authed_client.post(
+        f"/v1/sessions/{SESSION_UPPER}/baseline/analyze",
+        json={"excludedZones": ["head", "shoulders", "torso", "hands"]},
+    )
+    assert res_all.status_code == 200
+    assert res_all.json()["status"] == "skipped"
+    assert len(captured) == before_calls
+
+
 def test_http_hardening_classifies_baseline_analyze_as_ai_bucket():
     assert http_hardening._AI_PATH_RE.match(f"/v1/sessions/{SESSION_LOWER}/baseline/analyze")
     assert http_hardening._AI_PATH_RE.match(f"/sessions/{SESSION_LOWER}/baseline/analyze")

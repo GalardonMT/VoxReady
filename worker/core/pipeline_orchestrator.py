@@ -520,6 +520,7 @@ def process_baseline_clip(
     blob_path: str,
     static_phase_sec: float = 6.0,
     speaking_phase_sec: float = 20.0,
+    user_excluded_zones: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     Pre-analiza el clip corto de calibración (~20-28 s), persiste únicamente el JSON numérico
@@ -554,6 +555,7 @@ def process_baseline_clip(
                 static_phase_sec=static_phase_sec,
                 speaking_phase_sec=speaking_phase_sec,
                 duration_seconds=clip_duration,
+                user_excluded_zones=user_excluded_zones,
             )
         else:
             vision_client = VisionClient(base_url=VISION_URL)
@@ -565,6 +567,7 @@ def process_baseline_clip(
                 static_phase_sec=static_phase_sec,
                 speaking_phase_sec=speaking_phase_sec,
                 duration_seconds=clip_duration,
+                user_excluded_zones=user_excluded_zones,
             )
 
         if db_svc:

@@ -987,6 +987,32 @@ async def analyze_session_baseline(
     if payload.blobPath and payload.blobPath.strip() != expected_blob_path:
         raise HTTPException(status_code=422, detail="La ruta del clip de calibración no corresponde a la sesión.")
 
+    # Si el vocero excluyó las 4 zonas manualmente, equivale a omitir la calibración sin llamar al worker
+    user_excluded = list(payload.excludedZones or [])
+    if set(user_excluded) >= {"head", "shoulders", "torso", "hands"}:
+        saved_skip = baseline_store.upsert_session_baseline(
+            SQL_CONN_STR,
+            session_uuid=session_uuid,
+            client_id=client_id,
+            status="skipped",
+            quality_status=None,
+            duration_sec=payload.durationSeconds,
+            visible_zones=[],
+            excluded_zones=user_excluded,
+            baseline_metrics=None,
+            error_message=None,
+        )
+        return JSONResponse(
+            status_code=200,
+            content={
+                **saved_skip,
+                "fallbackToAsync": False,
+                "canRetry": True,
+                "canContinueWithoutBaseline": True,
+                "message": "Todas las zonas corporales fueron excluidas; se aplicará la evaluación estándar.",
+            },
+        )
+
     # Registrar estado pendiente antes de contactar al worker
     baseline_store.upsert_session_baseline(
         SQL_CONN_STR,
@@ -994,6 +1020,7 @@ async def analyze_session_baseline(
         client_id=client_id,
         status="pending",
         duration_sec=payload.durationSeconds,
+        excluded_zones=user_excluded,
     )
 
     worker_payload = WorkerBaselinePayload(
@@ -1002,6 +1029,7 @@ async def analyze_session_baseline(
         blobPath=expected_blob_path,
         staticPhaseSeconds=payload.staticPhaseSeconds,
         speakingPhaseSeconds=payload.speakingPhaseSeconds,
+        excludedZones=user_excluded,
     )
     worker_res = await trigger_worker_baseline_analysis(
         worker_payload,
@@ -1012,6 +1040,8 @@ async def analyze_session_baseline(
     if outcome == "completed":
         data = worker_res.get("data") or {}
         worker_status = str(data.get("status") or "failed").strip().lower()
+        merged_excluded = list(dict.fromkeys([*(data.get("excludedZones") or []), *user_excluded]))
+        filtered_visible = [z for z in (data.get("visibleZones") or []) if z not in set(merged_excluded)]
         if worker_status == "ready":
             saved = baseline_store.upsert_session_baseline(
                 SQL_CONN_STR,
@@ -1021,8 +1051,8 @@ async def analyze_session_baseline(
                 quality_status=data.get("qualityStatus") or "good",
                 duration_sec=data.get("durationSeconds", payload.durationSeconds),
                 frames_analyzed=data.get("framesAnalyzed"),
-                visible_zones=data.get("visibleZones") or [],
-                excluded_zones=data.get("excludedZones") or [],
+                visible_zones=filtered_visible,
+                excluded_zones=merged_excluded,
                 baseline_metrics=data.get("baselineMetrics"),
                 error_message=None,
             )

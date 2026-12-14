@@ -106,20 +106,58 @@ def _sustained_deviation_pct(flags: Sequence[bool], min_run_frames: int) -> floa
     return round((sum(1 for m in sustained_mask if m) / n) * 100.0, 1)
 
 
-def _build_exclusion_notice(excluded_zones: Sequence[str]) -> Optional[str]:
+def _normalize_excluded_zones(zones: Optional[Sequence[str]]) -> List[str]:
+    if not zones:
+        return []
+    seen = set()
+    cleaned: List[str] = []
+    for raw in zones:
+        key = str(raw or "").strip().lower()
+        if key in ALL_BODY_ZONES and key not in seen:
+            seen.add(key)
+            cleaned.append(key)
+    return cleaned
+
+
+def _format_zone_list_es(zones: Sequence[str]) -> str:
+    labels = [ZONE_LABELS_ES.get(z, z) for z in zones]
+    if not labels:
+        return ""
+    if len(labels) == 1:
+        return labels[0]
+    return ", ".join(labels[:-1]) + f" y {labels[-1]}"
+
+
+def _build_exclusion_notice(
+    excluded_zones: Sequence[str],
+    user_excluded_zones: Optional[Sequence[str]] = None,
+) -> Optional[str]:
     if not excluded_zones:
         return None
-    labels = [ZONE_LABELS_ES.get(z, z) for z in excluded_zones]
-    if len(labels) == 1:
-        return (
-            f"La zona de {labels[0]} no fue suficientemente visible durante la calibración inicial, "
-            "por lo que se excluyó de la evaluación sin penalización."
+    user_set = set(_normalize_excluded_zones(user_excluded_zones))
+    manual = [z for z in excluded_zones if z in user_set]
+    framing = [z for z in excluded_zones if z not in user_set]
+
+    parts: List[str] = []
+    if manual:
+        joined = _format_zone_list_es(manual)
+        verb = "fue excluida" if len(manual) == 1 else "fueron excluidas"
+        parts.append(
+            f"Por tu elección en la calibración inicial, {joined} {verb} de la evaluación sin penalización."
         )
-    joined = ", ".join(labels[:-1]) + f" y {labels[-1]}"
-    return (
-        f"Las zonas de {joined} no fueron suficientemente visibles durante la calibración inicial, "
-        "por lo que se excluyeron de la evaluación sin penalización."
-    )
+    if framing:
+        joined = _format_zone_list_es(framing)
+        if len(framing) == 1:
+            parts.append(
+                f"La zona de {joined} no fue suficientemente visible durante la calibración inicial, "
+                "por lo que se excluyó de la evaluación sin penalización."
+            )
+        else:
+            parts.append(
+                f"Las zonas de {joined} no fueron suficientemente visibles durante la calibración inicial, "
+                "por lo que se excluyeron de la evaluación sin penalización."
+            )
+    return " ".join(parts) if parts else None
 
 
 def compute_body_baseline(
@@ -129,15 +167,32 @@ def compute_body_baseline(
     static_phase_sec: float = 6.0,
     speaking_phase_sec: float = 20.0,
     duration_seconds: Optional[float] = None,
+    user_excluded_zones: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
     """
     Calcula la referencia corporal personal a partir de los fotogramas del clip basal (~25 s).
-    Usa ventana inicial cómoda para anclar postura neutra y tramo hablando para aprender
-    el rango natural de movimiento del vocero.
+    Respeta explícitamente ``user_excluded_zones`` (elección del vocero por tipo de entrevista,
+    ángulo de cámara o accesibilidad) y excluye también zonas sin visibilidad suficiente.
     """
+    user_excluded = _normalize_excluded_zones(user_excluded_zones)
+    user_excluded_set = set(user_excluded)
+
     valid_frames = [f for f in (frame_details or []) if isinstance(f, dict) and f.get("valid")]
     n_valid = len(valid_frames)
     est_duration = round(float(duration_seconds), 2) if duration_seconds else round(n_valid / max(fps, 0.5), 2)
+
+    if len(user_excluded_set) >= len(ALL_BODY_ZONES):
+        return {
+            "status": "skipped",
+            "qualityStatus": None,
+            "durationSeconds": est_duration,
+            "framesAnalyzed": n_valid,
+            "visibleZones": [],
+            "excludedZones": list(ALL_BODY_ZONES),
+            "baselineMetrics": None,
+            "errorMessage": None,
+            "message": "Todas las zonas corporales fueron excluidas; se aplicará la evaluación estándar.",
+        }
 
     if n_valid < MIN_BASELINE_VALID_FRAMES:
         return {
@@ -189,13 +244,23 @@ def compute_body_baseline(
         1,
     )
 
-    head_ok = face_pct >= ZONE_VISIBILITY_MIN_PCT
-    shoulders_ok = shoulders_pct >= ZONE_VISIBILITY_MIN_PCT
-    torso_ok = torso_pct >= ZONE_VISIBILITY_MIN_PCT
-    hips_ok = hips_pct >= ZONE_VISIBILITY_MIN_PCT
-    hands_ok = hands_pct >= ZONE_VISIBILITY_MIN_PCT
+    head_ok = ("head" not in user_excluded_set) and (face_pct >= ZONE_VISIBILITY_MIN_PCT)
+    shoulders_ok = ("shoulders" not in user_excluded_set) and (shoulders_pct >= ZONE_VISIBILITY_MIN_PCT)
+    torso_ok = ("torso" not in user_excluded_set) and (torso_pct >= ZONE_VISIBILITY_MIN_PCT)
+    hips_ok = ("torso" not in user_excluded_set) and (hips_pct >= ZONE_VISIBILITY_MIN_PCT)
+    hands_ok = ("hands" not in user_excluded_set) and (hands_pct >= ZONE_VISIBILITY_MIN_PCT)
 
-    if not head_ok:
+    zone_flags = (
+        ("head", head_ok),
+        ("shoulders", shoulders_ok),
+        ("torso", torso_ok),
+        ("hands", hands_ok),
+    )
+    visible_zones: List[str] = [z for z, ok in zone_flags if ok]
+    excluded_zones: List[str] = [z for z, ok in zone_flags if not ok]
+
+    # Si no se detectó ninguna zona activa, o faltó el rostro cuando el vocero no excluyó cabeza
+    if not visible_zones or (("head" not in user_excluded_set) and not head_ok):
         return {
             "status": "failed",
             "qualityStatus": "poor",
@@ -205,21 +270,13 @@ def compute_body_baseline(
             "excludedZones": list(ALL_BODY_ZONES),
             "baselineMetrics": None,
             "errorMessage": (
-                "No se detectó tu rostro con suficiente claridad durante la calibración. "
+                "No se detectaron con suficiente claridad las zonas corporales seleccionadas. "
                 "Ubica la cámara a la altura de los ojos con buena luz frontal y repite."
             ),
             "message": (
-                "No pudimos observar tu rostro con claridad. Ajusta el encuadre o la iluminación y vuelve a intentarlo."
+                "No pudimos observar con claridad las zonas seleccionadas. Ajusta el encuadre o la iluminación y vuelve a intentarlo."
             ),
         }
-
-    visible_zones: List[str] = ["head"]
-    excluded_zones: List[str] = []
-    for zone, ok in (("shoulders", shoulders_ok), ("torso", torso_ok), ("hands", hands_ok)):
-        if ok:
-            visible_zones.append(zone)
-        else:
-            excluded_zones.append(zone)
 
     metrics: Dict[str, Any] = {
         "version": "v2.0-session",
@@ -227,6 +284,7 @@ def compute_body_baseline(
         "framesAnalyzed": n_valid,
         "staticPhaseFrames": len(static_frames),
         "speakingPhaseFrames": len(speaking_frames),
+        "userExcludedZones": user_excluded,
         "coverage": {
             "facePct": face_pct,
             "shouldersPct": shoulders_pct,
@@ -237,48 +295,49 @@ def compute_body_baseline(
     }
 
     # 1. Cabeza y mentón
-    pitch_all = _extract_numeric(valid_frames, "head_pitch_deg")
-    pitch_speak = _extract_numeric(speaking_frames, "head_pitch_deg") or pitch_all
-    roll_all = _extract_numeric(valid_frames, "head_roll_deg")
-    roll_speak = _extract_numeric(speaking_frames, "head_roll_deg") or roll_all
-    yaw_all = _extract_numeric(valid_frames, "head_yaw_deg")
-    yaw_speak = _extract_numeric(speaking_frames, "head_yaw_deg") or yaw_all
-    face_scales = _extract_numeric(valid_frames, "face_scale")
-    head_x = _extract_numeric(speaking_frames, "head_center_x") or _extract_numeric(valid_frames, "head_center_x")
-    head_y = _extract_numeric(speaking_frames, "head_center_y") or _extract_numeric(valid_frames, "head_center_y")
+    if head_ok:
+        pitch_all = _extract_numeric(valid_frames, "head_pitch_deg")
+        pitch_speak = _extract_numeric(speaking_frames, "head_pitch_deg") or pitch_all
+        roll_all = _extract_numeric(valid_frames, "head_roll_deg")
+        roll_speak = _extract_numeric(speaking_frames, "head_roll_deg") or roll_all
+        yaw_all = _extract_numeric(valid_frames, "head_yaw_deg")
+        yaw_speak = _extract_numeric(speaking_frames, "head_yaw_deg") or yaw_all
+        face_scales = _extract_numeric(valid_frames, "face_scale")
+        head_x = _extract_numeric(speaking_frames, "head_center_x") or _extract_numeric(valid_frames, "head_center_x")
+        head_y = _extract_numeric(speaking_frames, "head_center_y") or _extract_numeric(valid_frames, "head_center_y")
 
-    pitch_med, _ = _median_and_mad(pitch_all)
-    _, pitch_mad = _median_and_mad(pitch_speak)
-    roll_med, _ = _median_and_mad(roll_all)
-    _, roll_mad = _median_and_mad(roll_speak)
-    yaw_med, _ = _median_and_mad(yaw_all)
-    _, yaw_mad = _median_and_mad(yaw_speak)
-    scale_med, _ = _median_and_mad(face_scales)
+        pitch_med, _ = _median_and_mad(pitch_all)
+        _, pitch_mad = _median_and_mad(pitch_speak)
+        roll_med, _ = _median_and_mad(roll_all)
+        _, roll_mad = _median_and_mad(roll_speak)
+        yaw_med, _ = _median_and_mad(yaw_all)
+        _, yaw_mad = _median_and_mad(yaw_speak)
+        scale_med, _ = _median_and_mad(face_scales)
 
-    head_sway_std = (
-        math.hypot(float(np.std(head_x)), float(np.std(head_y)))
-        if len(head_x) > 1 and len(head_y) == len(head_x)
-        else 0.0
-    )
-    eye_contact_pct = round(
-        (sum(1 for f in valid_frames if f.get("eye_contact")) / n_valid) * 100.0,
-        1,
-    )
+        head_sway_std = (
+            math.hypot(float(np.std(head_x)), float(np.std(head_y)))
+            if len(head_x) > 1 and len(head_y) == len(head_x)
+            else 0.0
+        )
+        eye_contact_pct = round(
+            (sum(1 for f in valid_frames if f.get("eye_contact")) / n_valid) * 100.0,
+            1,
+        )
 
-    metrics["head"] = {
-        "pitchMedianDeg": round(pitch_med, 2) if pitch_med is not None else 0.0,
-        "pitchMadDeg": round(pitch_mad, 2),
-        "pitchToleranceDeg": round(max(6.5, min(18.0, 2.5 * pitch_mad)), 2),
-        "rollMedianDeg": round(roll_med, 2) if roll_med is not None else 0.0,
-        "rollMadDeg": round(roll_mad, 2),
-        "rollToleranceDeg": round(max(5.5, min(15.0, 2.5 * roll_mad)), 2),
-        "yawMedianDeg": round(yaw_med, 2) if yaw_med is not None else 0.0,
-        "yawMadDeg": round(yaw_mad, 2),
-        "yawToleranceDeg": round(max(12.0, min(28.0, 2.5 * yaw_mad)), 2),
-        "faceScaleMedian": round(scale_med, 4) if scale_med is not None else None,
-        "swayStd": round(head_sway_std, 4),
-        "eyeContactPct": eye_contact_pct,
-    }
+        metrics["head"] = {
+            "pitchMedianDeg": round(pitch_med, 2) if pitch_med is not None else 0.0,
+            "pitchMadDeg": round(pitch_mad, 2),
+            "pitchToleranceDeg": round(max(6.5, min(18.0, 2.5 * pitch_mad)), 2),
+            "rollMedianDeg": round(roll_med, 2) if roll_med is not None else 0.0,
+            "rollMadDeg": round(roll_mad, 2),
+            "rollToleranceDeg": round(max(5.5, min(15.0, 2.5 * roll_mad)), 2),
+            "yawMedianDeg": round(yaw_med, 2) if yaw_med is not None else 0.0,
+            "yawMadDeg": round(yaw_mad, 2),
+            "yawToleranceDeg": round(max(12.0, min(28.0, 2.5 * yaw_mad)), 2),
+            "faceScaleMedian": round(scale_med, 4) if scale_med is not None else None,
+            "swayStd": round(head_sway_std, 4),
+            "eyeContactPct": eye_contact_pct,
+        }
 
     # 2. Hombros y apertura
     if shoulders_ok:
@@ -360,33 +419,34 @@ def compute_body_baseline(
         }
 
     # Determinar calidad global y mensaje claro sin jerga técnica (VISUM)
-    if shoulders_ok and hands_ok and face_pct >= GOOD_ZONE_COVERAGE_PCT and shoulders_pct >= GOOD_ZONE_COVERAGE_PCT:
+    framing_excluded = [z for z in excluded_zones if z not in user_excluded_set]
+    if not framing_excluded:
         quality_status = "good"
-        message = (
-            "Tu referencia corporal está registrada. Durante los ejercicios, VoxReady analizará cambios "
-            "relevantes respecto de esta postura inicial y te entregará recomendaciones para comunicar "
-            "con mayor claridad y presencia. Puedes moverte y gesticular naturalmente."
-        )
-    elif shoulders_ok:
-        quality_status = "good" if not excluded_zones else "partial"
-        if excluded_zones:
+        if user_excluded:
+            excl_txt = _format_zone_list_es(user_excluded)
             message = (
-                "Tu rostro, hombros y postura quedaron registrados. Como tus manos no se vieron "
-                "en el encuadre, esa medición se excluirá sin penalizarte. Si quieres incluirlas, "
-                "puedes ajustar la cámara y repetir."
+                f"Tu referencia corporal está registrada respetando tus exclusiones ({excl_txt}). "
+                "Durante la entrevista, VoxReady comparará únicamente las zonas activas respecto de tu postura inicial."
             )
         else:
             message = (
-                "Tu referencia corporal está registrada. Durante los ejercicios, VoxReady analizará "
-                "cambios relevantes respecto de esta postura inicial. Puedes moverte y gesticular naturalmente."
+                "Tu referencia corporal está registrada. Durante los ejercicios, VoxReady analizará cambios "
+                "relevantes respecto de esta postura inicial y te entregará recomendaciones para comunicar "
+                "con mayor claridad y presencia. Puedes moverte y gesticular naturalmente."
             )
     else:
         quality_status = "partial"
-        message = (
-            "Registramos la orientación de tu cabeza, pero tus hombros y tronco no se vieron con "
-            "suficiente claridad. Puedes alejar un poco la cámara y repetir, o continuar excluyendo "
-            "esas mediciones."
-        )
+        if framing_excluded == ["hands"]:
+            message = (
+                "Tu postura seleccionada quedó registrada. Como tus manos no se vieron en el encuadre, "
+                "esa medición se excluirá sin penalizarte. Si quieres incluirlas, puedes ajustar la cámara y repetir."
+            )
+        else:
+            missing_txt = _format_zone_list_es(framing_excluded)
+            message = (
+                f"Registramos tu referencia, pero {missing_txt} no se observó con suficiente claridad en el encuadre. "
+                "Puedes ajustar la cámara y repetir, o continuar excluyendo esas mediciones sin penalización."
+            )
 
     return {
         "status": "ready",
@@ -635,50 +695,55 @@ def compare_interview_to_baseline(
                 "El tronco presentó desplazamientos sostenidos fuera de tu eje postural inicial."
             )
 
-    # --- Variable 4: Estabilidad corporal y gestos (no exige inmovilidad) ---
-    int_cx = _extract_numeric(valid_frames, "torso_center_x")
-    int_sway = float(np.std(int_cx)) if len(int_cx) > 1 else 0.0
-    ref_sway_tol = float((torso_ref or {}).get("swayTolerance", 0.025))
-    sway_ratio = round(int_sway / max(ref_sway_tol, 0.015), 2)
-    deltas["bodySwayRatio"] = sway_ratio
+    # --- Variable 4: Estabilidad corporal y gestos (respeta zonas excluidas) ---
+    evaluate_torso_sway = ("torso" in visible_zones) and isinstance(torso_ref, dict)
+    evaluate_head_sway = ("head" in visible_zones) and isinstance(head_ref, dict)
+    evaluate_hands = ("hands" in visible_zones) and isinstance(bm.get("hands"), dict)
 
-    int_hx = _extract_numeric(valid_frames, "head_center_x")
-    int_hy = _extract_numeric(valid_frames, "head_center_y")
-    int_head_sway = (
-        math.hypot(float(np.std(int_hx)), float(np.std(int_hy)))
-        if len(int_hx) > 1 and len(int_hy) == len(int_hx)
-        else 0.0
-    )
-    ref_head_sway = float((head_ref or {}).get("swayStd", 0.015))
-    head_sway_tol = max(0.025, 2.2 * ref_head_sway)
+    if evaluate_torso_sway or evaluate_head_sway or evaluate_hands:
+        stability_penalty = 0.0
+        if evaluate_torso_sway:
+            int_cx = _extract_numeric(valid_frames, "torso_center_x")
+            int_sway = float(np.std(int_cx)) if len(int_cx) > 1 else 0.0
+            ref_sway_tol = float((torso_ref or {}).get("swayTolerance", 0.025))
+            sway_ratio = round(int_sway / max(ref_sway_tol, 0.015), 2)
+            deltas["bodySwayRatio"] = sway_ratio
+            stability_penalty += min(16.0, sway_ratio * 16.0)
+            if int_sway > ref_sway_tol:
+                stability_penalty += min(38.0, ((int_sway - ref_sway_tol) / ref_sway_tol) * 30.0)
+            if sway_ratio >= 1.6:
+                observations.append(
+                    "Se registraron oscilaciones repetidas del torso por encima de tu estabilidad base."
+                )
 
-    # Penalización continua suave por balanceo de torso/cabeza + exceso sobre tolerancia
-    head_sway_ratio = int_head_sway / max(head_sway_tol, 0.015)
-    stability_penalty = min(16.0, sway_ratio * 16.0) + min(14.0, head_sway_ratio * 14.0)
-    if int_sway > ref_sway_tol:
-        stability_penalty += min(38.0, ((int_sway - ref_sway_tol) / ref_sway_tol) * 30.0)
-    if int_head_sway > head_sway_tol:
-        stability_penalty += min(22.0, ((int_head_sway - head_sway_tol) / head_sway_tol) * 20.0)
-
-    # Evaluar movilidad de manos SOLO si manos fueron visibles en la calibración
-    hands_ref = bm.get("hands")
-    if "hands" in visible_zones and isinstance(hands_ref, dict):
-        int_motions = _compute_hand_motion_series(valid_frames)
-        int_motion_mean = float(np.mean(int_motions)) if int_motions else 0.0
-        motion_upper = float(hands_ref.get("motionUpperTolerance", 0.12))
-        deltas["handMotionMean"] = round(int_motion_mean, 4)
-        if int_motion_mean > motion_upper:
-            # Penalizar únicamente oscilación excesiva que interfiere comunicacionalmente
-            stability_penalty += min(20.0, ((int_motion_mean - motion_upper) / motion_upper) * 25.0)
-            observations.append(
-                "Los movimientos de manos superaron de forma reiterada tu rango natural basal, lo que puede distraer la atención del mensaje."
+        if evaluate_head_sway:
+            int_hx = _extract_numeric(valid_frames, "head_center_x")
+            int_hy = _extract_numeric(valid_frames, "head_center_y")
+            int_head_sway = (
+                math.hypot(float(np.std(int_hx)), float(np.std(int_hy)))
+                if len(int_hx) > 1 and len(int_hy) == len(int_hx)
+                else 0.0
             )
+            ref_head_sway = float((head_ref or {}).get("swayStd", 0.015))
+            head_sway_tol = max(0.025, 2.2 * ref_head_sway)
+            head_sway_ratio = int_head_sway / max(head_sway_tol, 0.015)
+            stability_penalty += min(14.0, head_sway_ratio * 14.0)
+            if int_head_sway > head_sway_tol:
+                stability_penalty += min(22.0, ((int_head_sway - head_sway_tol) / head_sway_tol) * 20.0)
 
-    zone_scores["stability"] = round(max(20.0, min(100.0, 100.0 - stability_penalty)), 1)
-    if sway_ratio >= 1.6:
-        observations.append(
-            "Se registraron oscilaciones repetidas del torso por encima de tu estabilidad base."
-        )
+        hands_ref = bm.get("hands")
+        if evaluate_hands and isinstance(hands_ref, dict):
+            int_motions = _compute_hand_motion_series(valid_frames)
+            int_motion_mean = float(np.mean(int_motions)) if int_motions else 0.0
+            motion_upper = float(hands_ref.get("motionUpperTolerance", 0.12))
+            deltas["handMotionMean"] = round(int_motion_mean, 4)
+            if int_motion_mean > motion_upper:
+                stability_penalty += min(20.0, ((int_motion_mean - motion_upper) / motion_upper) * 25.0)
+                observations.append(
+                    "Los movimientos de manos superaron de forma reiterada tu rango natural basal, lo que puede distraer la atención del mensaje."
+                )
+
+        zone_scores["stability"] = round(max(20.0, min(100.0, 100.0 - stability_penalty)), 1)
 
     # Redistribuir pesos únicamente entre las zonas evaluadas (nunca penalizar zonas excluidas)
     base_weights = {"head": 0.35, "shoulders": 0.30, "torso": 0.20, "stability": 0.15}
@@ -741,11 +806,12 @@ def compare_interview_to_baseline(
         "qualityStatus": baseline_record.get("qualityStatus") or "good",
         "visibleZones": visible_zones,
         "excludedZones": excluded_zones,
+        "userExcludedZones": list(bm.get("userExcludedZones") or []),
         "personalizedPostureScore": personalized_posture_score,
         "zoneScores": zone_scores,
         "sustainedDeviations": sustained,
         "deltas": deltas,
         "observations": observations,
-        "excludedNotice": _build_exclusion_notice(excluded_zones),
+        "excludedNotice": _build_exclusion_notice(excluded_zones, bm.get("userExcludedZones")),
         "perTurnChanges": per_turn_notes,
     }

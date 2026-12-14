@@ -36,6 +36,7 @@ class BaselineRequest(BaseModel):
     blobPath: str
     staticPhaseSeconds: float = Field(default=6.0, ge=0.0, le=30.0)
     speakingPhaseSeconds: float = Field(default=20.0, ge=0.0, le=60.0)
+    excludedZones: List[str] = Field(default_factory=list)
 
 
 class TurnInterval(BaseModel):
@@ -98,6 +99,7 @@ async def analyze_baseline(req: BaselineRequest):
         blob_path=req.blobPath,
         static_phase_sec=req.staticPhaseSeconds,
         speaking_phase_sec=req.speakingPhaseSeconds,
+        user_excluded_zones=req.excludedZones,
     )
     return result
 
