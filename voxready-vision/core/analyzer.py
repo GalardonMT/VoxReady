@@ -10,8 +10,20 @@ FACE_LANDMARKER_URL = "https://storage.googleapis.com/mediapipe-models/face_land
 POSE_LANDMARKER_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
 
 MIN_LANDMARK_VISIBILITY = 0.5
+MIN_LANDMARK_PRESENCE = 0.5
 FRAME_BOUND_MARGIN = 0.02
 MIN_FACE_SCALE = 0.01
+
+# Umbrales estrictos para evitar falsos positivos de muñecas extrapoladas en el borde inferior
+MIN_HAND_VISIBILITY = 0.70
+MIN_HAND_PRESENCE = 0.70
+HAND_MIN_COORD = 0.02
+HAND_MAX_X = 0.98
+HAND_MAX_WRIST_Y = 0.92
+MIN_FINGER_VISIBILITY = 0.65
+MIN_FINGER_PRESENCE = 0.65
+FINGER_MAX_Y = 0.95
+HAND_ACTIVE_MAX_Y_NO_HIPS = 0.86
 
 
 def _garantizar_modelo(ruta_modelo: Path, url: str) -> str:
@@ -45,15 +57,68 @@ def _is_landmark_visible(
     lm: Any,
     *,
     min_visibility: float = MIN_LANDMARK_VISIBILITY,
+    min_presence: float = MIN_LANDMARK_PRESENCE,
     check_bounds: bool = True,
+    margin: float = FRAME_BOUND_MARGIN,
 ) -> bool:
     vis = getattr(lm, "visibility", None)
     vis_val = float(vis) if vis is not None else 1.0
     if not math.isfinite(vis_val) or vis_val <= min_visibility:
         return False
-    if check_bounds and not _is_landmark_in_frame(lm):
+    pres = getattr(lm, "presence", None)
+    if pres is not None:
+        pres_val = float(pres)
+        if not math.isfinite(pres_val) or pres_val < min_presence:
+            return False
+    if check_bounds and not _is_landmark_in_frame(lm, margin=margin):
         return False
     return True
+
+
+def _is_hand_visible(
+    pose_landmarks: Sequence[Any],
+    wrist_idx: int,
+    finger_indices: Sequence[int],
+) -> bool:
+    """
+    Confirma visibilidad real de una mano exigiendo:
+    1. Muñeca con alta visibilidad y presencia (si MediaPipe Tasks la entrega).
+    2. Coordenadas estrictamente dentro del margen interior (evita muñecas extrapoladas
+       en el borde inferior y > 0.92 cuando solo se ven cabeza y hombros).
+    3. Confirmación anatómica de al menos un punto de la mano (meñique, índice o pulgar).
+    """
+    if len(pose_landmarks) <= max([wrist_idx, *finger_indices]):
+        return False
+
+    wrist = pose_landmarks[wrist_idx]
+    if not _is_landmark_visible(
+        wrist,
+        min_visibility=MIN_HAND_VISIBILITY,
+        min_presence=MIN_HAND_PRESENCE,
+        check_bounds=False,
+    ):
+        return False
+
+    wx = _lm_coord(wrist, "x", -1.0)
+    wy = _lm_coord(wrist, "y", -1.0)
+    if not (HAND_MIN_COORD <= wx <= HAND_MAX_X and HAND_MIN_COORD <= wy <= HAND_MAX_WRIST_Y):
+        return False
+
+    for f_idx in finger_indices:
+        finger = pose_landmarks[f_idx]
+        if not _is_landmark_visible(
+            finger,
+            min_visibility=MIN_FINGER_VISIBILITY,
+            min_presence=MIN_FINGER_PRESENCE,
+            check_bounds=False,
+        ):
+            continue
+        fx = _lm_coord(finger, "x", -1.0)
+        fy = _lm_coord(finger, "y", -1.0)
+        if 0.01 <= fx <= 0.99 and 0.01 <= fy <= FINGER_MAX_Y:
+            return True
+
+    return False
 
 
 def extract_face_metrics(
@@ -238,14 +303,23 @@ def extract_pose_metrics(
             if trunk_vy > 1.0:
                 torso_tilt_deg = round(float(math.degrees(math.atan2(trunk_vx, trunk_vy))), 2)
 
-    # Manos: exigir visibilidad real dentro del encuadre (evita falsos positivos fuera de cámara)
-    l_visible = _is_landmark_visible(l_wrist)
-    r_visible = _is_landmark_visible(r_wrist)
+    # Manos: exigir visibilidad real con confirmación anatómica de dedos y margen interior
+    # (evita falsos positivos de muñecas extrapoladas cerca del borde inferior y > 0.92)
+    l_visible = _is_hand_visible(pose_landmarks, 15, (17, 19, 21))
+    r_visible = _is_hand_visible(pose_landmarks, 16, (18, 20, 22))
     hands_visible = bool(l_visible or r_visible)
 
     hip_avg_y = (_lm_coord(l_hip, "y") + _lm_coord(r_hip, "y")) / 2.0
-    l_active = l_visible and (_lm_coord(l_wrist, "y") < hip_avg_y)
-    r_active = r_visible and (_lm_coord(r_wrist, "y") < hip_avg_y)
+    l_wy = _lm_coord(l_wrist, "y", 2.0)
+    r_wy = _lm_coord(r_wrist, "y", 2.0)
+    if hips_visible:
+        l_active = l_visible and (l_wy < hip_avg_y) and (l_wy <= 0.90)
+        r_active = r_visible and (r_wy < hip_avg_y) and (r_wy <= 0.90)
+    else:
+        # En plano medio sin caderas, solo cuenta como gesticulación activa si la mano sube
+        # hacia la zona comunicacional del torso (no apoyada pasivamente en el borde inferior)
+        l_active = l_visible and (l_wy <= HAND_ACTIVE_MAX_Y_NO_HIPS)
+        r_active = r_visible and (r_wy <= HAND_ACTIVE_MAX_Y_NO_HIPS)
     hands_active = bool(l_active or r_active)
 
     left_wrist_xy = (

@@ -33,6 +33,7 @@ class _LM:
     y: float
     z: float = 0.0
     visibility: float = 1.0
+    presence: float | None = None
 
 
 def _make_face_landmarks(
@@ -65,6 +66,7 @@ def _make_pose_landmarks(
     r_wr=(0.36, 0.78, 0.0, 0.95),
     l_hip=(0.62, 0.88, 0.0, 0.95),
     r_hip=(0.38, 0.88, 0.0, 0.95),
+    fingers_visible: bool = True,
 ) -> List[_LM]:
     lms = [_LM(0.5, 0.5, 0.0, 0.0) for _ in range(33)]
     lms[0] = _LM(*nose)
@@ -72,6 +74,14 @@ def _make_pose_landmarks(
     lms[12] = _LM(*r_sh)
     lms[15] = _LM(*l_wr)
     lms[16] = _LM(*r_wr)
+    if fingers_visible:
+        # Puntos de mano (meñique, índice, pulgar) coherentes con las muñecas
+        lms[17] = _LM(l_wr[0] - 0.02, l_wr[1] + 0.02, l_wr[2], l_wr[3])
+        lms[19] = _LM(l_wr[0] - 0.03, l_wr[1] + 0.01, l_wr[2], l_wr[3])
+        lms[21] = _LM(l_wr[0] - 0.02, l_wr[1], l_wr[2], l_wr[3])
+        lms[18] = _LM(r_wr[0] + 0.02, r_wr[1] + 0.02, r_wr[2], r_wr[3])
+        lms[20] = _LM(r_wr[0] + 0.03, r_wr[1] + 0.01, r_wr[2], r_wr[3])
+        lms[22] = _LM(r_wr[0] + 0.02, r_wr[1], r_wr[2], r_wr[3])
     lms[23] = _LM(*l_hip)
     lms[24] = _LM(*r_hip)
     return lms
@@ -190,6 +200,61 @@ def test_extract_pose_metrics_slouching_scale_invariance_and_bounds():
     assert cropped["hands_visible"] is False
     assert cropped["left_wrist_xy"] is None
     assert cropped["right_wrist_xy"] is None
+
+
+def test_extract_pose_metrics_rejects_phantom_bottom_edge_wrists_and_missing_fingers():
+    # Regresión real (sesión 099879eb): MediaPipe extrapola muñeca en borde inferior y=0.95..1.01
+    bottom_edge = extract_pose_metrics(
+        _make_pose_landmarks(
+            l_sh=(0.74, 0.85, 0.0, 0.99),
+            r_sh=(0.36, 0.86, 0.0, 0.99),
+            l_wr=(0.70, 0.96, 0.0, 0.80),
+            r_wr=(0.30, 0.97, 0.0, 0.85),
+            l_hip=(0.68, 1.30, 0.0, 0.50),
+            r_hip=(0.38, 1.30, 0.0, 0.50),
+        ),
+        1280,
+        720,
+        face_scale=0.10,
+        face_nose_y=0.58,
+    )
+    assert bottom_edge["hands_visible"] is False
+    assert bottom_edge["hands_active"] is False
+    assert bottom_edge["right_wrist_xy"] is None
+
+    # Muñeca con visibility alta pero SIN puntos de dedos visibles (falso positivo de brazo)
+    no_fingers = extract_pose_metrics(
+        _make_pose_landmarks(
+            l_wr=(0.64, 0.84, 0.0, 0.85),
+            r_wr=(0.36, 0.84, 0.0, 0.85),
+            fingers_visible=False,
+        ),
+        1280,
+        720,
+    )
+    assert no_fingers["hands_visible"] is False
+
+    # Muñeca con baja presencia en MediaPipe Tasks
+    low_pres_lms = _make_pose_landmarks(l_wr=(0.64, 0.80, 0.0, 0.90), r_wr=(0.36, 0.80, 0.0, 0.90))
+    low_pres_lms[15].presence = 0.25
+    low_pres_lms[16].presence = 0.20
+    low_pres = extract_pose_metrics(low_pres_lms, 1280, 720)
+    assert low_pres["hands_visible"] is False
+
+    # Manos reales apoyadas en escritorio (y=0.90, plano medio sin caderas): visibles pero NO gesticulando activamente
+    desk_hands = extract_pose_metrics(
+        _make_pose_landmarks(
+            l_wr=(0.66, 0.90, 0.0, 0.96),
+            r_wr=(0.38, 0.91, 0.0, 0.95),
+            l_hip=(0.68, 1.08, 0.0, 0.70),
+            r_hip=(0.36, 1.07, 0.0, 0.70),
+        ),
+        819,
+        1024,
+    )
+    assert desk_hands["hips_visible"] is False
+    assert desk_hands["hands_visible"] is True
+    assert desk_hands["hands_active"] is False
 
 
 def test_extract_pose_metrics_asymmetry_lean_and_mirror():
