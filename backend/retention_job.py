@@ -16,7 +16,7 @@ import retention_store
 
 logger = logging.getLogger("voxready.retention_job")
 
-TERMINAL_PURGEABLE_STATUSES = ("completed", "failed", "canceled")
+TERMINAL_PURGEABLE_STATUSES = ("completed", "failed", "cancelled")
 DEFAULT_BATCH_SIZE = 50
 MAX_BATCH_SIZE = 500
 DEFAULT_LABELING_EVIDENCE_MAX_DAYS = 90
@@ -277,7 +277,7 @@ def run_retention_sweep(
             FROM dbo.session s
             WHERE s.is_deleted = 0
               AND s.media_purged_at IS NULL
-              AND LOWER(s.status) IN ('completed', 'failed', 'canceled')
+              AND LOWER(s.status) IN ('completed', 'failed', 'cancelled')
         """
         session_params = []
         if client_id:
@@ -411,7 +411,7 @@ def run_retention_sweep(
                 JOIN dbo.session s ON s.id = lc.session_id
                 WHERE lc.evidence_purged_at IS NULL
                   AND lc.recording_evidence_path LIKE N'labeling-evidence/%'
-                  AND LOWER(s.status) IN ('completed', 'failed', 'canceled')
+                  AND LOWER(s.status) IN ('completed', 'failed', 'cancelled')
             """
             case_params = []
             if client_id:

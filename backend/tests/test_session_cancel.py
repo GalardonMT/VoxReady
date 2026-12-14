@@ -58,18 +58,18 @@ def test_cancel_persists_created_and_consented_sessions(monkeypatch, initial_sta
 
     result = spokesperson_store.cancel_session("fake-sql", {"sub": USER_ID}, SESSION_ID)
 
-    assert result == {"sessionId": SESSION_ID, "status": "canceled"}
+    assert result == {"sessionId": SESSION_ID, "status": "cancelled"}
     assert len(cursor.updates) == 1
     sql, params = cursor.updates[0]
-    assert "SET status='canceled'" in sql
+    assert "SET status='cancelled'" in sql
     assert "status IN ('created','consented')" in sql
     assert params == (SESSION_ID, USER_ID, CLIENT_ID)
 
 
 def test_cancel_is_idempotent(monkeypatch):
-    cursor = CancelCursor("canceled")
+    cursor = CancelCursor("cancelled")
     patch_store(monkeypatch, cursor)
-    assert spokesperson_store.cancel_session("fake-sql", {"sub": USER_ID}, SESSION_ID)["status"] == "canceled"
+    assert spokesperson_store.cancel_session("fake-sql", {"sub": USER_ID}, SESSION_ID)["status"] == "cancelled"
     assert cursor.updates == []
 
 
@@ -113,6 +113,6 @@ def test_cancel_http_route(monkeypatch):
     try:
         response = TestClient(main.app).post(f"/v1/sessions/{SESSION_ID}/cancel")
         assert response.status_code == 200
-        assert response.json() == {"sessionId": SESSION_ID, "status": "canceled"}
+        assert response.json() == {"sessionId": SESSION_ID, "status": "cancelled"}
     finally:
         main.app.dependency_overrides.pop(main.verify_token, None)
