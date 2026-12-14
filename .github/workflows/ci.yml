@@ -1,0 +1,164 @@
+name: CI · Validación de VoxReady
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-tests:
+    name: Backend (Docker + pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Construir imagen backend (target test)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          target: test
+          load: true
+          tags: voxready-backend-ci:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Ejecutar pruebas unitarias y guardrails del backend
+        run: |
+          docker run --rm \
+            -e ENVIRONMENT=development \
+            -e DEV_AUTH=true \
+            -e SQL_CONNECTION_STRING="" \
+            voxready-backend-ci:test \
+            python -m pytest \
+              tests/test_uuid_canonicalization.py \
+              tests/test_http_hardening.py \
+              tests/test_ai_inference.py \
+              tests/test_consent_migration.py \
+              tests/test_deletion_migration.py \
+              tests/test_deletion_requests.py \
+              tests/test_interview_live.py \
+              tests/test_labeling_contracts.py \
+              tests/test_labeling_query.py \
+              tests/test_labeling_runtime_source_contracts.py \
+              tests/test_labeling_store.py \
+              tests/test_report_pdf.py \
+              tests/test_report_playback_retention.py \
+              tests/test_retention_job.py \
+              tests/test_retention_migration.py \
+              tests/test_retention_policy.py \
+              tests/test_session_consent.py \
+              -q
+
+  worker-tests:
+    name: Worker (Python 3.11 + pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: worker/requirements.txt
+
+      - name: Instalar dependencias del worker y pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r worker/requirements.txt pytest
+
+      - name: Verificar sintaxis y ejecutar pruebas del worker
+        env:
+          PYTHONPATH: worker
+        run: |
+          python -m py_compile worker/worker.py worker/core/pipeline_orchestrator.py worker/services/db_service.py
+          python -m pytest worker/tests -q
+
+  vision-check:
+    name: Vision (sintaxis y tests)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Verificar sintaxis de voxready-vision
+        run: |
+          python -m py_compile voxready-vision/main.py voxready-vision/core/analyzer.py
+
+      - name: Ejecutar tests de vision si existen
+        run: |
+          if compgen -G "voxready-vision/tests/test_*.py" > /dev/null; then
+            pip install -r voxready-vision/requirements.txt pytest
+            PYTHONPATH=voxready-vision python -m pytest voxready-vision/tests -q
+          else
+            echo "Sin pruebas unitarias en voxready-vision/tests; validación de sintaxis OK."
+          fi
+
+  frontend-checks:
+    name: Frontend (TypeScript + tests + Next.js build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Verificar tipos TypeScript
+        run: npx tsc --noEmit
+
+      - name: Ejecutar pruebas unitarias de frontend
+        run: |
+          npm run test:routes
+          npm run test:rubric
+          npm run test:client-admin
+          npm run test:client-scenarios
+          npm run test:labeling
+          node --experimental-strip-types --test \
+            tests/deletionRequestFlow.test.mjs \
+            tests/retentionPolicyFlow.test.mjs \
+            tests/techConsentFlow.test.mjs
+
+      - name: Compilar Next.js (build de verificación)
+        env:
+          NEXT_PUBLIC_AUTH_MODE: azure
+          NEXT_PUBLIC_DEV_AUTH: "false"
+          NEXT_PUBLIC_API_URL: https://example.invalid/v1
+          NEXT_PUBLIC_AZURE_TENANT_ID: 00000000-0000-4000-8000-000000000000
+          NEXT_PUBLIC_AZURE_CLIENT_ID: 00000000-0000-4000-8000-000000000001
+          NEXT_PUBLIC_AZURE_AUTHORITY: https://example.ciamlogin.com/00000000-0000-4000-8000-000000000000
+          NEXT_PUBLIC_REDIRECT_URI: https://vox-ready.vercel.app
+          NEXT_PUBLIC_AZURE_REDIRECT_URI: https://vox-ready.vercel.app
+          NEXT_PUBLIC_AZURE_API_SCOPE: api://00000000-0000-4000-8000-000000000002/access_as_user
+          NEXT_PUBLIC_LABELING_UI_ENABLED: "true"
+        run: npm run build
