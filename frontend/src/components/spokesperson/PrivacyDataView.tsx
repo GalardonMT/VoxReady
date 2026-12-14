@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../context/ConfirmContext';
+
 import React, { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Shield, Trash2 } from 'lucide-react';
 import type {
@@ -42,6 +44,7 @@ function formatDateTime(iso: string | null): string {
 }
 
 export const PrivacyDataView: React.FC = () => {
+  const confirmAction = useConfirm();
   const notifySuccess = useSuccessToast();
   const [requests, setRequests] = useState<SpokespersonDeletionRequest[]>([]);
   const [sessions, setSessions] = useState<SessionHistoryItem[]>([]);
@@ -100,7 +103,7 @@ export const PrivacyDataView: React.FC = () => {
         ? `¿Enviar solicitud de "${scopeLabel}"?\n\nCuando sea aprobada por el equipo de privacidad, se eliminarán todas tus grabaciones, reportes y transcripciones y tu cuenta será anonimizada y deshabilitada de forma irreversible.`
         : `¿Enviar solicitud de borrado (${scopeLabel})?\n\nCuando sea aprobada, los videos, reportes y transcripciones comprendidos se eliminarán de forma permanente.`;
 
-    if (!window.confirm(confirmMsg)) return;
+    if (!await confirmAction(confirmMsg)) return;
 
     setSubmitting(true);
     try {

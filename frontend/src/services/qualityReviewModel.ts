@@ -10,6 +10,7 @@ export type QualityPeriod = '7' | '30' | '90' | 'all';
 export interface ReviewedCaseEvidence {
   caseId: string;
   caseNumber: string;
+  rubricVersionId: string;
   review: LabelingReview;
 }
 
@@ -41,7 +42,7 @@ export function governanceContext(summary: LabelingQualitySummary) {
 }
 
 export function currentEvidence(
-  cases: Array<{ caseId: string; caseNumber: string }>,
+  cases: Array<{ caseId: string; caseNumber: string; rubricVersionId: string }>,
   reviewsByCase: Map<string, LabelingReview[]>,
   bounds: { from: string | null; to: string },
 ): ReviewedCaseEvidence[] {
@@ -55,8 +56,8 @@ export function currentEvidence(
   }).sort((left, right) => Date.parse(right.review.submittedAt) - Date.parse(left.review.submittedAt));
 }
 
-export function rubricComments(evidence: ReviewedCaseEvidence[], areaKey: string) {
-  return evidence.flatMap(item => {
+export function rubricComments(evidence: ReviewedCaseEvidence[], areaKey: string, rubricVersionId: string) {
+  return evidence.filter(item => item.rubricVersionId === rubricVersionId).flatMap(item => {
     const correction = item.review.rubricCorrections.find(candidate => candidate.areaKey === areaKey);
     const comment = correction?.comment?.trim();
     return comment ? [{ ...item, comment }] : [];

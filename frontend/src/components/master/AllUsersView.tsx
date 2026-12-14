@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../context/ConfirmContext';
+
 import { useState } from 'react';
 import { ArrowLeft, Building2, CalendarDays, CircleAlert, Mail, ShieldCheck } from 'lucide-react';
 import { UserDirectory } from '../common/UserDirectory';
@@ -18,6 +20,7 @@ function creationDate(value: string) {
 }
 
 export function AllUsersView({ onManage }: { onManage: (person: DirectoryUser) => void }) {
+  const confirmAction = useConfirm();
   const notifySuccess = useSuccessToast();
   const showToast = useToast();
   const [selected, setSelected] = useState<DirectoryUser | null>(null);
@@ -29,7 +32,7 @@ export function AllUsersView({ onManage }: { onManage: (person: DirectoryUser) =
   async function changeStatus(person: DirectoryUser) {
     const next = person.accountStatus === 'active' ? 'suspended' : 'active';
     const name = person.displayName || person.email;
-    if (!window.confirm(next === 'suspended'
+    if (!await confirmAction(next === 'suspended'
       ? `Suspender a ${name} bloqueará su acceso incluso con una sesión iniciada. ¿Continuar?`
       : `¿Reactivar la cuenta de ${name}?${person.companyStatus === 'suspended' ? ' Su empresa seguirá suspendida y su acceso continuará bloqueado.' : ''}`)) return;
     setBusyId(person.id);

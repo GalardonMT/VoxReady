@@ -299,6 +299,7 @@ def _case_payload(row, actor_id, now, *, detail=False):
         },
         "speakerCode": _pseudonym("VOC", row["speaker_id"]),
         "speakerName": str(row.get("speaker_name") or "").strip() or "Nombre no disponible",
+        "rubricVersionId": _uuid(row["rubric_version_id"], "rubricVersionId"),
         "scenario": {"id": _uuid(row["scenario_id"], "scenarioId"), "title": row["scenario_title"]},
         "session": {
             "startedAt": started,

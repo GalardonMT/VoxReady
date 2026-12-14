@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../../context/ConfirmContext';
+
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { MasterDashboard, MasterScreen } from '../../../components/master/MasterDashboard';
@@ -27,6 +29,7 @@ export default function MasterPage() {
 }
 
 function MasterContent() {
+  const confirmAction = useConfirm();
   const router = useRouter();
   const { user, logout } = useAuth();
   const [masterScreen, setMasterScreen] = useState<MasterScreen>('m1');
@@ -38,9 +41,9 @@ function MasterContent() {
 
   if (!user) return null; // guaranteed by ProtectedRoute
 
-  const handleMasterNavigate = (screen: MasterScreen) => {
+  const handleMasterNavigate = async (screen: MasterScreen) => {
     if (masterScreen === 'm2' && screen !== 'm2' && rubricDirty &&
-        !window.confirm('Hay cambios de rúbrica sin guardar. ¿Salir del editor?')) return;
+        !await confirmAction('Hay cambios de rúbrica sin guardar. ¿Salir del editor?')) return;
     if (screen !== 'm2') setRubricDirty(false);
     if (screen === 'm7') setMetricsVisited(true);
     setMasterScreen(screen);
@@ -56,8 +59,8 @@ function MasterContent() {
         user={user}
         roleLabel={t.roles[user.role]}
         onHome={() => handleMasterNavigate('m1')}
-        onLogout={() => {
-          if (rubricDirty && !window.confirm('Hay cambios de rúbrica sin guardar. ¿Cerrar sesión?')) return;
+        onLogout={async () => {
+          if (rubricDirty && !await confirmAction('Hay cambios de rúbrica sin guardar. ¿Cerrar sesión?')) return;
           logout();
           router.push('/login');
         }}

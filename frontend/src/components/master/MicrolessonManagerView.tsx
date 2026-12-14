@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../context/ConfirmContext';
+
 import React, { useEffect, useState } from 'react';
 import type { ClientInfo, LifecycleStatus, Microlesson, MicrolessonAssignment, MicrolessonInput, MicrolessonScenario, MicrolessonSpokesperson } from '../../types/api';
 import { masterMicrolessonService } from '../../services/microlessonService';
@@ -106,6 +108,7 @@ export const MicrolessonManagerView: React.FC = () => {
 };
 
 const MicrolessonAssignmentPanel: React.FC<{ lesson: Microlesson; onClose: () => void }> = ({ lesson, onClose }) => {
+  const confirmAction = useConfirm();
   const notifySuccess = useSuccessToast();
   const notifyDanger = useDangerToast();
   const [spokespersons, setSpokespersons] = useState<MicrolessonSpokesperson[]>([]);
@@ -159,7 +162,7 @@ const MicrolessonAssignmentPanel: React.FC<{ lesson: Microlesson; onClose: () =>
   };
 
   const revoke = async (assignment: MicrolessonAssignment) => {
-    if (!window.confirm(`¿Archivar la asignación de ${assignment.userDisplayName}? El historial se conservará.`)) return;
+    if (!await confirmAction(`¿Archivar la asignación de ${assignment.userDisplayName}? El historial se conservará.`)) return;
     setBusy(true); setError('');
     try {
       await masterMicrolessonService.revoke(lesson.id, assignment.id);

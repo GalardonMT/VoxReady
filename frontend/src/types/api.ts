@@ -760,6 +760,7 @@ export interface LabelingCase {
   client: LabelingClientSummary;
   speakerCode: string;
   speakerName: string;
+  rubricVersionId: string;
   scenario: {
     id: string;
     title: string;

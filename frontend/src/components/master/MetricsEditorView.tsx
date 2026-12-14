@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { ApiError } from '../../services/apiClient';
 import { changedThresholds, formatPublishedDate, thresholdFields, updateThreshold, validateMetricThresholds } from '../../services/metricsModel';
 import type { MetricDefinition, MetricsVersion } from '../../services/metricsModel';
@@ -316,21 +317,51 @@ export function MetricsEditorView({ onNavigate }: { onNavigate?: (screen: Master
         }}
       />
 
-      {confirmDiscard && draft && <section className={styles.discardConfirm} aria-labelledby="discard-title">
+      {confirmDiscard && draft && <ConfirmationDialog titleId="discard-title" busy={busy} onClose={() => setConfirmDiscard(false)}>
+        <div className={styles.reviewHeading}><span className={styles.eyebrow}>REVISIÓN FINAL</span><button type="button" className={styles.close} disabled={busy} onClick={() => setConfirmDiscard(false)} aria-label="Cerrar revisión">×</button></div>
         <h3 id="discard-title">¿Descartar el borrador {draft.versionLabel}?</h3>
         <p role="alert">Se perderán los cambios guardados en este borrador y cualquier cambio sin guardar. La versión publicada seguirá disponible.</p>
+        {error && <div className={styles.errorBanner} role="alert">{error}</div>}
         <div className={styles.reviewActions}>
           <button type="button" className="btn ghost" disabled={busy} onClick={() => setConfirmDiscard(false)}>Conservar borrador</button>
           <button type="button" className="btn pri" disabled={busy} onClick={discardDraft}>{busy ? 'Descartando…' : 'Confirmar descarte'}</button>
         </div>
-      </section>}
+      </ConfirmationDialog>}
 
-      {reviewing && draft && !unsaved && <section className={styles.review} aria-labelledby="review-title">
-        <div className={styles.reviewHeading}><div><span className={styles.eyebrow}>REVISIÓN FINAL</span><h3 id="review-title">Cambios de {published?.versionLabel} a {draft.versionLabel}</h3></div><button type="button" className={styles.close} onClick={() => setReviewing(false)} aria-label="Cerrar revisión">×</button></div>
+      {reviewing && draft && !unsaved && <ConfirmationDialog titleId="review-title" busy={busy} onClose={() => setReviewing(false)}>
+        <div className={styles.reviewHeading}><div><span className={styles.eyebrow}>REVISIÓN FINAL</span><h3 id="review-title">Cambios de {published?.versionLabel} a {draft.versionLabel}</h3></div><button type="button" className={styles.close} disabled={busy} onClick={() => setReviewing(false)} aria-label="Cerrar revisión">×</button></div>
         <p>La nueva versión quedará publicada. Las sesiones anteriores conservarán su versión de rúbrica.</p>
+        {error && <div className={styles.errorBanner} role="alert">{error}</div>}
         <ul>{savedChanges.map(change => <li key={`${change.key}-${change.field}`}><strong>{change.label}</strong><span>{fieldNames[change.field] ?? change.field}</span><span>{numberText(change.before, change.unit)} → {numberText(change.after, change.unit)}</span></li>)}</ul>
-        <div className={styles.reviewActions}><button type="button" className="btn ghost" onClick={() => setReviewing(false)}>Volver a editar</button><button type="button" className="btn pri" disabled={busy} onClick={publishDraft}>{busy ? 'Publicando…' : 'Confirmar publicación'}</button></div>
-      </section>}
+        <div className={styles.reviewActions}><button type="button" className="btn ghost" disabled={busy} onClick={() => setReviewing(false)}>Volver a editar</button><button type="button" className="btn pri" disabled={busy} onClick={publishDraft}>{busy ? 'Publicando…' : 'Confirmar publicación'}</button></div>
+      </ConfirmationDialog>}
     </div>
   );
+}
+
+function ConfirmationDialog({ titleId, busy, onClose, children }: {
+  titleId: string;
+  busy: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    const htmlOverflow = document.documentElement.style.overflow;
+    const bodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+      document.documentElement.style.overflow = htmlOverflow;
+      document.body.style.overflow = bodyOverflow;
+    };
+  }, []);
+
+  return <dialog ref={ref} className={`${styles.review} ${styles.confirmationDialog}`} aria-labelledby={titleId} aria-busy={busy}
+    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+    {children}
+  </dialog>;
 }

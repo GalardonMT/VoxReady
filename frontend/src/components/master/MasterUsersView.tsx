@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../context/ConfirmContext';
+
 import { useEffect, useState } from 'react';
 import { CircleAlert, Copy, Link2, ShieldCheck } from 'lucide-react';
 import { masterUserService, type MasterInvitation, type MasterUsers } from '../../services/masterUserService';
@@ -12,6 +14,7 @@ const states = { pending: 'Sin enlace', invited: 'Enlace vigente', expired: 'Enl
 const globalWarning = 'El configurador maestro podrá administrar todas las empresas, usuarios, contenidos y evaluaciones de VoxReady, y crear otros maestros.';
 
 export function MasterUsersView() {
+  const confirmAction = useConfirm();
   const notifySuccess = useSuccessToast();
   const showToast = useToast();
   const [data, setData] = useState<MasterUsers | null>(null);
@@ -35,7 +38,7 @@ export function MasterUsersView() {
   async function create(event: React.FormEvent) {
     event.preventDefault();
     if (busy || !acknowledged || !data?.creationAvailable || !name.trim()) return;
-    if (!window.confirm(`${globalWarning}\n\nSe preparará el acceso para “${name.trim()}”. La persona elegirá su cuenta al activar. ¿Crear este acceso global?`)) return;
+    if (!await confirmAction(`${globalWarning}\n\nSe preparará el acceso para “${name.trim()}”. La persona elegirá su cuenta al activar. ¿Crear este acceso global?`)) return;
     setBusy(true); setError(''); setLink('');
     try {
       const result = await masterUserService.create(name, acknowledged);
@@ -48,7 +51,7 @@ export function MasterUsersView() {
 
   async function generate(item: MasterInvitation) {
     if (busy || !data?.creationAvailable) return;
-    if (!window.confirm(`${globalWarning}\n\nEl enlace permitirá activar una cuenta con esos permisos. ${item.expiresAt ? 'El enlace anterior quedará invalidado. ' : ''}¿Generar el enlace para “${item.displayName}”?`)) return;
+    if (!await confirmAction(`${globalWarning}\n\nEl enlace permitirá activar una cuenta con esos permisos. ${item.expiresAt ? 'El enlace anterior quedará invalidado. ' : ''}¿Generar el enlace para “${item.displayName}”?`)) return;
     setBusy(true); setError(''); setLink('');
     try {
       const origin = invitationOrigin();
@@ -61,7 +64,7 @@ export function MasterUsersView() {
   }
 
   async function copy() {
-    if (!link || !window.confirm(`${globalWarning}\n\nComparte el enlace únicamente con la persona autorizada mediante un canal privado. Quien lo reciba podrá elegir la cuenta que activará. ¿Copiar para compartir?`)) return;
+    if (!link || !await confirmAction(`${globalWarning}\n\nComparte el enlace únicamente con la persona autorizada mediante un canal privado. Quien lo reciba podrá elegir la cuenta que activará. ¿Copiar para compartir?`)) return;
     try { await navigator.clipboard.writeText(link); showToast('Enlace copiado. Compártelo únicamente con la persona autorizada.', 'info'); }
     catch { setError('No se pudo copiar. Puedes seleccionar el enlace y copiarlo manualmente.'); }
   }

@@ -6,6 +6,9 @@
 .period { display: grid; gap: 5px; min-width: 170px; color: var(--muted); font-size: 10px; font-weight: 700; }
 .period select { padding: 8px 10px; border: 1px solid var(--line2); border-radius: 7px; background: var(--panel); color: var(--ink); }
 .period select:focus-visible, .comment button:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
+.versionPicker { display: grid; gap: 6px; max-width: 320px; color: var(--muted); font-size: 11px; font-weight: 700; }
+.versionPicker select { width: 100%; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 7px; background: var(--panel); color: var(--ink); font: inherit; }
+.versionPicker select:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; }
 .summary { display: grid; grid-template-columns: repeat(3, minmax(120px, 1fr)); gap: 10px; }
 .summary div { display: grid; gap: 2px; padding: 11px 13px; border-radius: 9px; background: var(--soft); }
 .summary strong { color: var(--accent); font-size: 18px; }
@@ -33,6 +36,7 @@
 .comments > strong { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
 .comments > p, .comment p { color: var(--ink); font-size: 10.5px; line-height: 1.45; }
 .comment { display: grid; gap: 4px; padding: 7px 8px; border-radius: 7px; background: var(--soft); }
+.commentText { white-space: pre-wrap; overflow-wrap: anywhere; }
 .comment button { justify-self: start; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 10px; font-weight: 700; cursor: pointer; }
 .categoryList { display: grid; gap: 17px; }
 .category > h3 { margin: 0 0 8px; color: var(--accent); font-size: 13px; }

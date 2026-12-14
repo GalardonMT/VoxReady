@@ -4,6 +4,7 @@ import {
   currentEvidence,
   governanceContext,
   metricEvidence,
+  rubricComments,
   qualityPeriodBounds,
   rubricEvidence,
   rubricScoreDifference,
@@ -69,7 +70,7 @@ test('metric evidence preserves mapping and unit identities and excludes governa
 });
 
 test('recent evidence includes only current reviews inside the selected period', () => {
-  const cases = [{ caseId: 'case-a', caseNumber: 'Caso #1' }, { caseId: 'case-b', caseNumber: 'Caso #2' }];
+  const cases = [{ caseId: 'case-a', caseNumber: 'Caso #1', rubricVersionId: 'version-a' }, { caseId: 'case-b', caseNumber: 'Caso #2', rubricVersionId: 'version-b' }];
   const base = { reviewId: 'r', reviewNo: 1, reviewerCode: 'EXP-1', supersedesReviewId: null,
     contentRevision: 1, overallComment: 'ok', rubricCorrections: [], metricCorrections: [] };
   const reviews = new Map([
@@ -80,4 +81,13 @@ test('recent evidence includes only current reviews inside the selected period',
     from: '2026-11-02T12:00:00Z', to: '2026-11-09T12:00:00Z',
   });
   assert.deepEqual(result.map(item => item.caseId), ['case-a']);
+});
+
+test('rubric comments stay with the rubric version used by each case', () => {
+  const review = (comment) => ({ rubricCorrections: [{ areaKey: 'voice', comment }], submittedAt: '2026-11-08T12:00:00Z' });
+  const evidence = [
+    { caseId: 'case-a', caseNumber: '1', rubricVersionId: 'version-a', review: review('Anterior') },
+    { caseId: 'case-b', caseNumber: '2', rubricVersionId: 'version-b', review: review('Vigente') },
+  ];
+  assert.deepEqual(rubricComments(evidence, 'voice', 'version-b').map(item => item.comment), ['Vigente']);
 });

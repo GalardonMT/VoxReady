@@ -1,12 +1,14 @@
 'use client';
 
+import { useConfirm } from '../../context/ConfirmContext';
+
 import { useEffect, useRef, useState } from 'react';
 import type { MasterScreen } from './MasterDashboard';
 import { QualityReviewPanel } from './QualityReviewPanel';
 import { LABELING_CASE_TARGET_KEY } from '../../services/qualityReviewModel';
 import { ApiError } from '../../services/apiClient';
 import { rubricService } from '../../services/rubricService';
-import { rubricFingerprint, rubricLevels, validateRubric } from '../../services/rubricModel';
+import { prepareRubricAreas, rubricFingerprint, rubricLevels, validateRubric } from '../../services/rubricModel';
 import type { RubricArea, RubricAreaKey, RubricLevel, RubricState, RubricVersion } from '../../services/rubricModel';
 import styles from './RubricEditorView.module.css';
 import { LoadingView } from '../common/LoadingView';
@@ -18,6 +20,7 @@ interface RubricEditorViewProps {
 }
 
 export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorViewProps) {
+  const confirmAction = useConfirm();
   const notifySuccess = useSuccessToast();
   const notifyDanger = useDangerToast();
   const [state, setState] = useState<RubricState | null>(null);
@@ -28,6 +31,7 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [editingCriteria, setEditingCriteria] = useState(false);
   const pending = useRef(false);
 
   useEffect(() => {
@@ -40,9 +44,12 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
         const current = await rubricService.getMasterRubric(controller.signal);
         if (!active) return;
         setState(current);
-        setVersion(current.draft ?? current);
-        setAreas((current.draft ?? current).areas);
+        const selected = current.draft ?? current;
+        const preparedAreas = prepareRubricAreas(selected.areas, current.areas);
+        setVersion({ ...selected, areas: preparedAreas });
+        setAreas(preparedAreas);
         setConflict(false);
+        setEditingCriteria(false);
       } catch (cause) {
         if (active && !controller.signal.aborted) {
           setError(cause instanceof Error ? cause.message : 'No se pudo cargar la rúbrica.');
@@ -70,8 +77,8 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  function reload() {
-    if (dirty && !window.confirm('Se perderán tus cambios sin guardar. ¿Recargar la rúbrica global?')) return;
+  async function reload() {
+    if (dirty && !await confirmAction('Se perderán tus cambios sin guardar. ¿Recargar la rúbrica global?')) return;
     setReloadKey(key => key + 1);
   }
 
@@ -87,7 +94,7 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
 
   async function act(action: 'save' | 'publish' | 'discard') {
     if (!version || pending.current) return;
-    if (action === 'discard' && !window.confirm('¿Descartar el borrador global? Se perderán los cambios guardados para todo el equipo.')) return;
+    if (action === 'discard' && !await confirmAction('¿Descartar el borrador global? Se perderán los cambios guardados para todo el equipo.')) return;
     pending.current = true;
     setBusy(true);
     setError('');
@@ -128,7 +135,7 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
         <div>
           <span className={styles.eyebrow}>ESTÁNDAR DE EVALUACIÓN</span>
           <h2>Rúbrica maestra</h2>
-          <p>Ajusta la importancia de cada área y define qué distingue un desempeño alto, medio y bajo.</p>
+          <p>Ajusta la importancia de cada área. Puedes conservar los criterios de evaluación sin modificarlos.</p>
         </div>
         <button type="button" className="btn ghost" onClick={reload} disabled={busy || loading}>Recargar</button>
       </header>
@@ -166,9 +173,13 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
             </div>
           </section>
 
-          <section aria-labelledby="rubric-descriptors-title">
+          <details className={styles.criteria}>
+            <summary>Criterios de evaluación <span>Opcional</span></summary>
+            <div className={styles.criteriaBody}>
             <div className={styles.sectionHeading}>
-              <div><h3 id="rubric-descriptors-title">Descriptores por área</h3><p>Describe conductas observables. Completa los tres niveles de cada área en español.</p></div>
+              <div><h3>Criterios por área</h3><p>La plataforma incluye criterios preparados para evaluar cada área. Puedes usarlos sin modificarlos. Los niveles alto, medio y bajo describen conductas observables.</p></div>
+              <button type="button" className="btn ghost" disabled={!editable} aria-pressed={editingCriteria}
+                onClick={() => setEditingCriteria(value => !value)}>{editingCriteria ? 'Terminar edición' : 'Editar criterios'}</button>
             </div>
             <div className={styles.descriptorGrid}>
               {areas.map((area, index) => (
@@ -180,18 +191,20 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
                   </header>
                   {rubricLevels.map(level => (
                     <div key={level.key} className={styles.level} data-level={level.key}>
-                      <label htmlFor={`${area.areaKey}-${level.key}`}><span className={styles.levelDot} />{level.label}<small>{level.hint}</small></label>
-                      <textarea id={`${area.areaKey}-${level.key}`} value={area.descriptors[level.key]}
+                      <div className={styles.levelHeading}><span className={styles.levelDot} />{level.label}<small>{level.hint}</small></div>
+                      {editingCriteria ? <><textarea id={`${area.areaKey}-${level.key}`} value={area.descriptors[level.key]}
                         aria-label={`${area.name} · nivel ${level.label.toLowerCase()}`} maxLength={1000} disabled={!editable}
                         placeholder={`Define el nivel ${level.label.toLowerCase()} de ${area.name.toLowerCase()}…`}
                         onChange={event => changeDescriptor(area.areaKey, level.key, event.target.value)} />
-                      <span className={styles.counter}>{area.descriptors[level.key].length}/1.000</span>
+                      <span className={styles.counter}>{area.descriptors[level.key].length}/1.000</span></>
+                        : <p className={styles.criterionText}>{area.descriptors[level.key]}</p>}
                     </div>
                   ))}
                 </article>
               ))}
             </div>
-          </section>
+            </div>
+          </details>
 
           <div className={styles.actions}>
             <div className={styles.actionButtons}>
@@ -204,7 +217,7 @@ export function RubricEditorView({ onNavigate, onDirtyChange }: RubricEditorView
           </div>
         </>
       )}
-      <QualityReviewPanel mode="rubric" onOpenCase={caseId => {
+      <QualityReviewPanel mode="rubric" currentRubricVersionId={state?.id} currentRubricVersionLabel={state?.version} onOpenCase={caseId => {
         sessionStorage.setItem(LABELING_CASE_TARGET_KEY, caseId);
         onNavigate?.('m3');
       }} />

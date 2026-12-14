@@ -1,6 +1,42 @@
 export type RubricAreaKey = 'expression' | 'voice' | 'coherence' | 'empathy';
 export type RubricLevel = 'high' | 'medium' | 'low';
 
+const defaultCriteria: Record<RubricAreaKey, Record<RubricLevel, string>> = {
+  expression: {
+    high: 'Mantiene contacto visual, una postura estable y gestos que acompañan el mensaje.',
+    medium: 'Mantiene el contacto visual y la postura de forma intermitente; algunos gestos distraen.',
+    low: 'Evita de forma frecuente el contacto visual o presenta postura y gestos que dificultan el mensaje.',
+  },
+  voice: {
+    high: 'Habla con claridad, ritmo comprensible y pausas que ayudan a seguir las ideas.',
+    medium: 'El mensaje se entiende, aunque el ritmo, las pausas o la dicción son irregulares.',
+    low: 'La falta de claridad, el ritmo o las pausas dificultan comprender el mensaje.',
+  },
+  coherence: {
+    high: 'Organiza las ideas con claridad y mantiene mensajes consistentes con el escenario.',
+    medium: 'Comunica la idea principal, pero presenta desorden, repeticiones o conexiones poco claras.',
+    low: 'Presenta ideas desconectadas o contradictorias que dificultan identificar el mensaje principal.',
+  },
+  empathy: {
+    high: 'Reconoce a las personas afectadas, valida su preocupación y explica cómo se las apoyará.',
+    medium: 'Menciona a las personas afectadas, pero reconoce su preocupación de manera general.',
+    low: 'Omite el impacto en las personas afectadas o minimiza sus preocupaciones.',
+  },
+};
+
+export function prepareRubricAreas(areas: RubricArea[], publishedAreas: RubricArea[] = []): RubricArea[] {
+  return areas.map(area => {
+    const published = publishedAreas.find(item => item.areaKey === area.areaKey);
+    const descriptors = { ...area.descriptors };
+    for (const level of ['high', 'medium', 'low'] as const) {
+      if (!descriptors[level]?.trim()) {
+        descriptors[level] = published?.descriptors[level]?.trim() || defaultCriteria[area.areaKey][level];
+      }
+    }
+    return { ...area, descriptors };
+  });
+}
+
 export const rubricLevels: { key: RubricLevel; label: string; hint: string }[] = [
   { key: 'high', label: 'Alto', hint: 'Desempeño sólido y consistente' },
   { key: 'medium', label: 'Medio', hint: 'Desempeño parcial o mejorable' },

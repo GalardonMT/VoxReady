@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../context/ConfirmContext';
+
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { labelingService, type LabelingQueuePage } from '../../services/labelingService';
 import {
@@ -29,6 +31,7 @@ function readableError(error: unknown): string {
 }
 
 export const LabelingQueueView: React.FC<LabelingQueueViewProps> = () => {
+  const confirmAction = useConfirm();
   const [status, setStatus] = useState<LabelingCaseStatus>('pending');
   const [queries, setQueries] = useState<Record<LabelingCaseStatus, QueueQuery>>(() => ({ pending: newQuery(), reviewed: newQuery() }));
   const [drafts, setDrafts] = useState<Record<LabelingCaseStatus, FilterDraft>>({
@@ -135,9 +138,9 @@ export const LabelingQueueView: React.FC<LabelingQueueViewProps> = () => {
     setCountRevision(value => value + 1);
   };
 
-  const selectCase = (item: LabelingCase) => {
+  const selectCase = async (item: LabelingCase) => {
     if (item.caseId === activeCase?.caseId || editing.busy) return;
-    if (editing.dirty && !window.confirm('Hay cambios sin guardar. Aceptar los descarta y abre el otro caso; Cancelar conserva tu edición.')) return;
+    if (editing.dirty && !await confirmAction('Hay cambios sin guardar. Confirmar los descarta y abre el otro caso; Cancelar conserva tu edición.')) return;
     setEditing({ dirty: false, busy: false });
     setTargetError(null);
     sessionStorage.removeItem(LABELING_CASE_TARGET_KEY);

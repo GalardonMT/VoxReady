@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../context/ConfirmContext';
+
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Clock3, Copy, KeyRound, Link2, ShieldCheck, UserPlus, UsersRound } from 'lucide-react';
 import type { ClientInfo } from '../../types/api';
@@ -11,6 +13,7 @@ import { useSuccessToast, useToast } from '../../context/ToastContext';
 const states = { pending: 'Sin enlace', invited: 'Enlace vigente', expired: 'Enlace vencido', activated: 'Activado' };
 
 export function PendingAccessView({ client, onBack, initialRole = 'client_admin', backLabel = 'Volver a clientes' }: { client: ClientInfo; onBack: () => void; initialRole?: PendingRole; backLabel?: string }) {
+  const confirmAction = useConfirm();
   const notifySuccess = useSuccessToast();
   const showToast = useToast();
   const [items, setItems] = useState<PendingAccess[]>([]);
@@ -46,7 +49,7 @@ export function PendingAccessView({ client, onBack, initialRole = 'client_admin'
 
   async function generate(item: PendingAccess) {
     const convert = item.role === 'spokesperson' && !item.accountChoice;
-    if (convert && !window.confirm('El vocero podrá elegir su cuenta de Entra con el nuevo enlace. El enlace anterior quedará invalidado y el correo anterior se conservará como referencia. ¿Continuar?')) return;
+    if (convert && !await confirmAction('El vocero podrá elegir su cuenta de Entra con el nuevo enlace. El enlace anterior quedará invalidado y el correo anterior se conservará como referencia. ¿Continuar?')) return;
     setBusy(true); setError(''); setLink('');
     try {
       const origin = invitationOrigin();

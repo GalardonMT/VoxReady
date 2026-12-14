@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '../../context/ConfirmContext';
+
 import React, { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { EllipsisVertical, FilePenLine, KeyRound, PauseCircle, PlayCircle, ShieldCheck, Users, UserRoundCog } from 'lucide-react';
 import type { ClientInfo, ClientStatus, SpokespersonCandidate } from '../../types/api';
@@ -81,6 +83,7 @@ const SpokespersonSelector: React.FC<SelectorProps> = ({
 };
 
 export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initialSearch = '' }) => {
+  const confirmAction = useConfirm();
   const { t } = useI18n();
   const notifySuccess = useSuccessToast();
   const notifyDanger = useDangerToast();
@@ -233,7 +236,7 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
 
   const changeStatus = async (client: ClientInfo) => {
     const next = client.status === 'suspended' ? 'active' : 'suspended';
-    if (!window.confirm(next === 'suspended'
+    if (!await confirmAction(next === 'suspended'
       ? `Suspender “${client.name}” bloqueará las solicitudes protegidas de sus usuarios, incluso con una sesión iniciada. ¿Continuar?`
       : `¿Reactivar “${client.name}”?`)) return;
     setChangingStatus(true); setLoadError('');
