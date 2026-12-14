@@ -681,6 +681,7 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
         except HTTPException:
             raise
         except pyodbc.Error:
+            logger.exception("Azure SQL falló al consultar el historial de sesiones")
             raise HTTPException(503, 'No se pudo consultar el historial de sesiones.') from None
     else:
         raise HTTPException(503, 'Azure SQL no está configurado.')
