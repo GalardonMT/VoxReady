@@ -36,7 +36,27 @@ class ClientSummary(PublicModel):
 
 
 class ScenarioSummary(PublicModel):
+    id: UUID
     title: str
+
+
+class ScenarioQuestion(PublicModel):
+    sequenceNo: int = Field(ge=1)
+    text: str
+
+
+class LabelingScenarioDetail(PublicModel):
+    id: UUID
+    title: str
+    category: str
+    difficulty: str
+    estimatedMinutes: int
+    context: str
+    optics: str
+    audience: str
+    clientName: str
+    questions: list[ScenarioQuestion]
+    redLines: list[str]
 
 
 class SessionSummary(PublicModel):
@@ -78,6 +98,7 @@ class LabelingCaseItem(PublicModel):
     reasonDetail: dict[str, Any]
     client: ClientSummary
     speakerCode: str
+    speakerName: str
     scenario: ScenarioSummary
     session: SessionSummary
     report: ReportSummary
@@ -144,6 +165,7 @@ class RecordingSummary(PublicModel):
 
 
 class LabelingCaseDetail(LabelingCaseItem):
+    speakerId: UUID
     contentRevision: int = Field(ge=1)
     sourceStatus: Literal["complete", "partial", "ambiguous"]
     sourceIssues: list[str]

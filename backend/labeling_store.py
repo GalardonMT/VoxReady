@@ -298,7 +298,8 @@ def _case_payload(row, actor_id, now, *, detail=False):
             "displayName": row["client_name"],
         },
         "speakerCode": _pseudonym("VOC", row["speaker_id"]),
-        "scenario": {"title": row["scenario_title"]},
+        "speakerName": str(row.get("speaker_name") or "").strip() or "Nombre no disponible",
+        "scenario": {"id": _uuid(row["scenario_id"], "scenarioId"), "title": row["scenario_title"]},
         "session": {
             "startedAt": started,
             "finishedAt": finished,
@@ -327,6 +328,7 @@ def _case_payload(row, actor_id, now, *, detail=False):
             recording = {}
         payload.update(
             {
+                "speakerId": _uuid(row["speaker_id"], "speakerId"),
                 "contentRevision": int(row["content_revision"]),
                 "sourceStatus": row["source_status"],
                 "sourceIssues": list(snapshot.get("sourceIssues") or []),
@@ -367,7 +369,8 @@ SELECT {top}
        current_review.id AS current_review_id,
        current_review.review_no AS current_review_no,
        current_review.reviewer_id AS current_reviewer_id,
-       current_review.submitted_at AS current_submitted_at
+       current_review.submitted_at AS current_submitted_at,
+       sc.id AS scenario_id,u.display_name AS speaker_name
        {projection}
   {destination}
 """
@@ -377,6 +380,7 @@ _CASE_JOINS = """
   JOIN dbo.client AS c ON c.id=lc.client_id
   JOIN dbo.[session] AS s ON s.id=lc.session_id AND s.is_deleted=0
   JOIN dbo.scenario AS sc ON sc.id=s.scenario_id
+  LEFT JOIN dbo.app_user AS u ON u.id=s.user_id AND u.client_id=lc.client_id
   JOIN dbo.report AS r ON r.id=lc.report_id
 """
 
@@ -519,8 +523,10 @@ def _list_predicate(*, q, queue_reason, date_column, start, end):
     if q:
         # CHARINDEX treats %, _, [ and apostrophes as literal text.
         branches = ["CHARINDEX(?,speaker_code COLLATE Latin1_General_100_CI_AS)>0",
+                    "CHARINDEX(?,speaker_name COLLATE Latin1_General_100_CI_AI)>0",
+                    "CHARINDEX(?,client_name COLLATE Latin1_General_100_CI_AI)>0",
                     "CHARINDEX(?,scenario_title COLLATE Latin1_General_100_CI_AI)>0"]
-        params.extend((q, q))
+        params.extend((q, q, q, q))
         number = q.removeprefix("#")
         if re.fullmatch(r"[0-9]+", number) and int(number) <= 9_223_372_036_854_775_807:
             branches.append("case_number=?")
@@ -658,6 +664,44 @@ def get_case_detail(cursor, case_id, *, actor_id=None, now=None):
             status=409,
         )
     return _case_payload(row, actor, clock, detail=True)
+
+
+def get_case_scenario(cursor, case_id):
+    """Read the case's scenario and its current questions and topic guidance."""
+    case_id = _uuid(case_id, "caseId")
+    cursor.execute("""/* labeling:scenario */
+        SELECT sc.id,sc.title,sc.category,sc.difficulty,sc.estimated_minutes,
+               t.context,t.optics,t.audience,c.name
+          FROM dbo.labeling_case AS lc
+          JOIN dbo.[session] AS s ON s.id=lc.session_id AND s.is_deleted=0
+          JOIN dbo.scenario AS sc ON sc.id=s.scenario_id AND sc.client_id=lc.client_id
+          JOIN dbo.topic AS t ON t.id=sc.topic_id
+          JOIN dbo.client AS c ON c.id=lc.client_id
+         WHERE lc.id=?""", case_id)
+    row = cursor.fetchone()
+    if row is None:
+        raise LabelingStoreError("CASE_NOT_FOUND", "Caso no encontrado.", status=404)
+    scenario_id = _uuid(row[0], "scenarioId")
+    cursor.execute("""/* labeling:scenario:questions */
+        SELECT sq.sequence_no,q.text
+          FROM dbo.scenario_question AS sq
+          JOIN dbo.question AS q ON q.id=sq.question_id
+         WHERE sq.scenario_id=? AND sq.status='active'
+           AND q.status='active' AND q.is_deleted=0
+         ORDER BY sq.sequence_no,sq.id""", scenario_id)
+    questions = [{"sequenceNo": int(number), "text": text} for number, text in cursor.fetchall()]
+    cursor.execute("""/* labeling:scenario:red-lines */
+        SELECT tr.text FROM dbo.topic_red_line AS tr
+          JOIN dbo.scenario AS sc ON sc.topic_id=tr.topic_id
+         WHERE sc.id=? AND tr.status='active'
+         ORDER BY tr.sort_order,tr.id""", scenario_id)
+    red_lines = [text for (text,) in cursor.fetchall()]
+    return {
+        "id": scenario_id, "title": row[1], "category": row[2],
+        "difficulty": row[3], "estimatedMinutes": row[4],
+        "context": row[5] or "", "optics": row[6], "audience": row[7],
+        "clientName": row[8], "questions": questions, "redLines": red_lines,
+    }
 
 
 def _begin(cursor):

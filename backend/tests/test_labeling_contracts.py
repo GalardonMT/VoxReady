@@ -49,6 +49,7 @@ def test_openapi_exposes_canonical_and_legacy_aliases_without_internal_columns()
     paths = openapi["paths"]
     for suffix in (
         "/labeling-cases", "/labeling-cases/{case_id}",
+        "/labeling-cases/{case_id}/scenario",
         "/labeling-cases/{case_id}/lease",
         "/labeling-cases/{case_id}/recording-url",
         "/labeling-cases/{case_id}/reviews", "/quality-reviews/summary",

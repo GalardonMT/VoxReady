@@ -98,6 +98,7 @@ CASE_COLUMNS = [
     "overall_score", "latest_review_id", "latest_review_no", "latest_reviewer_id",
     "latest_submitted_at", "current_review_id", "current_review_no",
     "current_reviewer_id", "current_submitted_at",
+    "scenario_id", "speaker_name",
 ]
 
 
@@ -127,6 +128,7 @@ def case_row(
         ACTOR_A if reviewed else None, finished + timedelta(minutes=5) if reviewed else None,
         latest, 1 if reviewed else None, ACTOR_A if reviewed else None,
         finished + timedelta(minutes=5) if reviewed else None,
+        "66666666-6666-4666-8666-666666666666", "Vocero de prueba",
     )
 
 
@@ -185,6 +187,7 @@ def test_pending_and_reviewed_lists_are_bounded_stable_and_exclusive():
 
     assert pending["total"] == 1 and pending["limit"] == 10
     assert pending["items"][0]["latestReview"] is None
+    assert "speakerId" not in pending["items"][0]
     assert reviewed["items"][0]["latestReview"]["reviewNo"] == 1
     pending_sql = next(sql for sql, _ in pending_cursor.statements if "labeling:list:pending" in sql)
     reviewed_sql = next(sql for sql, _ in reviewed_cursor.statements if "labeling:list:reviewed" in sql)
@@ -207,11 +210,14 @@ def test_pending_and_reviewed_lists_are_bounded_stable_and_exclusive():
     assert error.value.status == 422
 
 
-def test_detail_normalizes_snapshot_and_exposes_no_personal_identity_or_blob_path():
+def test_detail_normalizes_snapshot_and_exposes_speaker_and_scenario_without_blob_path():
     cursor = ReadCursor([case_row()])
     detail = labeling_store.get_case_detail(cursor, CASE_ID, actor_id=ACTOR_A, now=NOW)
 
     assert detail["speakerCode"].startswith("VOC-")
+    assert detail["speakerName"] == "Vocero de prueba"
+    assert detail["speakerId"] == SESSION_ID
+    assert detail["scenario"] == {"id": "66666666-6666-4666-8666-666666666666", "title": "Crisis reputacional"}
     assert detail["client"]["code"].startswith("CLI-")
     assert detail["session"]["durationSeconds"] == 250
     assert detail["criticalAreas"] == [
@@ -227,6 +233,49 @@ def test_detail_normalizes_snapshot_and_exposes_no_personal_identity_or_blob_pat
     assert "labeling-evidence/" not in rendered
     sql = next(sql for sql, _ in cursor.statements if "labeling:detail" in sql)
     assert "UPDLOCK" not in sql and "HOLDLOCK" not in sql
+
+
+def test_case_scenario_reads_current_questions_and_red_lines():
+    scenario_id = "66666666-6666-4666-8666-666666666666"
+
+    class ScenarioCursor:
+        def __init__(self, found=True):
+            self.found = found
+            self.statements = []
+            self.query = ""
+
+        def execute(self, query, *params):
+            self.query = query
+            self.statements.append((query, params))
+            return self
+
+        def fetchone(self):
+            if not self.found:
+                return None
+            return (scenario_id, "Crisis reputacional", "crisis", "medium", 15,
+                    "Contexto de prueba", "Óptica pública", "Audiencia de prueba", "Organización de prueba")
+
+        def fetchall(self):
+            if "scenario:questions" in self.query:
+                return [(1, "¿Qué ocurrió?"), (2, "¿Qué harán?")]
+            return [("No prometer plazos",)]
+
+    cursor = ScenarioCursor()
+    detail = labeling_store.get_case_scenario(cursor, CASE_ID)
+    assert detail["id"] == scenario_id
+    assert detail["clientName"] == "Organización de prueba"
+    assert detail["questions"] == [
+        {"sequenceNo": 1, "text": "¿Qué ocurrió?"},
+        {"sequenceNo": 2, "text": "¿Qué harán?"},
+    ]
+    assert detail["redLines"] == ["No prometer plazos"]
+    assert cursor.statements[0][1] == (CASE_ID,)
+    assert all(params == (scenario_id,) for _, params in cursor.statements[1:])
+    assert "q.is_deleted=0" in cursor.statements[1][0]
+
+    with pytest.raises(labeling_store.LabelingStoreError) as error:
+        labeling_store.get_case_scenario(ScenarioCursor(found=False), CASE_ID)
+    assert error.value.status == 404
 
 
 @pytest.mark.parametrize("status", ["pending", "reviewed"])

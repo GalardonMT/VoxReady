@@ -16,7 +16,8 @@ export function LabelingCaseCard({ item, selected, disabled, onSelect }: Labelin
   const duration = formatDuration(item.session.durationSeconds);
 
   return (
-    <button type="button" className={styles.caseCard} onClick={onSelect} disabled={disabled} aria-pressed={selected}>
+    <div className={styles.caseCard} data-selected={selected}>
+      <button type="button" className={styles.caseSelect} onClick={onSelect} disabled={disabled} aria-pressed={selected}>
       <span className={styles.caseHeader}>
         <strong className={styles.caseNumber}>Caso #{item.caseNumber}</strong>
         <span className={styles.caseStatus}>
@@ -27,8 +28,9 @@ export function LabelingCaseCard({ item, selected, disabled, onSelect }: Labelin
 
       <span className={styles.caseSpeaker}>
         <UserRound size={14} aria-hidden="true" />
-        <span>Vocero <strong>{item.speakerCode || 'Código no disponible'}</strong></span>
+        <span>Vocero <strong>{item.speakerName || 'Nombre no disponible'}</strong></span>
       </span>
+      <span className={styles.caseCompany}>Empresa: <strong>{item.client.displayName}</strong></span>
       <span className={styles.caseScenario}>{item.scenario.title || 'Escenario sin título'}</span>
       <span className={styles.caseDate}>
         <CalendarDays size={14} aria-hidden="true" />
@@ -52,6 +54,7 @@ export function LabelingCaseCard({ item, selected, disabled, onSelect }: Labelin
           <strong>{formatScore(item.report.overallScore)}</strong>
         </span>
       </span>
-    </button>
+      </button>
+    </div>
   );
 }

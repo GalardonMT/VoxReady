@@ -6,13 +6,14 @@ const summary = number => ({ reviewId: id(1000 + number), reviewNo: 1, reviewerC
 const item = (number, status = 'pending') => ({
   caseId: id(number), caseNumber: String(number), status, queueReason: number % 2 ? 'critical' : 'routine',
   reasonDetail: {}, client: { code: 'CLI-TEST', displayName: 'Organización sintética' }, speakerCode: `VOC-${String(number).padStart(8, '0')}`,
-  scenario: { title: `Escenario de prueba ${number}` }, session: { startedAt: '2026-12-01T03:00:00Z', finishedAt: '2026-12-01T03:04:00Z', durationSeconds: 240 },
+  speakerName: `Vocero de prueba ${number}`,
+  scenario: { id: id(5000 + number), title: `Escenario de prueba ${number}` }, session: { startedAt: '2026-12-01T03:00:00Z', finishedAt: '2026-12-01T03:04:00Z', durationSeconds: 240 },
   report: { reportId: id(2000 + number), generatedAt: '2026-12-01T03:04:05Z', overallScore: number }, criticalAreas: [],
   lease: { state: status === 'pending' ? 'available' : 'not_claimable', ownerCode: null, expiresAt: null },
   latestReview: status === 'reviewed' ? summary(number) : null,
 });
 const detail = (value, { recordingAvailable = false, metricGroups = [] } = {}) => ({
-  ...value, contentRevision: 1, sourceStatus: 'complete', sourceIssues: [], snapshotSchemaVersion: 1,
+  ...value, speakerId: id(6000 + Number(value.caseNumber)), contentRevision: 1, sourceStatus: 'complete', sourceIssues: [], snapshotSchemaVersion: 1,
   rubric: { rubricVersionId: id(3000), areas: ['expression', 'voice', 'coherence', 'empathy'].map((key, index) => ({
     areaId: id(4000 + index), areaKey: key, label: ['Expresión', 'Tono de voz', 'Coherencia', 'Empatía'][index], aiValue: 75, editable: true,
   })) }, metricGroups, recording: { availability: recordingAvailable ? 'available' : 'unavailable', durationSeconds: recordingAvailable ? 3 : 240 }, currentReview: value.latestReview,
@@ -25,7 +26,7 @@ const review = value => ({ ...summary(Number(value.caseNumber)), caseId: value.c
 async function mockApi(page) {
   const state = { items: [...Array.from({ length: 23 }, (_, index) => item(index + 1)), ...Array.from({ length: 12 }, (_, index) => item(index + 101, 'reviewed'))],
     logs: [], saved: new Map(), fail: false, failDetail: false, beforeList: null, beforeSave: null, beforeClaim: null,
-    recordingAvailable: false, metricGroups: [], reviewRequests: [], failSave: null };
+    recordingAvailable: false, metricGroups: [], reviewRequests: [], failSave: null, beforeScenario: null };
   await page.route('**/*', async route => {
     if (new URL(route.request().url()).hostname !== '127.0.0.1') return route.abort();
     return route.continue();
@@ -52,7 +53,7 @@ async function mockApi(page) {
       if (state.fail && query.limit !== '1') return route.fulfill({ status: 503, json: { status: 503, code: 'DEPENDENCY_UNAVAILABLE', title: 'Error', detail: 'Fallo sintético de consulta' } });
       let rows = state.items.filter(value => value.status === query.status);
       const unfilteredTotal = rows.length;
-      if (query.q) rows = rows.filter(value => [value.caseNumber, '#' + value.caseNumber].includes(query.q) || value.speakerCode.toLowerCase().includes(query.q.toLowerCase()) || value.scenario.title.toLowerCase().includes(query.q.toLowerCase()));
+      if (query.q) rows = rows.filter(value => [value.caseNumber, '#' + value.caseNumber].includes(query.q) || value.speakerCode.toLowerCase().includes(query.q.toLowerCase()) || value.speakerName.toLowerCase().includes(query.q.toLowerCase()) || value.client.displayName.toLowerCase().includes(query.q.toLowerCase()) || value.scenario.title.toLowerCase().includes(query.q.toLowerCase()));
       if (query.queueReason) rows = rows.filter(value => value.queueReason === query.queueReason);
       const ascending = ['date_asc', 'score_asc', 'speaker_asc'].includes(query.sort);
       rows.sort((a, b) => (Number(a.caseNumber) - Number(b.caseNumber)) * (ascending ? 1 : -1));
@@ -60,10 +61,16 @@ async function mockApi(page) {
       const limit = Number(query.limit ?? 10), number = Number(query.page ?? 1);
       return send({ items: rows.slice((number - 1) * limit, number * limit), total, unfilteredTotal, limit, page: number, totalPages: Math.ceil(total / limit) });
     }
-    const match = url.pathname.match(/^\/api\/master\/labeling-cases\/([^/]+)(?:\/(lease|reviews|recording-url))?$/);
+    const match = url.pathname.match(/^\/api\/master\/labeling-cases\/([^/]+)(?:\/(lease|reviews|recording-url|scenario))?$/);
     if (!match) return route.fulfill({ status: 404, json: { status: 404, detail: 'No synthetic endpoint' } });
     const value = state.items.find(value => value.caseId === match[1]);
     if (!value) return route.fulfill({ status: 404, json: { status: 404, detail: 'Caso sintético inexistente' } });
+    if (match[2] === 'scenario') {
+      if (state.beforeScenario) await state.beforeScenario();
+      return send({ ...value.scenario, category: 'Crisis', difficulty: 'Media', estimatedMinutes: 15,
+        context: 'Situación de prueba', optics: 'Óptica de prueba', audience: 'Público general',
+        clientName: value.client.displayName, questions: [{ sequenceNo: 1, text: '¿Qué ocurrió?' }], redLines: ['No prometer plazos'] });
+    }
     if (!match[2]) {
       if (state.failDetail) return route.fulfill({ status: 503, json: { status: 503, detail: 'Fallo sintético de detalle' } });
       return send(detail(value, state));
@@ -96,7 +103,7 @@ async function mockApi(page) {
 
 const cards = page => page.getByRole('complementary', { name: 'Casos de etiquetado' }).getByRole('button').filter({ hasText: /^Caso #/ });
 const editor = page => page.getByLabel('Observaciones del experto para reentrenamiento');
-const search = page => page.getByRole('searchbox', { name: 'Buscar caso, vocero o escenario' });
+const search = page => page.getByRole('searchbox', { name: 'Buscar caso, vocero, empresa o escenario' });
 const heading = (page, number) => page.getByRole('heading', { name: `Caso #${number}`, exact: true });
 
 async function ready(page) {
@@ -104,6 +111,68 @@ async function ready(page) {
   await expect(cards(page)).toHaveCount(10);
   await expect(editor(page)).toBeEnabled();
 }
+
+test('scenario detail opens centered from quality review without changing the active case', async ({ page }) => {
+  const api = await mockApi(page);
+  await ready(page);
+  const selected = heading(page, 23);
+  await expect(selected).toBeVisible();
+  const card = page.getByRole('complementary', { name: 'Casos de etiquetado' }).getByRole('listitem').nth(1);
+  await expect(card).toContainText('Vocero de prueba 22');
+  await expect(card).not.toContainText('VOC-00000022');
+  await expect(card).toContainText('Organización sintética');
+  await expect(card).not.toContainText(id(5022));
+  await expect(card.getByRole('button', { name: 'Ver detalle del escenario' })).toHaveCount(0);
+  const review = page.getByRole('region', { name: 'Revisión del caso' });
+  let releaseScenario;
+  api.beforeScenario = () => new Promise(resolve => { releaseScenario = resolve; });
+  await expect(review).toContainText(`ID del escenario: ${id(5023)}`);
+  await expect(review).toContainText(`ID del vocero: ${id(6023)}`);
+  await expect(review).toContainText('Empresa: Organización sintética');
+  const trigger = review.locator('header').getByRole('button', { name: 'Ver detalle del escenario' });
+  const sessionDate = review.getByText(/^Sesión ·/);
+  const triggerBox = await trigger.boundingBox();
+  const dateBox = await sessionDate.boundingBox();
+  const headerBox = await review.locator('header').first().boundingBox();
+  expect(triggerBox.y + triggerBox.height).toBeLessThan(dateBox.y);
+  expect(Math.abs(triggerBox.x + triggerBox.width - headerBox.x - headerBox.width)).toBeLessThan(3);
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Escenario de prueba 23' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('status')).toContainText('Cargando escenario…');
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+  await expect(page.getByRole('list', { name: 'Casos pendientes de esta página' })).toHaveCSS('overflow-y', 'hidden');
+  const box = await dialog.boundingBox();
+  const viewport = page.viewportSize();
+  expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(3);
+  expect(Math.abs(box.y + box.height / 2 - viewport.height / 2)).toBeLessThan(3);
+  await expect.poll(() => Boolean(releaseScenario)).toBe(true);
+  releaseScenario();
+  await expect(dialog).toContainText('¿Qué ocurrió?');
+  await expect(dialog).toContainText('No prometer plazos');
+  await expect(selected).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Revisión del caso' })).toContainText('Vocero de prueba 23');
+  expect(api.logs.some(call => call.path === `/api/master/labeling-cases/${id(23)}/scenario`)).toBe(true);
+  await dialog.getByRole('button', { name: 'Cerrar detalle del escenario' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
+  await expect(page.getByRole('list', { name: 'Casos pendientes de esta página' })).toHaveCSS('overflow-y', 'auto');
+  await search(page).fill('Vocero de prueba 22');
+  await search(page).press('Enter');
+  await expect(cards(page)).toHaveCount(1);
+  await expect(cards(page).first()).toContainText('Caso #22');
+});
+
+test('written search finds cases by company name', async ({ page }) => {
+  const api = await mockApi(page);
+  api.items.find(value => value.caseNumber === '22').client.displayName = 'Empresa Álamo';
+  await ready(page);
+  await search(page).fill('Empresa Álamo');
+  await search(page).press('Enter');
+  await expect(cards(page)).toHaveCount(1);
+  await expect(cards(page).first()).toContainText('Caso #22');
+  await expect(cards(page).first()).toContainText('Empresa Álamo');
+});
 
 test('pagination, tabs, filters and refresh keep the case, draft and lease', async ({ page }) => {
   const api = await mockApi(page);
@@ -156,6 +225,7 @@ test('switching cases asks before discarding; cancel keeps edits and undo remove
 test('server order, filter dates, independent tab drafts and clearing controls', async ({ page }) => {
   const api = await mockApi(page);
   await ready(page);
+  await page.getByText('Mostrar filtros', { exact: true }).click();
   await page.getByRole('combobox', { name: 'Ordenar por', exact: true }).selectOption('score_asc');
   await expect(cards(page).first()).toContainText('Caso #1');
   await page.getByLabel('Desde', { exact: true }).fill('2026-12-07');
@@ -299,7 +369,9 @@ for (const [name, viewport] of [['desktop', { width: 1400, height: 1000 }], ['mo
     const sidebar = page.getByRole('complementary', { name: 'Casos de etiquetado' });
     const list = page.getByRole('list', { name: 'Casos pendientes de esta página' });
     await expect(list.getByRole('listitem')).toHaveCount(10);
-    await expect(cards(page).first()).toContainText('Vocero VOC-00000023');
+    await expect(cards(page).first()).toContainText('Vocero Vocero de prueba 23');
+    await expect(cards(page).first()).not.toContainText('VOC-00000023');
+    await expect(cards(page).first()).toContainText('Organización sintética');
     await expect(cards(page).first()).toContainText(selected.scenario.title);
     await expect(cards(page).first()).toContainText('Puntaje crítico · Coherencia, Nivel de empatía');
     await expect(cards(page).first()).toContainText('Puntaje IA');

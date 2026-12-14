@@ -11,6 +11,7 @@ import type { LabelingCase, LabelingCaseSort, LabelingCaseStatus, LabelingQueueR
 import type { MasterScreen } from './MasterDashboard';
 import { LabelingCaseWorkspace } from './LabelingCaseWorkspace';
 import { LabelingCaseCard } from './LabelingCaseCard';
+import { LabelingScenarioDialog } from './LabelingScenarioDialog';
 import { LABELING_CASE_TARGET_KEY } from '../../services/qualityReviewModel';
 import styles from './LabelingQueueView.module.css';
 import { LoadingView } from '../common/LoadingView';
@@ -37,6 +38,7 @@ export const LabelingQueueView: React.FC<LabelingQueueViewProps> = () => {
   const [counts, setCounts] = useState<Record<LabelingCaseStatus, number | null>>({ pending: null, reviewed: null });
   const [countRevision, setCountRevision] = useState(0);
   const [activeCase, setActiveCase] = useState<LabelingCase | null>(null);
+  const [scenarioCase, setScenarioCase] = useState<LabelingCase | null>(null);
   const activeCaseRef = useRef<LabelingCase | null>(null);
   const [editing, setEditing] = useState<LabelingEditingState>({ dirty: false, busy: false });
   const targetRef = useRef<string | null | undefined>(undefined);
@@ -52,6 +54,7 @@ export const LabelingQueueView: React.FC<LabelingQueueViewProps> = () => {
   const dateError = labelingDateError(draft.from, draft.to);
   const searchWaiting = draft.q.trim() !== query.q;
   const showResults = !!page && !dateError && !searchWaiting;
+  const activeFilterCount = [draft.from, draft.to, query.queueReason, query.sort !== 'date_desc' ? query.sort : ''].filter(Boolean).length;
 
   const openCase = useCallback((item: LabelingCase) => {
     activeCaseRef.current = item;
@@ -190,32 +193,41 @@ export const LabelingQueueView: React.FC<LabelingQueueViewProps> = () => {
             event.preventDefault();
             applyFilters(status, { q: draft.q.trim() });
           }}>
-            <label>Buscar caso, vocero o escenario
-              <input type="search" value={draft.q} maxLength={120} placeholder="#22, VOC-…, escenario"
+            <label>Buscar caso, vocero, empresa o escenario
+              <input type="search" value={draft.q} maxLength={120} placeholder="#22, vocero, empresa o escenario"
                 onKeyDown={event => {
                   if (event.key === 'Enter') { event.preventDefault(); applyFilters(status, { q: draft.q.trim() }); }
                 }}
                 onChange={event => setDrafts(previous => ({ ...previous, [status]: { ...previous[status], q: event.target.value } }))} />
             </label>
-            <div className={styles.dates}>
-              <label>Desde<input type="date" value={draft.from} aria-invalid={!!dateError} aria-describedby="labeling-calendar-help"
-                onChange={event => changeDate('from', event.target.value)} /></label>
-              <label>Hasta<input type="date" value={draft.to} aria-invalid={!!dateError} aria-describedby="labeling-calendar-help"
-                onChange={event => changeDate('to', event.target.value)} /></label>
-            </div>
-            <small id="labeling-calendar-help">{status === 'pending' ? 'Fecha de sesión' : 'Fecha de revisión'} · Chile ({LABELING_TIME_ZONE})</small>
-            {dateError && <p className={styles.error} role="alert">{dateError}</p>}
-            <label>Motivo<select value={query.queueReason} onChange={event => applyFilters(status, { queueReason: event.target.value as LabelingQueueReason | '' })}>
-              <option value="">Todos los motivos</option><option value="critical">Puntaje crítico</option>
-              <option value="borderline">Puntaje límite</option><option value="disparity">Diferencia entre áreas</option>
-              <option value="routine">Muestreo de control</option>
-            </select></label>
-            <label>Ordenar por<select value={query.sort} onChange={event => applyFilters(status, { sort: event.target.value as LabelingCaseSort })}>
-              <option value="date_desc">Más recientes primero</option><option value="date_asc">Más antiguos primero</option>
-              <option value="score_asc">Puntaje IA: menor a mayor</option><option value="score_desc">Puntaje IA: mayor a menor</option>
-              <option value="speaker_asc">Vocero: código A–Z</option><option value="speaker_desc">Vocero: código Z–A</option>
-            </select></label>
-            <button type="button" className="btn ghost" onClick={clearFilters}>Limpiar filtros</button>
+            <details className={styles.extraFilters}>
+              <summary className={styles.filterToggle}>
+                <span className={styles.toggleClosed}>Mostrar filtros</span>
+                <span className={styles.toggleOpen}>Ocultar filtros</span>
+                {activeFilterCount > 0 && <span className={styles.filterCount}>{activeFilterCount} {activeFilterCount === 1 ? 'activo' : 'activos'}</span>}
+              </summary>
+              <div className={styles.filterBody}>
+                <div className={styles.dates}>
+                  <label>Desde<input type="date" value={draft.from} aria-invalid={!!dateError} aria-describedby="labeling-calendar-help"
+                    onChange={event => changeDate('from', event.target.value)} /></label>
+                  <label>Hasta<input type="date" value={draft.to} aria-invalid={!!dateError} aria-describedby="labeling-calendar-help"
+                    onChange={event => changeDate('to', event.target.value)} /></label>
+                </div>
+                <small id="labeling-calendar-help">{status === 'pending' ? 'Fecha de sesión' : 'Fecha de revisión'} · Chile ({LABELING_TIME_ZONE})</small>
+                {dateError && <p className={styles.error} role="alert">{dateError}</p>}
+                <label>Motivo<select value={query.queueReason} onChange={event => applyFilters(status, { queueReason: event.target.value as LabelingQueueReason | '' })}>
+                  <option value="">Todos los motivos</option><option value="critical">Puntaje crítico</option>
+                  <option value="borderline">Puntaje límite</option><option value="disparity">Diferencia entre áreas</option>
+                  <option value="routine">Muestreo de control</option>
+                </select></label>
+                <label>Ordenar por<select value={query.sort} onChange={event => applyFilters(status, { sort: event.target.value as LabelingCaseSort })}>
+                  <option value="date_desc">Más recientes primero</option><option value="date_asc">Más antiguos primero</option>
+                  <option value="score_asc">Puntaje IA: menor a mayor</option><option value="score_desc">Puntaje IA: mayor a menor</option>
+                  <option value="speaker_asc">Vocero: código A–Z</option><option value="speaker_desc">Vocero: código Z–A</option>
+                </select></label>
+                <button type="button" className="btn ghost" onClick={clearFilters}>Limpiar filtros</button>
+              </div>
+            </details>
           </form>
 
           {error && (
@@ -281,6 +293,7 @@ export const LabelingQueueView: React.FC<LabelingQueueViewProps> = () => {
               item={activeCase}
               onQueuesChanged={refresh}
               onEditingStateChange={setEditing}
+              onScenarioDetails={() => setScenarioCase(activeCase)}
             />
           ) : (
             <div style={{ minHeight: '300px', display: 'grid', placeItems: 'center', color: 'var(--muted)' }}>
@@ -289,6 +302,7 @@ export const LabelingQueueView: React.FC<LabelingQueueViewProps> = () => {
           )}
         </section>
       </div>
+      {scenarioCase && <LabelingScenarioDialog key={scenarioCase.caseId} item={scenarioCase} onClose={() => setScenarioCase(null)} />}
     </div>
   );
 };

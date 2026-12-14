@@ -3,6 +3,7 @@ import { prepareLabelingCases } from './labelingModel';
 import { labelingListUrl, type LabelingQueueOptions } from './labelingQueueModel';
 import type {
   LabelingCaseDetail,
+  LabelingScenarioDetail,
   LabelingCaseListResponse,
   LabelingCaseStatus,
   LabelingLease,
@@ -39,6 +40,10 @@ export const labelingService = {
 
   getDetail(caseId: string, signal?: AbortSignal): Promise<LabelingCaseDetail> {
     return apiFetch<LabelingCaseDetail>(`${base}/${encodeURIComponent(caseId)}`, { signal });
+  },
+
+  getScenario(caseId: string, signal?: AbortSignal): Promise<LabelingScenarioDetail> {
+    return apiFetch<LabelingScenarioDetail>(`${base}/${encodeURIComponent(caseId)}/scenario`, { signal, cache: 'no-store' });
   },
 
   acquireLease(caseId: string): Promise<LabelingLease> {

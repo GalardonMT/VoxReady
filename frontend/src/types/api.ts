@@ -759,7 +759,9 @@ export interface LabelingCase {
   reasonDetail: Record<string, unknown>;
   client: LabelingClientSummary;
   speakerCode: string;
+  speakerName: string;
   scenario: {
+    id: string;
     title: string;
   };
   session: {
@@ -792,6 +794,20 @@ export interface LabelingCaseListResponse {
   page: number;
   totalPages: number;
   unfilteredTotal: number;
+}
+
+export interface LabelingScenarioDetail {
+  id: string;
+  title: string;
+  category: string;
+  difficulty: string;
+  estimatedMinutes: number;
+  context: string;
+  optics: string;
+  audience: string;
+  clientName: string;
+  questions: Array<{ sequenceNo: number; text: string }>;
+  redLines: string[];
 }
 
 export interface LabelingRubricArea {
@@ -827,6 +843,7 @@ export interface LabelingMetric {
 }
 
 export interface LabelingCaseDetail extends LabelingCase {
+  speakerId: string;
   contentRevision: number;
   sourceStatus: 'complete' | 'partial' | 'ambiguous';
   sourceIssues: string[];
