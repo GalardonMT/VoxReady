@@ -37,6 +37,7 @@ import consent_store
 import retention_store
 import retention_job
 import deletion_store
+import http_hardening
 from report_pdf import build_report_pdf
 from schemas.master_dashboard import MasterDashboardResponse
 from schemas.scenario import ScenarioDetailResponse, ScenarioPageResponse
@@ -120,7 +121,13 @@ async def _app_lifespan(_app: FastAPI):
                 pass
 
 
-app = FastAPI(title="VoxReady Backend API", version="1.0.0", lifespan=_app_lifespan)
+_docs_urls = http_hardening.resolve_api_docs_urls()
+app = FastAPI(
+    title="VoxReady Backend API",
+    version="1.0.0",
+    lifespan=_app_lifespan,
+    **_docs_urls,
+)
 
 
 @app.exception_handler(consent_store.ConsentProblem)
@@ -152,23 +159,17 @@ def _deletion_problem_handler(_request: Request, exc: deletion_store.DeletionPro
         headers={"Cache-Control": "no-store"},
     )
 
-# 1. Configuración de CORS
-origins = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:3001",
-    "http://127.0.0.1:3001",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-]
-env_origins = os.getenv("CORS_ORIGINS", "")
-if env_origins:
-    origins.extend([o.strip() for o in env_origins.split(",") if o.strip()])
+# 1. Endurecimiento HTTP, Rate Limiting y CORS (HRD-1)
+# Orden Starlette: último agregado = más externo (CORS envuelve 429/413 y cabeceras de seguridad).
+app.add_middleware(http_hardening.BodySizeLimitMiddleware)
+app.add_middleware(http_hardening.RateLimitMiddleware)
+app.add_middleware(http_hardening.SecurityHeadersMiddleware)
 
+_cors_origins, _cors_origin_regex = http_hardening.resolve_cors_config()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=list(set(origins)),
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$|^https://.*\.azurestaticapps\.net$|^https://.*\.vercel\.app$",
+    allow_origins=_cors_origins,
+    allow_origin_regex=_cors_origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
