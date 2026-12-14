@@ -287,7 +287,7 @@ body {
 .master-error { color: var(--danger, #b42318); padding: 10px; }
 .master-selected { list-style: none; padding: 0; margin: 0; }
 .master-scenario-editor { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 20px; }
-.master-dialog { max-width: min(520px, 90vw); background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+.master-dialog { position: fixed; inset: auto; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100vw - 28px)); max-height: 85dvh; margin: 0; overflow-y: auto; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
 .master-dialog::backdrop { background: rgba(0,0,0,.6); }
 .master-success { color: var(--success); padding: 10px; }
 .master-filters, .master-actions { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
@@ -1632,6 +1632,18 @@ table.wf th {
   font-weight: 700;
 }
 
+.calday[aria-current="date"],
+.calday.sel[aria-current="date"] {
+  background: color-mix(in srgb, #facc15 22%, var(--panel));
+  border-color: color-mix(in srgb, #eab308 35%, var(--panel));
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.calday[aria-current="date"]:hover {
+  background: color-mix(in srgb, #facc15 30%, var(--panel));
+}
+
 .calday:focus-visible,
 .progress-day-item .btn:focus-visible,
 .progress-recent-item .btn:focus-visible {
@@ -1677,6 +1689,8 @@ table.wf th {
 .progress-day-markers { display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 15px; margin-top: 3px; }
 .calday.sel .progress-dot { box-shadow: 0 0 0 1px #fff; }
 .calday.sel .progress-dot.scheduled { background: #fff; }
+.calday.sel[aria-current="date"] .progress-dot { box-shadow: none; }
+.calday.sel[aria-current="date"] .progress-dot.scheduled { background: var(--accent2); }
 
 .progress-day-panel,
 .progress-form {
@@ -1705,6 +1719,8 @@ table.wf th {
 .change-neutral { color: var(--muted); }
 .progress-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .progress-form { display: grid; gap: 10px; }
+.progress-schedule-dialog h3 { font-size: 17px; margin: 0; }
+.progress-schedule-dialog .progress-form { margin-top: 12px; }
 .progress-field { display: grid; gap: 5px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
 .progress-field input,
 .progress-field select {

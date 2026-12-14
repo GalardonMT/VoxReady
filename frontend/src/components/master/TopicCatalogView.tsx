@@ -5,6 +5,7 @@ import { useI18n } from '../../context/I18nContext';
 import { masterTopicLabels as labels, masterTopicService as service } from '../../services/masterTopicService';
 import type { LifecycleStatus, MasterTopicListItem } from '../../types/api';
 import { LoadingView } from '../common/LoadingView';
+import { Pagination } from '../common/Pagination';
 
 interface Props { onEdit: (topicId: string | null) => void }
 
@@ -19,6 +20,7 @@ export function TopicCatalogView({ onEdit }: Props) {
   const [pending, setPending] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<MasterTopicListItem | null>(null);
   const [revision, setRevision] = useState(0);
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     let active = true;
@@ -40,6 +42,9 @@ export function TopicCatalogView({ onEdit }: Props) {
   const activeTopics = topics.filter(topic => topic.status === 'active');
   const clients = new Set(activeTopics.flatMap(topic => topic.clients.map(client => client.id)));
   const visible = topics.filter(topic => filter === 'all' || topic.status === filter);
+  const totalPages = Math.max(1, Math.ceil(visible.length / 10));
+  const currentPage = Math.min(page, totalPages);
+  const pageTopics = visible.slice((currentPage - 1) * 10, currentPage * 10);
 
   if (loading && !hasLoaded) return <div className="canvas-content">
     <LoadingView title="Cargando catálogo de temas…" description="Buscando los temas y escenarios disponibles." />
@@ -56,14 +61,14 @@ export function TopicCatalogView({ onEdit }: Props) {
     </div>
     <div className="master-heading">
       <div className="master-pills">
-        {(['active', 'archived', 'all'] as const).map(status => <button type="button" className={`pill ${filter === status ? 'on' : ''}`} aria-pressed={filter === status} key={status} onClick={() => setFilter(status)}>{d[status]}</button>)}
+        {(['active', 'archived', 'all'] as const).map(status => <button type="button" className={`pill ${filter === status ? 'on' : ''}`} aria-pressed={filter === status} key={status} onClick={() => { setFilter(status); setPage(1); }}>{d[status]}</button>)}
       </div>
     </div>
     {error && <p role="alert" className="master-error">{error}</p>}
     {loading ? <LoadingView title="Cargando catálogo de temas…" description="Actualizando los temas y escenarios." /> : visible.length === 0 ? <p>{d.empty}</p> :
       <div className="card" style={{ overflowX: 'auto' }}><table className="master-table">
         <thead><tr>{[d.topic, d.parameters, d.bank, d.scenarios, d.actions].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
-        <tbody>{visible.map(topic => <tr key={topic.id}>
+        <tbody>{pageTopics.map(topic => <tr key={topic.id}>
           <td style={{ minWidth: 220 }}><strong>{topic.name}</strong> <span className="tagm">{labels.status[topic.status]}</span><p className="master-preview">{topic.context}</p></td>
           <td><span className="tagm">{labels.optics[topic.optics]}</span> <span className="tagm">{labels.audience[topic.audience]}</span></td>
           <td>{topic.questionCount}</td>
@@ -76,6 +81,8 @@ export function TopicCatalogView({ onEdit }: Props) {
           </div></td>
         </tr>)}</tbody>
       </table></div>}
+    {!loading && visible.length > 0 && <Pagination page={currentPage} totalPages={totalPages} totalItems={visible.length}
+      itemLabel="temas" onPageChange={setPage} />}
     {archiveTarget && <ArchiveDialog title={archiveTarget.name} message={d.confirmArchive} error={error}
       busy={pending !== null} cancel={d.cancel} confirm={d.archive}
       onCancel={() => setArchiveTarget(null)} onConfirm={() => void changeStatus(archiveTarget, 'archived')} />}

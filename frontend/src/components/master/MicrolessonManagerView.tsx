@@ -2,7 +2,7 @@
 
 import { useConfirm } from '../../context/ConfirmContext';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { ClientInfo, LifecycleStatus, Microlesson, MicrolessonAssignment, MicrolessonInput, MicrolessonScenario, MicrolessonSpokesperson } from '../../types/api';
 import { masterMicrolessonService } from '../../services/microlessonService';
 import { withClient } from '../../services/microlessonRules';
@@ -10,6 +10,7 @@ import { latestAssignmentIds } from '../../services/microlessonPresentation';
 import { ApiError, NetworkError } from '../../services/apiClient';
 import { LoadingView } from '../common/LoadingView';
 import { useDangerToast, useSuccessToast } from '../../context/ToastContext';
+import styles from './MicrolessonManagerView.module.css';
 
 const emptyForm: MicrolessonInput = {
   clientId: '', scenarioId: '', title: '', topicTag: '', durationMinutes: null,
@@ -43,6 +44,10 @@ export const MicrolessonManagerView: React.FC = () => {
   const [loadError, setLoadError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const editorTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!editing && !assigning) editorTrigger.current?.focus();
+  }, [editing, assigning]);
 
   const reload = async () => {
     setLoadState('loading'); setLoadError('');
@@ -81,7 +86,7 @@ export const MicrolessonManagerView: React.FC = () => {
   return <div className="canvas-content">
     <div className="master-heading">
       <div><h2>Gestión de microlecciones</h2><p className="legend">Contenido educativo por empresa y escenario. No forma parte de la evaluación.</p></div>
-      <button type="button" className="btn pri" disabled={editing !== null || loadState !== 'success' || clients.length === 0} onClick={() => { setEditing('new'); setAssigning(null); setError(''); }}>＋ Nueva microlección</button>
+      <button type="button" className="btn pri" disabled={editing !== null || loadState !== 'success' || clients.length === 0} onClick={event => { editorTrigger.current = event.currentTarget; setEditing('new'); setAssigning(null); setError(''); }}>＋ Nueva microlección</button>
     </div>
     {loadError && <div className="master-error" role="alert"><p>{loadError}</p><button type="button" className="btn ghost" onClick={() => void reload()}>Reintentar</button></div>}
     {error && <p role="alert" className="master-error">{error}</p>}
@@ -99,8 +104,8 @@ export const MicrolessonManagerView: React.FC = () => {
         <div className="master-table-wrap"><table className="master-table"><thead><tr><th>Cliente</th><th>Escenario</th><th>Título y tema</th><th>Duración</th><th>Video</th><th>Estado</th><th>Acciones</th></tr></thead>
           <tbody>{lessons.map(lesson => <tr key={lesson.id}><td>{lesson.clientName}</td><td>{lesson.scenarioTitle}</td><td><strong>{lesson.title}</strong>{lesson.topicTag && <div className="legend">{lesson.topicTag}</div>}</td>
             <td>{lesson.durationMinutes ? `${lesson.durationMinutes} min` : '—'}</td><td>{lesson.hasVideo ? '✓ Sí' : '—'}</td><td><span className="tagm">{lesson.status === 'active' ? 'Activa' : 'Archivada'}</span></td>
-            <td><div className="master-actions"><button type="button" className="btn ghost" disabled={!!busyId || !!editing} onClick={() => { setAssigning(null); setEditing(lesson); }}>Editar</button>
-              <button type="button" className="btn ghost" disabled={!!busyId || !!editing || lesson.status !== 'active'} onClick={() => { setEditing(null); setAssigning(lesson); }}>Asignar voceros</button>
+            <td><div className="master-actions"><button type="button" className="btn ghost" disabled={!!busyId || !!editing} onClick={event => { editorTrigger.current = event.currentTarget; setAssigning(null); setEditing(lesson); }}>Editar</button>
+              <button type="button" className="btn ghost" disabled={!!busyId || !!editing || lesson.status !== 'active'} onClick={event => { editorTrigger.current = event.currentTarget; setEditing(null); setAssigning(lesson); }}>Asignar voceros</button>
               <button type="button" className="btn ghost" disabled={!!busyId || !!editing} onClick={() => void changeStatus(lesson)}>{busyId === lesson.id ? 'Guardando…' : lesson.status === 'active' ? 'Archivar' : 'Reactivar'}</button></div></td>
           </tr>)}</tbody></table></div>}
     </section>
@@ -172,8 +177,9 @@ const MicrolessonAssignmentPanel: React.FC<{ lesson: Microlesson; onClose: () =>
     finally { setBusy(false); }
   };
 
-  return <section className="card microlesson-assignment-panel" aria-label={`Asignar ${lesson.title}`}>
-    <div className="master-heading"><div><h3>Asignar voceros</h3><p className="legend">{lesson.title} · {lesson.clientName}</p></div><button type="button" className="btn ghost" onClick={onClose}>Cerrar</button></div>
+  return <MicrolessonDialog titleId="microlesson-assignment-title" busy={busy} onClose={onClose}>
+    <section className={styles.editorForm} aria-label={`Asignar ${lesson.title}`}>
+    <div className="master-heading"><div><h3 id="microlesson-assignment-title">Asignar voceros</h3><p className="legend">{lesson.title} · {lesson.clientName}</p></div><button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Cerrar</button></div>
     {error && <div className="master-error" role="alert"><p>{error}</p><button type="button" className="btn" onClick={() => void reload()}>Reintentar</button></div>}
     {loading ? <LoadingView title="Cargando asignaciones…" description="Buscando los voceros y sus microlecciones asignadas." /> : <>
       <div className="microlesson-assignment-form">
@@ -192,7 +198,8 @@ const MicrolessonAssignmentPanel: React.FC<{ lesson: Microlesson; onClose: () =>
         {assignments.map(assignment => <AssignmentRow key={assignment.id} assignment={assignment} latest={latestIds.has(assignment.id)} busy={busy} onReorder={reorder} onRevoke={revoke} />)}
       </tbody></table></div>}
     </>}
-  </section>;
+    </section>
+  </MicrolessonDialog>;
 };
 
 const assignmentLabels: Record<MicrolessonAssignment['status'], string> = {
@@ -217,6 +224,29 @@ const AssignmentRow: React.FC<{
     <td>{canRevoke && <div className="master-actions">{active && <button type="button" className="btn ghost" disabled={busy || order === assignment.sortOrder} onClick={() => onReorder(assignment, order)}>Guardar orden</button>}<button type="button" className="btn ghost" disabled={busy} onClick={() => onRevoke(assignment)}>Archivar asignación</button></div>}</td>
   </tr>;
 };
+
+function MicrolessonDialog({ titleId, busy, onClose, children }: {
+  titleId: string; busy: boolean; onClose: () => void; children: React.ReactNode;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const htmlOverflow = document.documentElement.style.overflow;
+    const bodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+      document.documentElement.style.overflow = htmlOverflow;
+      document.body.style.overflow = bodyOverflow;
+    };
+  }, []);
+  return <dialog ref={dialogRef} className={styles.editorDialog} aria-labelledby={titleId} aria-busy={busy}
+    onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+    {children}
+  </dialog>;
+}
 
 const MicrolessonEditor: React.FC<{ clients: ClientInfo[]; existing?: Microlesson; onCancel: () => void; onSaved: (lesson: Microlesson) => void; }> = ({ clients, existing, onCancel, onSaved }) => {
   const notifyDanger = useDangerToast();
@@ -280,8 +310,9 @@ const MicrolessonEditor: React.FC<{ clients: ClientInfo[]; existing?: Microlesso
     finally { setBusy(false); }
   };
 
-  return <form className="card microlesson-editor" onSubmit={save}>
-    <div className="master-heading"><h3>{existing ? 'Editar microlección' : 'Crear microlección'}</h3><button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>Cerrar</button></div>
+  return <MicrolessonDialog titleId="microlesson-editor-title" busy={busy} onClose={onCancel}>
+    <form className={`microlesson-editor ${styles.editorForm}`} onSubmit={save}>
+    <div className="master-heading"><h3 id="microlesson-editor-title">{existing ? 'Editar microlección' : 'Crear microlección'}</h3><button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>Cerrar</button></div>
     {error && <p role="alert" className="master-error">{error}</p>}{uploadStatus && <p role="status" className="master-success">{uploadStatus}</p>}
     <fieldset className="master-fieldset" disabled={busy}>
       <h4>Identificación</h4><div className="microlesson-grid">
@@ -303,5 +334,6 @@ const MicrolessonEditor: React.FC<{ clients: ClientInfo[]; existing?: Microlesso
       <p className="legend">{file ? `Archivo seleccionado: ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)` : 'Formatos permitidos: MP4, WebM y MOV. Máximo 250 MB.'}</p>
       <div className="master-actions"><button type="button" className="btn" onClick={onCancel}>Cancelar</button><button type="submit" className="btn pri" disabled={busy}>{busy ? 'Guardando…' : 'Guardar microlección'}</button></div>
     </fieldset>
-  </form>;
+    </form>
+  </MicrolessonDialog>;
 };

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { BookOpen, UsersRound, ChartNoAxesCombined, ChevronDown, ClipboardCheck, Layers, LayoutDashboard, ListChecks, PencilLine, ShieldAlert, Target, type LucideIcon } from 'lucide-react';
+import { BookOpen, UsersRound, ChartNoAxesCombined, ChevronDown, ClipboardCheck, Layers, LayoutDashboard, ListChecks, ShieldAlert, Target, type LucideIcon } from 'lucide-react';
 import type { MasterScreen } from './MasterDashboard';
 import { useI18n } from '../../context/I18nContext';
 import styles from './MasterNavigation.module.css';
@@ -24,6 +24,7 @@ export function MasterNavigation({ activeScreen, labelingEnabled, onNavigate }: 
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const id = useId();
+  const navigationScreen = activeScreen === 'm5' ? 'm4' : activeScreen;
   const groups: { id: string; label: string; icon: LucideIcon; items: NavigationItem[] }[] = [
     {
       id: 'evaluation', label: 'Evaluación', icon: ClipboardCheck,
@@ -37,7 +38,6 @@ export function MasterNavigation({ activeScreen, labelingEnabled, onNavigate }: 
       id: 'content', label: 'Contenidos', icon: Layers,
       items: [
         { id: 'm4', label: t.masterTopics.catalog, description: 'Explora temas y escenarios', icon: BookOpen },
-        { id: 'm5', label: t.masterTopics.editor, description: 'Crea y ajusta contenidos', icon: PencilLine },
         { id: 'm6', label: 'Microlecciones', description: 'Gestiona contenidos de aprendizaje', icon: BookOpen },
       ],
     },
@@ -79,7 +79,7 @@ export function MasterNavigation({ activeScreen, labelingEnabled, onNavigate }: 
       {groups.map(group => {
         const Icon = group.icon;
         const open = openGroup === group.id;
-        const active = group.items.some(item => item.id === activeScreen);
+        const active = group.items.some(item => item.id === navigationScreen);
         return (
           <div key={group.id} className={styles.group}
             onPointerEnter={event => { if (event.pointerType === 'mouse') setOpenGroup(group.id); }}
@@ -101,7 +101,7 @@ export function MasterNavigation({ activeScreen, labelingEnabled, onNavigate }: 
                   const ItemIcon = item.icon;
                   return (
                     <li key={item.id}>
-                      <button type="button" className={styles.option} aria-current={activeScreen === item.id ? 'page' : undefined}
+                      <button type="button" className={styles.option} aria-current={navigationScreen === item.id ? 'page' : undefined}
                         onClick={() => {
                           rootRef.current?.querySelector<HTMLButtonElement>(`[data-trigger="${group.id}"]`)?.focus();
                           navigate(item.id);

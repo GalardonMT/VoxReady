@@ -1,0 +1,22 @@
+.intro, .help { color: var(--muted); font-size: 12px; line-height: 1.65; margin: 0 0 16px; }
+.section { margin: 0 0 12px; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); }
+.section > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; cursor: pointer; list-style: none; }
+.section > summary::-webkit-details-marker { display: none; }
+.section > summary > span { display: grid; gap: 5px; min-width: 0; }
+.section > summary strong { font-size: 14px; }
+.section > summary small { font-size: 11px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.section > summary::after { content: ''; flex-shrink: 0; width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); }
+.section[open] > summary::after { transform: rotate(225deg); }
+.section > summary:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border-radius: 10px; }
+.sectionBody { padding: 18px 20px; border-top: 1px solid var(--line); min-width: 0; }
+.scenarioForm { margin-bottom: 20px; }
+.review { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 0 0 16px; }
+.review dt { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+.review dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.questionReview { padding-left: 20px; display: grid; gap: 8px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .section > summary, .sectionBody { padding: 14px; }
+  .review { grid-template-columns: 1fr; }
+  .sectionBody :global(.master-question) { flex-wrap: wrap; }
+  .sectionBody :global(.master-question .field) { flex-basis: 100%; }
+}

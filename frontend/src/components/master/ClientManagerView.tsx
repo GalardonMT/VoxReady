@@ -2,7 +2,7 @@
 
 import { useConfirm } from '../../context/ConfirmContext';
 
-import React, { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EllipsisVertical, FilePenLine, KeyRound, PauseCircle, PlayCircle, ShieldCheck, Users, UserRoundCog } from 'lucide-react';
 import type { ClientInfo, ClientStatus, SpokespersonCandidate } from '../../types/api';
 import { ApiError } from '../../services/apiClient';
@@ -11,6 +11,7 @@ import { normalizeClient, validateClient } from '../../services/clientRules';
 import { ClientSpokespersonsView } from './ClientSpokespersonsView';
 import { ClientRetentionPolicyView } from './ClientRetentionPolicyView';
 import { LoadingView } from '../common/LoadingView';
+import { EditorDialog } from '../common/EditorDialog';
 import { PendingAccessView } from './PendingAccessView';
 import { useI18n } from '../../context/I18nContext';
 import { useDangerToast, useSuccessToast } from '../../context/ToastContext';
@@ -83,6 +84,7 @@ const SpokespersonSelector: React.FC<SelectorProps> = ({
 };
 
 export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initialSearch = '' }) => {
+  const dialogTrigger = useRef<HTMLElement | null>(null);
   const confirmAction = useConfirm();
   const { t } = useI18n();
   const notifySuccess = useSuccessToast();
@@ -121,6 +123,10 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
   const [manageSpokespersonIds, setManageSpokespersonIds] = useState<string[]>([]);
   const [manageSaving, setManageSaving] = useState(false);
   const [manageError, setManageError] = useState('');
+
+  useEffect(() => {
+    if (!showForm && !editingClient && !managedClient && !saving && !manageSaving) dialogTrigger.current?.focus();
+  }, [showForm, editingClient, managedClient, saving, manageSaving]);
 
   const load = useCallback(async () => {
     setLoading(true); setLoadError('');
@@ -263,10 +269,11 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
 
   return <div className="canvas-content">
     <div className="master-heading"><div><h2>Clientes</h2><p className="legend">Empresas registradas en VoxReady.</p></div>
-      <button type="button" className="btn pri" disabled={showForm || saving} onClick={openCreate}>＋ Nuevo cliente</button></div>
+      <button type="button" className="btn pri" disabled={showForm || saving} onClick={event => { dialogTrigger.current = event.currentTarget; openCreate(); }}>＋ Nuevo cliente</button></div>
 
-    {showForm && <form className="card client-editor" onSubmit={save} noValidate>
-      <div className="master-heading"><h3>Registrar cliente</h3></div>
+    {showForm && <EditorDialog titleId="client-create-title" busy={saving} onClose={cancel} returnFocus={dialogTrigger.current}>
+    <form className="card client-editor" onSubmit={save} noValidate>
+      <div className="master-heading"><h3 id="client-create-title">Registrar cliente</h3></div>
       {formError && <p className="master-error" role="alert">{formError}</p>}
       <fieldset className="master-fieldset" disabled={saving}>
         <div className="client-form-grid">
@@ -289,18 +296,20 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
         <div className="master-actions client-form-actions"><button type="button" className="btn" onClick={cancel}>Cancelar</button>
           <button type="submit" className="btn pri" disabled={saving}>{saving ? 'Guardando…' : 'Guardar'}</button></div>
       </fieldset>
-    </form>}
+    </form></EditorDialog>}
 
-    {editingClient && <form className="card client-editor" onSubmit={saveDescription}>
-      <h3>Editar descripción de {editingClient.name}</h3>
+    {editingClient && <EditorDialog titleId="client-description-title" busy={saving} onClose={() => { setEditingClient(null); setDescription(''); }} returnFocus={dialogTrigger.current}>
+    <form className="card client-editor" onSubmit={saveDescription}>
+      <h3 id="client-description-title">Editar descripción de {editingClient.name}</h3>
       {formError && <p className="master-error" role="alert">{formError}</p>}
       <label>Descripción (opcional)<textarea className="field" maxLength={2000} value={description} onChange={event => setDescription(event.target.value)} /></label>
       <div className="master-actions"><button type="button" className="btn" disabled={saving} onClick={() => { setEditingClient(null); setDescription(''); }}>Cancelar</button>
         <button className="btn pri" disabled={saving} type="submit">Guardar</button></div>
-    </form>}
+    </form></EditorDialog>}
 
-    {managedClient && <form className="card client-editor" onSubmit={saveManagement}>
-      <div className="master-heading"><div><h3>Gestionar voceros</h3><p className="legend">{managedClient.name}</p></div>
+    {managedClient && <EditorDialog titleId="client-manage-title" busy={manageSaving} onClose={() => setManagedClient(null)} returnFocus={dialogTrigger.current}>
+    <form className="card client-editor" onSubmit={saveManagement}>
+      <div className="master-heading"><div><h3 id="client-manage-title">Gestionar voceros</h3><p className="legend">{managedClient.name}</p></div>
         <button type="button" className="btn ghost" disabled={manageSaving} onClick={() => setManagedClient(null)}>Cerrar</button></div>
       {manageError && <p className="master-error" role="alert">{manageError}</p>}
       <fieldset className="master-fieldset" disabled={manageSaving}>
@@ -308,7 +317,7 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
         <div className="master-actions client-form-actions"><button type="button" className="btn" onClick={() => setManagedClient(null)}>Cancelar</button>
           <button type="submit" className="btn pri" disabled={manageSaving || manageCandidatesLoading}>{manageSaving ? 'Guardando…' : 'Guardar vínculos'}</button></div>
       </fieldset>
-    </form>}
+    </form></EditorDialog>}
 
     <section className="card" aria-labelledby="client-list-title"><div className="master-heading"><h3 id="client-list-title">Empresas</h3>
       <button type="button" className="btn ghost" disabled={loading} onClick={() => void load()}>{loading ? 'Actualizando…' : 'Actualizar'}</button></div>
@@ -319,11 +328,11 @@ export const ClientManagerView: React.FC<{ initialSearch?: string }> = ({ initia
             <td>{client.name}{client.description && <p className="legend">{client.description}</p>}
               {client.hasActiveAdmin !== true && <p className="legend" id={`client-activation-${client.id}`}>{activationHint} Prepáralo en «Accesos pendientes».</p>}</td><td><span className={`client-status ${client.status ?? 'active'}`}>{statusLabels[client.status ?? 'active']}</span></td>
             <td><details name="client-actions" className="client-menu" onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}><summary aria-label={`Acciones para ${client.name}`}><EllipsisVertical size={19} aria-hidden="true" /></summary><div className="client-menu-actions" onClick={event => { if ((event.target as HTMLElement).closest('button')) event.currentTarget.closest('details')?.removeAttribute('open'); }}>
-              <button type="button" onClick={() => { setShowForm(false); setManagedClient(null); setEditingClient(client); setDescription(client.description || ''); setFormError(''); }}><FilePenLine size={16} aria-hidden="true" />Editar descripción</button>
+              <button type="button" onClick={event => { dialogTrigger.current = event.currentTarget.closest('details')?.querySelector('summary') ?? null; setShowForm(false); setManagedClient(null); setEditingClient(client); setDescription(client.description || ''); setFormError(''); }}><FilePenLine size={16} aria-hidden="true" />Editar descripción</button>
               <button type="button" onClick={() => setAccessClient(client)}><KeyRound size={16} aria-hidden="true" />Accesos pendientes</button>
               <button type="button" onClick={() => { setShowForm(false); setManagedClient(null); setEditingClient(null); setRetentionClient(client); }}><ShieldCheck size={16} aria-hidden="true" />Política de retención</button>
               <button type="button" disabled={client.hasActiveAdmin !== true} aria-describedby={client.hasActiveAdmin !== true ? `client-activation-${client.id}` : undefined} onClick={() => openSpokespersons(client)}><Users size={16} aria-hidden="true" />{t.clientSpokespersons.view}</button>
-              <button type="button" disabled={manageSaving || client.hasActiveAdmin !== true} aria-describedby={client.hasActiveAdmin !== true ? `client-activation-${client.id}` : undefined} onClick={() => openManagement(client)}><UserRoundCog size={16} aria-hidden="true" />Gestionar voceros</button>
+              <button type="button" disabled={manageSaving || client.hasActiveAdmin !== true} aria-describedby={client.hasActiveAdmin !== true ? `client-activation-${client.id}` : undefined} onClick={event => { dialogTrigger.current = event.currentTarget.closest('details')?.querySelector('summary') ?? null; openManagement(client); }}><UserRoundCog size={16} aria-hidden="true" />Gestionar voceros</button>
               <button type="button" className={client.status === 'suspended' ? '' : 'client-menu-danger'} disabled={changingStatus} onClick={() => void changeStatus(client)}>{client.status === 'suspended' ? <PlayCircle size={16} aria-hidden="true" /> : <PauseCircle size={16} aria-hidden="true" />}{client.status === 'suspended' ? 'Reactivar' : 'Suspender'}</button>
             </div></details></td>
           </tr>)}</tbody></table></div>}

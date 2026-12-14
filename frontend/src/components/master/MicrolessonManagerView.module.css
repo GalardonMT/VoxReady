@@ -1,0 +1,4 @@
+.editorDialog { position: fixed; inset: auto; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(900px, calc(100vw - 28px)); max-height: 85dvh; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: 0 20px 60px rgb(10 24 39 / 20%); }
+.editorDialog::backdrop { background: rgb(10 24 39 / 58%); }
+.editorDialog .editorForm { padding: 24px; margin: 0; }
+@media (max-width: 700px) { .editorDialog .editorForm { padding: 16px; } }

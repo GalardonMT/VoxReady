@@ -14,8 +14,8 @@ const compiled = ts.transpileModule(`${source}\nexport { SpokespersonContent };`
 
 // Exercise the actual page's header callbacks with controlled practice state.
 // Media capture and backend calls belong to child views and are not mounted here.
-function page(screen = 'u4', pendingNav = null, practiceEntry = null, actor = {}) {
-  const values = [screen, '', 'u1', practiceEntry, 'session', 'scenario', pendingNav, null];
+function page(screen = 'u4', pendingNav = null, practiceEntry = null, actor = {}, reportReturnScreen = 'u6') {
+  const values = [screen, '', 'u1', practiceEntry, 'session', 'scenario', pendingNav, null, reportReturnScreen];
   const changes = new Map();
   let stateIndex = 0;
   const routes = [];
@@ -141,4 +141,17 @@ test('outside an active practice the header navigates and logs out directly', ()
   assert.equal(p.logouts(), 1);
   assert.deepEqual(p.routes, ['/login']);
   assert.equal(p.changes.has(6), false);
+});
+
+test('full Visum report returns to the view that opened it', () => {
+  const history = page('u7');
+  history.view('ProgressView').onNavigate('u8', 'history-session');
+  assert.equal(history.changes.get(8), 'u7');
+  assert.equal(history.changes.get(4), 'history-session');
+  assert.equal(page('u8', null, null, {}, history.changes.get(8)).view('FullVisumReportView').returnScreen, 'u7');
+
+  const completed = page('u6');
+  completed.view('CoachReportView').onNavigate('u8', 'completed-session');
+  assert.equal(completed.changes.get(8), 'u6');
+  assert.equal(page('u8', null, null, {}, completed.changes.get(8)).view('FullVisumReportView').returnScreen, 'u6');
 });
