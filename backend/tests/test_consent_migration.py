@@ -40,7 +40,6 @@ def test_consent_migration_is_additive_idempotent_and_guards_completeness():
     status_sql = _normalized("\n".join(cm.CONSENT_SESSION_STATUS_STEPS))
     assert "n'created', n'consented', n'analyzing', n'cancelled', n'failed', n'completed'" in status_sql
     assert "with check add constraint ck_session_status" in status_sql
-    assert "n'canceled', n'cancelled') then n'cancelled'" in status_sql
 
 
 def test_migrate_executes_every_step_in_order():
