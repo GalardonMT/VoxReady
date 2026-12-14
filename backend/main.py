@@ -720,14 +720,6 @@ def get_session(session_id: str, user: dict = Depends(verify_token)):
         }
     }
 
-@app.post("/sessions/{session_id}/cancel")
-@app.post("/v1/sessions/{session_id}/cancel")
-@app.post("/api/sessions/{session_id}/cancel")
-@app.post("/v1/api/sessions/{session_id}/cancel")
-def cancel_session(session_id: str, user: dict = Depends(verify_token)):
-    return spokesperson_store.cancel_session(SQL_CONN_STR, user, session_id)
-
-
 @app.post("/sessions/{session_id}/consent")
 @app.post("/v1/sessions/{session_id}/consent")
 @app.post("/api/sessions/{session_id}/consent")
