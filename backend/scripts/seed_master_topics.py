@@ -14,7 +14,8 @@ import sys
 import uuid
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-DEMO_CLIENT_ID = "7D8C0575-196C-40D1-AD7C-08AA2843B4C3"
+sys.path.insert(0, str(SCRIPT_DIR.parent))
+DEMO_CLIENT_ID = "7d8c0575-196c-40d1-ad7c-08aa2843b4c3"
 SEED_NAMESPACE = uuid.UUID("f126b3bf-f626-47cd-9990-ae2b533c32eb")
 
 SCENARIO_QUESTION_DDL = """
@@ -102,7 +103,8 @@ def connect():
     if "ENCRYPT=" not in connection_string.upper():
         connection_string += ";Encrypt=yes;TrustServerCertificate=no;"
     try:
-        return pyodbc.connect(connection_string, timeout=30, autocommit=False)
+        import sql_ids
+        return sql_ids.connect_sql(connection_string, timeout=30, autocommit=False)
     except pyodbc.Error as error:
         # Los mensajes del driver pueden contener información de conexión.
         state = str(error.args[0]) if error.args else "desconocido"

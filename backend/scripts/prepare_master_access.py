@@ -4,7 +4,9 @@ import os
 from pathlib import Path
 import sys
 
-import pyodbc
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import sql_ids
 
 
 def verify(cursor):
@@ -40,9 +42,7 @@ def main():
     value = os.environ.get('SQL_CONNECTION_STRING', '')
     if not value:
         raise ValueError('Falta SQL_CONNECTION_STRING.')
-    if 'DRIVER=' not in value.upper():
-        value = 'DRIVER={ODBC Driver 18 for SQL Server};' + value
-    connection = pyodbc.connect(value, timeout=15, autocommit=False)
+    connection = sql_ids.connect_sql(value, timeout=15, autocommit=False)
     connection.timeout = 15
     try:
         cursor = connection.cursor()

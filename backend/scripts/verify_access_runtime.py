@@ -9,6 +9,7 @@ from urllib.request import urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pyodbc
+import sql_ids
 from entra_access import Policy, enabled
 
 
@@ -92,9 +93,7 @@ def main():
         conn_str = os.environ.get('SQL_CONNECTION_STRING', '')
         if not conn_str:
             raise VerificationError('Falta la conexion SQL de la API.')
-        if 'DRIVER=' not in conn_str.upper():
-            conn_str = 'DRIVER={ODBC Driver 18 for SQL Server};' + conn_str
-        connection = pyodbc.connect(conn_str, timeout=15, autocommit=False)
+        connection = sql_ids.connect_sql(conn_str, timeout=15, autocommit=False)
         connection.timeout = 15
         stage = 'sql_metadata'
         verify_schema(connection.cursor())

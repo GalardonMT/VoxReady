@@ -8,6 +8,11 @@ from typing import Callable, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
+try:
+    from sql_ids import canonical_identifier
+except ImportError:
+    from backend.sql_ids import canonical_identifier
+
 from . import store
 from .audio_background import schedule_turn_audio_background
 from .config import InterviewLiveSettings, get_settings
@@ -71,13 +76,14 @@ def create_interview_live_router(
         if not sql_conn_str:
             raise HTTPException(status_code=503, detail="Azure SQL no está configurado.")
 
+        session_id = canonical_identifier(session_id)
         settings = settings_getter()
 
         # 1. Validar propiedad y estado activo de la sesión
         access = await asyncio.to_thread(
             require_session_access_fn, sql_conn_str, user, session_id
         )
-        internal_session_id = str(access["id"])
+        internal_session_id = canonical_identifier(access["id"])
         session_status = str(access.get("status") or "").lower()
         if session_status != "consented":
             raise HTTPException(
@@ -305,10 +311,11 @@ def create_interview_live_router(
         if not sql_conn_str:
             raise HTTPException(status_code=503, detail="Azure SQL no está configurado.")
 
+        session_id = canonical_identifier(session_id)
         access = await asyncio.to_thread(
             require_session_access_fn, sql_conn_str, user, session_id, read_only=True
         )
-        internal_session_id = str(access["id"])
+        internal_session_id = canonical_identifier(access["id"])
         rows = await asyncio.to_thread(
             store.list_session_turns, sql_conn_str, internal_session_id
         )

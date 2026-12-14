@@ -7,6 +7,11 @@ import re
 
 import pyodbc
 
+try:
+    from sql_ids import connect_sql
+except ImportError:
+    from backend.sql_ids import connect_sql
+
 logger = logging.getLogger("interview_live.migration")
 
 SESSION_TURN_DDL = """
@@ -119,7 +124,7 @@ def ensure_session_turn_schema(conn_str: str) -> None:
     if not conn_str:
         raise ValueError("SQL connection string is required for migration.")
     normalized = normalize_sql_conn_str(conn_str)
-    with pyodbc.connect(normalized, timeout=20) as conn:
+    with connect_sql(normalized, timeout=20) as conn:
         cur = conn.cursor()
         cur.execute(SESSION_TURN_DDL)
         conn.commit()

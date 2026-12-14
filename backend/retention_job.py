@@ -13,6 +13,7 @@ import os
 from typing import Optional
 
 import retention_store
+import sql_ids
 
 logger = logging.getLogger("voxready.retention_job")
 
@@ -68,12 +69,9 @@ def _candidate_session_blob_paths(
     recording_blob_path: Optional[str],
 ) -> list[str]:
     paths: list[str] = []
-    public_id = str(external_session_id or internal_session_id).strip()
     for raw_id in (
-        public_id,
-        public_id.lower() if public_id else "",
-        str(internal_session_id or "").strip(),
-        str(internal_session_id or "").strip().lower(),
+        sql_ids.canonical_identifier(external_session_id),
+        sql_ids.canonical_identifier(internal_session_id),
     ):
         if raw_id:
             candidate = f"recordings/{raw_id}.webm"
@@ -249,12 +247,12 @@ def run_retention_sweep(
         )
 
     if connection_factory is None:
-        import pyodbc
+        import sql_ids
 
         conn_str = sql_connection_string
         if "timeout=" not in conn_str.lower():
             conn_str = conn_str.rstrip(";") + ";Connection Timeout=30;"
-        conn = pyodbc.connect(conn_str, autocommit=False)
+        conn = sql_ids.connect_sql(conn_str, timeout=30, autocommit=False)
     else:
         conn = connection_factory()
 
