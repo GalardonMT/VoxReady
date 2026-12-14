@@ -210,6 +210,26 @@ def create_session(connection_string, claims, scenario_id, language, idempotency
         return response
 
 
+def cancel_session(connection_string, claims, session_id):
+    with store.database(connection_string) as cursor:
+        profile = store.resolve_user(cursor, claims)
+        if profile['role'] != 'spokesperson':
+            raise HTTPException(403, 'Rol no autorizado para cancelar sesiones.')
+        session = owned_session(cursor, profile, session_id)
+        if session[2] == 'canceled':
+            return {'sessionId': session[3] or str(session[0]), 'status': 'canceled'}
+        if session[2] not in ('created', 'consented'):
+            raise HTTPException(409, 'La sesión ya no se puede cancelar.')
+        cursor.execute("""UPDATE dbo.session
+                          SET status='canceled', updated_at=SYSUTCDATETIME()
+                          WHERE id=? AND user_id=? AND client_id=? AND is_deleted=0
+                            AND status IN ('created','consented')""",
+                       session[0], profile['id'], profile['client_id'])
+        if cursor.rowcount != 1:
+            raise HTTPException(409, 'La sesión cambió de estado. Actualiza la página.')
+        return {'sessionId': session[3] or str(session[0]), 'status': 'canceled'}
+
+
 def get_session(connection_string, claims, session_id):
     with store.database(connection_string) as cursor:
         profile = store.resolve_user(cursor, claims)

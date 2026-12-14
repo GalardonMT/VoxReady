@@ -90,5 +90,10 @@ export const sessionFlowService = {
       method: 'POST',
       body: JSON.stringify({ acceptRecording: true, acknowledgeDeletion: true, policyVersion })
     });
+  },
+  cancelSession(id: string) {
+    return apiFetch<{ sessionId: string; status: 'canceled' }>(`/sessions/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST'
+    });
   }
 };

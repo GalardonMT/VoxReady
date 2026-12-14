@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { HomePracticeView, VoceroScreen } from '../../../components/spokesperson/HomePracticeView';
 import { ScenarioCatalog } from '../../../components/spokesperson/ScenarioCatalog';
@@ -15,7 +15,8 @@ import { PrivacyDataView } from '../../../components/spokesperson/PrivacyDataVie
 import { CancelExerciseModal } from '../../../components/spokesperson/CancelExerciseModal';
 import { useAuth } from '../../../context/AuthContext';
 import { ProtectedRoute } from '../../../components/auth/ProtectedRoute';
-import type { SessionSetup } from '../../../services/sessionFlowService';
+import { sessionFlowService, type SessionSetup } from '../../../services/sessionFlowService';
+import { useToast } from '../../../context/ToastContext';
 import { BookOpen, ChartNoAxesCombined, ClipboardList, House, Shield } from 'lucide-react';
 import { PlatformHeader } from '../../../components/common/PlatformHeader';
 import { SectionNavigation, type SectionNavigationItem } from '../../../components/common/SectionNavigation';
@@ -32,6 +33,8 @@ export default function SpokespersonPage() {
 function SpokespersonContent() {
   const router = useRouter();
   const { user, logout } = useAuth();
+  const showToast = useToast();
+  const cancelPending = useRef(false);
 
   const [voceroScreen, setVoceroScreen] = useState<VoceroScreen>('u1');
   const [selectedLesson, setSelectedLesson] = useState<string>('');
@@ -86,9 +89,35 @@ function SpokespersonContent() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Interceptar navegación desde cabecera si hay ejercitación activa (u4)
+  const cancelCurrentSession = async (): Promise<boolean> => {
+    if (cancelPending.current) return false;
+    const sessionId = activeSession?.sessionId;
+    if (!sessionId) {
+      showToast('No se encontró la sesión que se quiere cancelar.', 'error');
+      return false;
+    }
+    cancelPending.current = true;
+    try {
+      await sessionFlowService.cancelSession(sessionId);
+      setSelectedSession(null);
+      return true;
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : 'No se pudo cancelar la sesión.', 'error');
+      return false;
+    } finally {
+      cancelPending.current = false;
+    }
+  };
+
+  const handleCancelPractice = async (): Promise<boolean> => {
+    if (!(await cancelCurrentSession())) return false;
+    handleVoceroNavigate('u2');
+    return true;
+  };
+
+  // Interceptar navegación desde cabecera mientras exista una sesión abierta.
   const handleHeaderNavigate = (screen: VoceroScreen, extra?: string) => {
-    if (voceroScreen === 'u4') {
+    if (voceroScreen === 'u3' || voceroScreen === 'u4') {
       setPendingNav({ type: 'screen', screen, extra });
       return;
     }
@@ -96,7 +125,7 @@ function SpokespersonContent() {
   };
 
   const handleHeaderLogout = () => {
-    if (voceroScreen === 'u4') {
+    if (voceroScreen === 'u3' || voceroScreen === 'u4') {
       setPendingNav({ type: 'logout' });
       return;
     }
@@ -104,11 +133,11 @@ function SpokespersonContent() {
     router.push('/login');
   };
 
-  // Confirmar cancelación por navegación: descartar sesión sin mandar nada a la BD y continuar
-  const handleConfirmPendingNav = () => {
+  // Registrar la cancelación antes de abandonar la pantalla.
+  const handleConfirmPendingNav = async () => {
     const nav = pendingNav;
+    if (!nav || !(await cancelCurrentSession())) return;
     setPendingNav(null);
-    setSelectedSession(null); // Descartar sesión activa (no se guarda nada)
 
     if (nav?.type === 'logout') {
       logout();
@@ -160,10 +189,7 @@ function SpokespersonContent() {
           <TechConsentView
             setup={activeSession ?? undefined}
             onNavigate={handleVoceroNavigate}
-            onCancel={() => {
-              setSelectedSession(null);
-              handleVoceroNavigate('u2');
-            }}
+            onCancel={handleCancelPractice}
             onBegin={() => {
               if (activeSession) {
                 setSelectedSession({
@@ -183,10 +209,7 @@ function SpokespersonContent() {
             scenarioId={activeScenarioId}
             setup={activeSession ?? undefined}
             onSessionComplete={(sId) => setActiveSessionId(sId)}
-            onCancel={() => {
-              setSelectedSession(null);
-              handleVoceroNavigate('u2');
-            }}
+            onCancel={handleCancelPractice}
           />
         )}
         {voceroScreen === 'u5' && (
@@ -233,6 +256,8 @@ function SpokespersonContent() {
       <CancelExerciseModal
         isOpen={pendingNav !== null}
         reason="nav_leave"
+        title={voceroScreen === 'u3' ? '¿Salir y cancelar la práctica?' : undefined}
+        description={voceroScreen === 'u3' ? 'La sesión ya fue creada. Si sales ahora, quedará registrada como cancelada.' : undefined}
         onContinue={() => setPendingNav(null)}
         onConfirmCancel={handleConfirmPendingNav}
       />

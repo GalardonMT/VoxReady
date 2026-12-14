@@ -10,7 +10,7 @@ interface TechConsentViewProps {
   onNavigate?: (screen: VoceroScreen) => void;
   setup?: SessionSetup;
   onBegin?: () => void;
-  onCancel?: () => void;
+  onCancel?: () => Promise<boolean>;
 }
 
 export const TechConsentView: React.FC<TechConsentViewProps> = ({
@@ -66,6 +66,7 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
   const defaultPolicy = { version: '1.0', keep: 'full_recording' as const, termDays: 30 };
   const [policy, setPolicy] = useState(setup?.retentionPolicy || defaultPolicy);
   const [submitting, setSubmitting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [consentError, setConsentError] = useState('');
   const lifetime = useRef({ active: false });
   const consentPending = useRef(false);
@@ -452,10 +453,11 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
     }
   };
 
-  const handleCancel = () => {
-    lifetime.current.active = false;
+  const handleCancel = async () => {
+    if (cancelling || submitting) return;
     if (onCancel) {
-      onCancel();
+      setCancelling(true);
+      if (!(await onCancel())) setCancelling(false);
     } else if (onNavigate) {
       onNavigate('u2');
     }
@@ -905,9 +907,9 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
           >
             <button
               type="button"
-              className={`btn pri ${!isEnabled ? 'disabled' : ''}`}
+              className={`btn pri ${!isEnabled || cancelling ? 'disabled' : ''}`}
               onClick={handleBegin}
-              disabled={!isEnabled}
+              disabled={!isEnabled || cancelling}
             >
               {submitting ? 'Registrando consentimiento…' : `${d.beginBtn} →`}
             </button>
@@ -915,6 +917,7 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
               type="button"
               className="btn ghost"
               onClick={handleCancel}
+              disabled={submitting || cancelling}
             >
               {d.cancel}
             </button>
