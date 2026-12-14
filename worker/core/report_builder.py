@@ -5,6 +5,11 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 
 try:
+    from core.body_scoring import personal_expression, personal_empathy, calculate_personal_scores, observed_score
+except ImportError:
+    from worker.core.body_scoring import personal_expression, personal_empathy, calculate_personal_scores, observed_score
+
+try:
     from config.scoring_rules import (
         WEIGHT_EXPRESSION,
         WEIGHT_VOICE,
@@ -126,6 +131,8 @@ def evaluate_metric_bands(
 
     # vision.eye_contact
     eye = metrics_summary.get("eye_contact_pct") or metrics_summary.get("eyeContactPct") or metrics_summary.get("contacto_visual_pct")
+    if "body_continuity" in metrics_summary:
+        eye = observed_score(metrics_summary.get("eye_contact_pct"))
     if eye is not None:
         th = cfg.get_metric("vision.eye_contact")
         e_val = float(eye)
@@ -138,6 +145,8 @@ def evaluate_metric_bands(
 
     # vision.posture
     posture = metrics_summary.get("shoulder_stability_score") or metrics_summary.get("shoulderStabilityScore")
+    if "body_continuity" in metrics_summary:
+        posture = None  # The legacy posture band is unrelated to the personal continuity score.
     if posture is not None:
         th = cfg.get_metric("vision.posture")
         p_val = float(posture)
@@ -150,6 +159,8 @@ def evaluate_metric_bands(
 
     # vision.sway_tolerance
     sway = metrics_summary.get("body_sway_std") or metrics_summary.get("bodySwayStd")
+    if "body_continuity" in metrics_summary:
+        sway = None
     if sway is not None:
         th = cfg.get_metric("vision.sway_tolerance")
         s_val = float(sway)
@@ -214,7 +225,8 @@ def compute_governance_metrics(
     pipeline_confidence = round((vision_validity_pct + asr_confidence_pct) / 2.0, 1)
 
     # 4. Disparidad inter-canal (máximo menos mínimo de las 4 áreas)
-    vals = [float(v) for v in area_scores.values()] if area_scores else [0.0]
+    vals = [float(v) for v in area_scores.values() if observed_score(v) is not None] if area_scores else []
+    vals = vals or [0.0]
     disparity_delta = round(max(vals) - min(vals), 1)
 
     # 5. Lectura de umbrales de Gobernanza desde DynamicRubricConfig
@@ -236,7 +248,7 @@ def compute_governance_metrics(
     detailed_triggers = []
     if pipeline_confidence < conf_warning_low:
         detailed_triggers.append("low_confidence")
-    if borderline_min <= overall_score <= borderline_max:
+    if overall_score is not None and borderline_min <= overall_score <= borderline_max:
         detailed_triggers.append("borderline_score")
     if disparity_delta >= disparity_audit_at:
         detailed_triggers.append("inter_channel_disparity")
@@ -297,6 +309,8 @@ def calculate_expression_area_score(vision_summary: dict) -> dict:
     - Estabilidad corporal y postura: 30%
     - Gesticulación (visibilidad y actividad de manos): 30%
     """
+    if "body_continuity" in vision_summary:
+        return personal_expression(vision_summary)
     eye_pct = float(vision_summary.get("eye_contact_pct", vision_summary.get("contacto_visual_porcentaje", 0.0)))
     shoulder_score = float(vision_summary.get("shoulder_stability_score", vision_summary.get("posture_stability_score", 100.0)))
     sway_std = float(vision_summary.get("body_sway_std", 0.0))
@@ -343,6 +357,29 @@ def compute_turn_vision_metrics(
     """
     if not isinstance(vision_metrics, dict) or not turns or adaptive_fps <= 0:
         return {}
+
+    personal = vision_metrics.get("body_continuity") or (vision_metrics.get("summary") or {}).get("body_continuity")
+    if personal is not None:
+        windows = personal.get("turns", {})
+        details = vision_metrics.get("frame_details") or []
+        result = {}
+        for position, turn in enumerate(turns, start=1):
+            index = int(turn.get("turnIndex") or turn.get("turn_index") or position)
+            body = windows.get(str(index), {})
+            start = turn.get("startOffsetMs", turn.get("start_offset_ms"))
+            end = turn.get("endOffsetMs", turn.get("end_offset_ms"))
+            matched = [frame for frame in details if isinstance(frame, dict)
+                       and type(frame.get("timestampMs")) in (int, float)
+                       and start is not None and end is not None and start <= frame["timestampMs"] < end]
+            faces = [frame for frame in matched if frame.get("face_detected") is True]
+            poses = [frame for frame in matched if frame.get("pose_detected") is True]
+            result[index] = {
+                "eyeContactPct": round(sum(bool(frame.get("eye_contact")) for frame in faces) / len(faces) * 100, 1) if faces else None,
+                "handsVisiblePct": round(sum(bool(frame.get("hands_visible")) for frame in poses) / len(poses) * 100, 1) if poses else None,
+                "shoulderStabilityScore": observed_score(body.get("bodyScore")),
+                "bodyContinuity": body, "framesAnalyzed": len(matched),
+            }
+        return result
 
     frame_details = vision_metrics.get("frame_details")
     if not isinstance(frame_details, list) or not frame_details:
@@ -447,10 +484,11 @@ class ReportBuilder:
         # 1. Extracción de scores parciales
         # Visión: contacto visual, postura y gesticulación (VISUM)
         vision_summary = vision_result.get("summary") or vision_result.get("visum_summary") or vision_result
-        contacto_pct = float(vision_summary.get("eye_contact_pct", vision_result.get("contacto_visual_porcentaje", 0.0)))
-        postura_score = float(vision_summary.get("shoulder_stability_score", vision_result.get("posture_stability_score", 100.0)))
+        personal = "body_continuity" in vision_summary
+        contacto_pct = observed_score(vision_summary.get("eye_contact_pct")) if personal else float(vision_summary.get("eye_contact_pct", vision_result.get("contacto_visual_porcentaje", 0.0)))
+        postura_score = observed_score((vision_summary["body_continuity"].get("global") or {}).get("bodyScore")) if personal else float(vision_summary.get("shoulder_stability_score", vision_result.get("posture_stability_score", 100.0)))
 
-        if any(k in vision_summary for k in ["hands_visible_pct", "body_sway_std", "shoulder_stability_score"]):
+        if personal or any(k in vision_summary for k in ["hands_visible_pct", "body_sway_std", "shoulder_stability_score"]):
             expression_eval = calculate_expression_area_score(vision_summary)
             score_visual = expression_eval["score"]
         else:
@@ -487,7 +525,7 @@ class ReportBuilder:
         # Empatía balanceada: 60% verbal (reconocimiento del afectado) + 40% no verbal (contacto visual y postura)
         rec_afectados = llm_result.get("reconocimiento_afectados") or {}
         victim_level = rec_afectados.get("nivel", 3) if isinstance(rec_afectados, dict) else 3
-        score_empatia = compute_empathy_score(score_visual, victim_level)
+        score_empatia = personal_empathy(score_visual, rec_afectados.get("nivel"))["score"] if personal else compute_empathy_score(score_visual, victim_level)
 
         # 2. Score Global Compuesto de la Sesión (4 Ejes Oficiales)
         w_expr = cfg.area_weights.get("expression", WEIGHT_EXPRESSION)
@@ -495,7 +533,8 @@ class ReportBuilder:
         w_coherence = cfg.area_weights.get("coherence", WEIGHT_COHERENCE)
         w_empathy = cfg.area_weights.get("empathy", WEIGHT_EMPATHY)
 
-        score_global = round(
+        personal_scores = calculate_personal_scores(vision_summary, score_verbal, score_estrategico, rec_afectados.get("nivel"), cfg.area_weights) if personal else None
+        score_global = personal_scores["global"] if personal else round(
             (score_visual * w_expr) +
             (score_verbal * w_voice) +
             (score_estrategico * w_coherence) +
@@ -585,6 +624,12 @@ class ReportBuilder:
             "governance": gov_metrics,
         }
 
+        if personal:
+            report["metricas_vision"]["body_continuity"] = vision_summary["body_continuity"]
+            report["metricas_vision"]["body_sway_std"] = None
+            report["metricas_vision"]["shoulder_stability_score"] = postura_score
+            report["metricas_vision"]["visual_availability"] = vision_summary.get("visual_availability", {})
+            report["scoreAvailability"] = personal_scores
         return report
 
 
@@ -619,7 +664,7 @@ def sanitize_report_json(
     if area_scores is None:
         area_scores = p_global.get("areas", {})
     if overall_score is None:
-        overall_score = p_global.get("score_general", 0)
+        overall_score = p_global.get("score_general")
     if recording_url is None:
         recording_url = cr.get("recording_url", "")
     if processed_at is None:
@@ -678,20 +723,31 @@ def sanitize_report_json(
 
     # 2. Normalizar Métricas de Visión
     v_summary = vision_metrics.get("summary") or vision_metrics.get("visum_summary") or vision_metrics
-    eye_pct = float(v_summary.get("eye_contact_pct", vision_metrics.get("contacto_visual_porcentaje", 0.0)))
-    shoulder_score = float(v_summary.get("shoulder_stability_score", vision_metrics.get("posture_stability_score", vision_metrics.get("average_posture_score", 100.0))))
-    sway_std = float(v_summary.get("body_sway_std", 0.0))
-    hands_vis = float(v_summary.get("hands_visible_pct", 0.0))
+    personal = "body_continuity" in v_summary
+    if personal:
+        expression = personal_expression(v_summary)
+        eye_pct = expression["metrics"]["contacto_visual_pct"]
+        shoulder_score = expression["metrics"]["estabilidad_postural"]
+        sway_std = None
+        hands_vis = expression["metrics"]["manos_visibles_pct"]
+    else:
+        eye_pct = float(v_summary.get("eye_contact_pct", vision_metrics.get("contacto_visual_porcentaje", 0.0)))
+        shoulder_score = float(v_summary.get("shoulder_stability_score", vision_metrics.get("posture_stability_score", vision_metrics.get("average_posture_score", 100.0))))
+        sway_std = float(v_summary.get("body_sway_std", 0.0))
+        hands_vis = float(v_summary.get("hands_visible_pct", 0.0))
     frames_count = int(v_summary.get("total_frames_analyzed", vision_metrics.get("total_frames_analizados", vision_metrics.get("frames_validos", 0))))
 
     clean_vision = {
-        "eyeContactPct": round(eye_pct, 2),
-        "shoulderStabilityScore": round(shoulder_score, 2),
-        "bodySwayStd": round(sway_std, 4),
-        "handsVisiblePct": round(hands_vis, 2),
+        "eyeContactPct": round(eye_pct, 2) if eye_pct is not None else None,
+        "shoulderStabilityScore": round(shoulder_score, 2) if shoulder_score is not None else None,
+        "bodySwayStd": round(sway_std, 4) if sway_std is not None else None,
+        "handsVisiblePct": round(hands_vis, 2) if hands_vis is not None else None,
         "totalFramesAnalyzed": frames_count,
         "frames_analyzed": frames_count
     }
+    if personal:
+        clean_vision["bodyContinuity"] = v_summary["body_continuity"]
+        clean_vision["expressionAvailability"] = {key: expression[key] for key in ("status", "weights")}
 
     # 3. Normalizar Métricas Acústicas
     clean_audio = {
@@ -778,11 +834,11 @@ def sanitize_report_json(
         if not has_red_line_mention:
             improvements.insert(0, alerta_lr)
 
-    score_exp = float(area_scores.get("expression", area_scores.get("expresion", 0.0)))
-    score_v = float(area_scores.get("voice", area_scores.get("voz", 0.0)))
-    score_c = float(area_scores.get("coherence", area_scores.get("coherencia", area_scores.get("contenido", 0.0))))
-    score_e = float(area_scores.get("empathy", area_scores.get("empatia", 0.0)))
-    score_glob = float(overall_score if overall_score is not None else 0.0)
+    score_exp = observed_score(area_scores.get("expression", area_scores.get("expresion"))) if personal else float(area_scores.get("expression", area_scores.get("expresion", 0.0)))
+    score_v = observed_score(area_scores.get("voice", area_scores.get("voz"))) if personal else float(area_scores.get("voice", area_scores.get("voz", 0.0)))
+    score_c = observed_score(area_scores.get("coherence", area_scores.get("coherencia", area_scores.get("contenido")))) if personal else float(area_scores.get("coherence", area_scores.get("coherencia", area_scores.get("contenido", 0.0))))
+    score_e = observed_score(area_scores.get("empathy", area_scores.get("empatia"))) if personal else float(area_scores.get("empathy", area_scores.get("empatia", 0.0)))
+    score_glob = observed_score(overall_score) if personal else float(overall_score if overall_score is not None else 0.0)
 
     return {
         "sessionId": session_id,

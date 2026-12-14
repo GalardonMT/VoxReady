@@ -25,6 +25,24 @@
   --danger: #c0392b;
 }
 
+:root:not([data-theme="dark"]) .body-report {
+  --muted: #52606d;
+  --accent2: #a94414;
+  --report-green: #087755;
+  --report-amber: #985000;
+  --report-red: #b4232c;
+  --report-indigo: #4338a6;
+  --report-accent-text: #a94414;
+}
+:root[data-theme="dark"] .body-report {
+  --accent2: #a94414;
+  --report-green: #71e0b1;
+  --report-amber: #ffd17d;
+  --report-red: #ff8f96;
+  --report-indigo: #bec1ff;
+  --report-accent-text: #f5965d;
+}
+
 [data-palette="voxready"] {
   --accent: #17354F;
   --accentsoft: #e4eaf1;

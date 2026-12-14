@@ -137,6 +137,68 @@ def test_missing_original_metric_is_partial_never_defaulted():
     assert metric["editable"] is False
 
 
+def personal_material():
+    report, areas, pipelines, evidence = exact_material()
+    pipelines['fusion']['bodyContinuity'] = {'scoringVersion': 'continuity-draft-v1', 'global': {'status': 'unavailable', 'bodyScore': None}}
+    pipelines['fusion']['scoringAvailability'] = {'expression': None, 'voice': 82, 'coherence': 84, 'empathy': 81, 'global': 82}
+    areas[0] = {**areas[0], 'aiValue': None}
+    return report, areas, pipelines, evidence
+
+
+def test_personal_snapshot_preserves_unavailable_area_and_never_maps_personal_body_to_legacy_metrics():
+    report, areas, pipelines, evidence = personal_material()
+    result = labeling_runtime.build_labeling_snapshot(report=report, areas=areas, pipeline_results=pipelines,
+        metric_catalog=metric_catalog(), evidence=evidence)
+    assert result['sourceStatus'] == 'partial' and result['queueReason'] == 'routine'
+    expression = next(area for area in result['snapshot']['areas'] if area['areaKey'] == 'expression')
+    assert expression['aiValue'] is None and expression['editable'] is False
+    for key in ('vision.posture', 'vision.sway_tolerance'):
+        metric = next(item for item in result['snapshot']['metrics'] if item['metricKey'] == key)
+        assert metric['aiValue'] is None and metric['editable'] is False
+        assert metric['unavailableReason'] == 'PERSONAL_BODY_METHOD_NOT_LEGACY_METRIC'
+    assert areas[0] == {'areaId': 'a1', 'areaKey': 'expression', 'aiValue': None}  # Caller data remains unchanged.
+
+
+@pytest.mark.parametrize('marker', ['bodyContinuity', 'scoringAvailability'])
+def test_missing_area_without_both_personal_markers_is_rejected(marker):
+    report, areas, pipelines, evidence = personal_material()
+    del pipelines['fusion'][marker]
+    with pytest.raises(labeling_runtime.LabelingRuntimeError):
+        labeling_runtime.build_labeling_snapshot(report=report, areas=areas, pipeline_results=pipelines,
+            metric_catalog=metric_catalog(), evidence=evidence)
+
+
+def test_personal_unavailable_overall_is_not_classified_as_zero_or_critical():
+    report, areas, pipelines, evidence = personal_material()
+    report['overallScore'] = None
+    pipelines['fusion']['scoringAvailability']['global'] = None
+    result = labeling_runtime.build_labeling_snapshot(report=report, areas=areas, pipeline_results=pipelines,
+        metric_catalog=metric_catalog(), evidence=evidence)
+    assert result['snapshot']['overallScore'] is None
+    assert result['queueReason'] == 'routine' and result['reasonDetail']['availability'] == 'unavailable'
+    assert result['sourceStatus'] == 'partial'
+
+
+def test_unavailable_area_does_not_hide_a_measured_critical_area():
+    report, areas, pipelines, evidence = personal_material()
+    report['overallScore'] = None
+    pipelines['fusion']['scoringAvailability']['global'] = None
+    areas[1]['aiValue'] = 40
+    result = labeling_runtime.build_labeling_snapshot(report=report, areas=areas, pipeline_results=pipelines,
+        metric_catalog=metric_catalog(), evidence=evidence)
+    assert result['queueReason'] == 'critical'
+    assert result['reasonDetail']['criticalAreaKeys'] == ['voice']
+    assert result['reasonDetail']['overallScore'] is None
+
+
+def test_personal_snapshot_rejects_score_that_resurrects_an_explicitly_unavailable_area():
+    report, areas, pipelines, evidence = personal_material()
+    areas[0]['aiValue'] = 0
+    with pytest.raises(labeling_runtime.LabelingRuntimeError, match='no evaluable'):
+        labeling_runtime.build_labeling_snapshot(report=report, areas=areas, pipeline_results=pipelines,
+            metric_catalog=metric_catalog(), evidence=evidence)
+
+
 def test_invalid_or_mutable_evidence_is_rejected():
     report, areas, pipelines, evidence = exact_material()
     evidence["sealedPath"] = "recordings/session.webm"
@@ -302,6 +364,33 @@ class MaterialCursor:
     def fetchall(self):
         rows, self.rows = self.rows, []
         return rows
+
+
+def test_material_load_completes_only_declared_unavailable_areas_from_exact_rubric():
+    class PersonalCursor(MaterialCursor):
+        def execute(self, statement, *params):
+            normalized = ' '.join(statement.split()).lower()
+            if 'select id,area_key from dbo.rubric_area' in normalized:
+                assert params == ('rubric-id',)
+                self.rows = [(area['areaId'], area['areaKey']) for area in exact_material()[1]]
+                return self
+            super().execute(statement, *params)
+            if 'from dbo.area_score' in normalized:
+                self.rows = [row for row in self.rows if row[1] != 'expression']
+            elif 'from dbo.analysis_pipeline_result' in normalized:
+                for index, (name, raw) in enumerate(self.rows):
+                    if name == 'fusion':
+                        fusion = json.loads(raw)
+                        fusion.update({key: personal_material()[2]['fusion'][key] for key in ('bodyContinuity', 'scoringAvailability')})
+                        self.rows[index] = name, json.dumps(fusion)
+            return self
+
+    cursor = PersonalCursor()
+    result = labeling_runtime.ensure_labeling_case_for_report(cursor, 'report-id')
+    assert result['created'] and result['sourceStatus'] == 'partial'
+    expression = next(area for area in result['snapshot']['areas'] if area['areaKey'] == 'expression')
+    assert expression['areaId'] == 'a1' and expression['aiValue'] is None and not expression['editable']
+    assert len(result['snapshot']['areas']) == 4
 
 
 def test_ensure_case_is_idempotent_by_report_id():

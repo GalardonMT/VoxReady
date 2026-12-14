@@ -9,6 +9,7 @@ from deletion_migration import DELETION_ALLOWED_SCOPES, DELETION_ALLOWED_STATUSE
 import retention_job
 import retention_store
 import spokesperson_store
+import body_calibration_store
 
 MAX_REASON_LEN = 500
 MAX_RESOLUTION_NOTE_LEN = 500
@@ -629,6 +630,12 @@ def process_deletion_request(
 
     account_anonymized = False
     if scope == "full_account":
+        cursor.execute("SELECT OBJECT_ID(N'dbo.body_baseline', N'U')")
+        body_table = cursor.fetchone()
+        if body_table and body_table[0] is not None:
+            body_calibration_store.purge_account_data(
+                cursor, user_id=subject_user_id, client_id=client_id,
+            )
         cursor.execute(
             "SELECT email FROM dbo.app_user WHERE id = ?",
             subject_user_id,

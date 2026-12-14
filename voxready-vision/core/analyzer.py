@@ -85,7 +85,7 @@ class MultimodalVisionAnalyzer:
         Procesa un único fotograma en memoria y extrae métricas de rostro, postura y manos.
         Acepta bytes (JPEG/PNG/WebP) o ndarray.
         """
-        if isinstance(image_input, bytes):
+        if isinstance(image_input, bytes) and image_input:
             nparr = np.frombuffer(image_input, np.uint8)
             frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         elif isinstance(image_input, np.ndarray):
@@ -100,6 +100,7 @@ class MultimodalVisionAnalyzer:
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
         eye_contact = False
+        face_detected = False
         pose_detected = False
         shoulder_slope = 0.0
         torso_center_x = 0.5
@@ -110,6 +111,7 @@ class MultimodalVisionAnalyzer:
             # 1. Contacto Visual (Face Mesh)
             face_results = self.face_mesh.process(rgb_frame)
             if face_results.multi_face_landmarks:
+                face_detected = True
                 landmarks = face_results.multi_face_landmarks[0].landmark
                 left_iris = landmarks[468]
                 right_iris = landmarks[473]
@@ -153,6 +155,7 @@ class MultimodalVisionAnalyzer:
 
             face_results = self.face_landmarker.detect(mp_image)
             if face_results.face_landmarks:
+                face_detected = True
                 landmarks = face_results.face_landmarks[0]
                 left_iris = landmarks[468]
                 right_iris = landmarks[473]
@@ -189,6 +192,7 @@ class MultimodalVisionAnalyzer:
 
         return {
             "valid": True,
+            "face_detected": face_detected,
             "eye_contact": bool(eye_contact),
             "pose_detected": bool(pose_detected),
             "shoulder_slope": float(shoulder_slope),

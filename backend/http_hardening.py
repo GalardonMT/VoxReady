@@ -20,6 +20,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 
 DEFAULT_MAX_JSON_BODY_BYTES = 1_048_576  # 1 MiB
+MAX_BODY_CALIBRATION_BYTES = 8 * 1024 * 1024
 DEFAULT_WINDOW_SECONDS = 60
 DEFAULT_LIMIT_AI = 20
 DEFAULT_LIMIT_WRITE = 30
@@ -49,6 +50,9 @@ _MEDIA_UPLOAD_PATH_RE = re.compile(
     r"master/microlessons/[^/]+/video|"
     r"sessions/[^/]+/mock-upload"
     r")/?$"
+)
+_BODY_CALIBRATION_PATH_RE = re.compile(
+    r"^/(?:v1/)?(?:api/)?sessions/[^/]+/body-calibration/evaluations/?$"
 )
 _EXEMPT_RATE_LIMIT_PATHS = frozenset({"/health", "/v1/health", "/api/health"})
 
@@ -196,6 +200,7 @@ class BodySizeLimitMiddleware:
         if method not in {"POST", "PUT", "PATCH"} or _MEDIA_UPLOAD_PATH_RE.match(path):
             await self.app(scope, receive, send)
             return
+        max_bytes = MAX_BODY_CALIBRATION_BYTES if _BODY_CALIBRATION_PATH_RE.match(path) else self.max_bytes
 
         content_length_raw = _get_header(scope, b"content-length")
         if content_length_raw:
@@ -203,12 +208,12 @@ class BodySizeLimitMiddleware:
                 content_length = int(content_length_raw)
             except ValueError:
                 content_length = 0
-            if content_length > self.max_bytes:
+            if content_length > max_bytes:
                 await _send_problem(
                     send,
                     status=413,
                     title="payload_too_large",
-                    detail=f"El cuerpo de la solicitud excede el límite permitido de {self.max_bytes} bytes.",
+                    detail=f"El cuerpo de la solicitud excede el límite permitido de {max_bytes} bytes.",
                 )
                 return
 
@@ -221,7 +226,7 @@ class BodySizeLimitMiddleware:
             if message.get("type") == "http.request":
                 chunk = message.get("body") or b""
                 received_bytes += len(chunk)
-                if received_bytes > self.max_bytes:
+                if received_bytes > max_bytes:
                     raise _BodyTooLargeError()
             return message
 
@@ -239,7 +244,7 @@ class BodySizeLimitMiddleware:
                     send,
                     status=413,
                     title="payload_too_large",
-                    detail=f"El cuerpo de la solicitud excede el límite permitido de {self.max_bytes} bytes.",
+                    detail=f"El cuerpo de la solicitud excede el límite permitido de {max_bytes} bytes.",
                 )
 
 

@@ -88,6 +88,12 @@ def _word_confidence(source):
 
 
 def _observation(metric_key, pipeline_results):
+    fusion = pipeline_results.get('fusion') or {}
+    vision = pipeline_results.get('vision') or {}
+    personal = ('bodyContinuity' in fusion or 'body_continuity' in vision
+                or 'body_continuity' in (vision.get('summary') or {}))
+    if personal and metric_key in ('vision.posture', 'vision.sway_tolerance'):
+        return None, 'unknown', 'PERSONAL_BODY_METHOD_NOT_LEGACY_METRIC', None
     pipeline, paths, precision, conversion, minimum, maximum = OBSERVATION_SPECS[
         metric_key
     ]
@@ -156,15 +162,31 @@ def validate_recording_evidence(evidence):
     }
 
 
-def _queue_classification(overall_score, areas, thresholds):
-    overall = _number(overall_score, "overallScore")
-    if overall < 0 or overall > 100:
+def _personal_scores(pipeline_results):
+    """Only the exact fusion method marker authorizes explicit unavailable grades."""
+    fusion = pipeline_results.get('fusion') or {}
+    continuity = fusion.get('bodyContinuity')
+    scores = fusion.get('scoringAvailability')
+    if (not isinstance(continuity, dict) or continuity.get('scoringVersion') != 'continuity-draft-v1'
+            or not isinstance(continuity.get('global'), dict)
+            or continuity['global'].get('status') not in ('valid', 'partial', 'unavailable')
+            or not isinstance(scores, dict)):
+        return None
+    return scores
+
+
+def _queue_classification(overall_score, areas, thresholds, *, unavailable_areas=frozenset(), allow_null_overall=False):
+    overall = None if overall_score is None and allow_null_overall else _number(overall_score, "overallScore")
+    if overall is not None and (overall < 0 or overall > 100):
         raise LabelingRuntimeError("overallScore está fuera de 0..100.")
     area_map = {}
     for area in areas:
         key = str(area["areaKey"])
         if key in area_map:
             raise LabelingRuntimeError("Hay áreas duplicadas.")
+        if area['aiValue'] is None and key in unavailable_areas:
+            area_map[key] = None
+            continue
         value = _number(area["aiValue"], f"areas.{key}")
         if value < 0 or value > 100:
             raise LabelingRuntimeError(f"areas.{key} está fuera de 0..100.")
@@ -172,14 +194,18 @@ def _queue_classification(overall_score, areas, thresholds):
     if frozenset(area_map) != REQUIRED_AREA_KEYS:
         raise LabelingRuntimeError("El informe no contiene exactamente las cuatro áreas.")
 
-    critical = sorted(key for key, value in area_map.items() if value < 50)
-    if overall < 50 or critical:
+    observed = {key: value for key, value in area_map.items() if value is not None}
+    critical = sorted(key for key, value in observed.items() if value < 50)
+    if critical or (overall is not None and overall < 50):
         return "critical", {
             "kind": "critical",
-            "overallScore": _wire_number(overall),
+            "overallScore": _wire_number(overall) if overall is not None else None,
             "overallThreshold": 50,
             "criticalAreaKeys": critical,
         }
+    if overall is None:
+        return 'routine', {'kind': 'routine', 'availability': 'unavailable', 'overallScore': None,
+                           'unavailableAreaKeys': sorted(unavailable_areas), 'selectionRule': 'all_completed_current_reports'}
     try:
         half_width = _number(
             thresholds["gov.borderline_delta"]["halfWidth"], "halfWidth"
@@ -198,10 +224,12 @@ def _queue_classification(overall_score, areas, thresholds):
             "center": 50,
             "halfWidth": _wire_number(half_width),
         }
-    minimum = min(area_map.values())
-    maximum = max(area_map.values())
-    minimum_key = min(key for key, value in area_map.items() if value == minimum)
-    maximum_key = min(key for key, value in area_map.items() if value == maximum)
+    if not observed:
+        return 'routine', {'kind': 'routine', 'availability': 'unavailable', 'selectionRule': 'all_completed_current_reports'}
+    minimum = min(observed.values())
+    maximum = max(observed.values())
+    minimum_key = min(key for key, value in observed.items() if value == minimum)
+    maximum_key = min(key for key, value in observed.items() if value == maximum)
     delta = maximum - minimum
     if delta >= audit_at:
         return "disparity", {
@@ -224,8 +252,16 @@ def build_labeling_snapshot(*, report, areas, pipeline_results, metric_catalog, 
     if frozenset(metric_by_key) != EXPECTED_METRIC_KEYS:
         raise LabelingRuntimeError("La rúbrica no contiene exactamente las 16 métricas.")
 
+    personal_scores = _personal_scores(pipeline_results)
+    unavailable_areas = frozenset(key for key in REQUIRED_AREA_KEYS if personal_scores is not None and key in personal_scores and personal_scores[key] is None)
     snapshot_metrics = []
-    source_issues = []
+    source_issues = [f'area:{key}:unavailable' for key in sorted(unavailable_areas)]
+    if personal_scores is not None and report['overallScore'] is None:
+        source_issues.append('overall_score:unavailable')
+    for area in areas:
+        if area.get('areaKey') in unavailable_areas and area.get('aiValue') is not None:
+            raise LabelingRuntimeError('Un área declarada no evaluable contiene un puntaje.')
+    areas = [{**area, **({'availability': 'unavailable', 'editable': False} if area.get('aiValue') is None and area.get('areaKey') in unavailable_areas else {})} for area in areas]
     thresholds = {}
     for item in metric_catalog:
         key = item["metricKey"]
@@ -281,7 +317,8 @@ def build_labeling_snapshot(*, report, areas, pipeline_results, metric_catalog, 
 
     source_status = "partial" if source_issues else "complete"
     queue_reason, reason_detail = _queue_classification(
-        report["overallScore"], areas, thresholds
+        report["overallScore"], areas, thresholds, unavailable_areas=unavailable_areas,
+        allow_null_overall=personal_scores is not None and 'global' in personal_scores and personal_scores['global'] is None,
     )
     snapshot = {
         "schemaVersion": 1,
@@ -292,7 +329,7 @@ def build_labeling_snapshot(*, report, areas, pipeline_results, metric_catalog, 
             "analysisJobId": report["analysisJobId"],
             "rubricVersionId": report["rubricVersionId"],
         },
-        "overallScore": _wire_number(report["overallScore"]),
+        "overallScore": _wire_number(report["overallScore"]) if report['overallScore'] is not None else None,
         "areas": areas,
         "metrics": snapshot_metrics,
         "sourceIssues": source_issues,
@@ -371,6 +408,18 @@ def _load_material(cursor, report_id):
     fusion_report_id = fusion.get("reportId", fusion.get("report_id"))
     if str(fusion_report_id).lower() != report["reportId"].lower():
         raise LabelingRuntimeError("fusion no identifica el mismo informe.")
+
+    missing = REQUIRED_AREA_KEYS - {area['areaKey'] for area in areas}
+    if missing:
+        personal_scores = _personal_scores(pipelines)
+        if personal_scores is None or any(key not in personal_scores or personal_scores[key] is not None for key in missing):
+            raise LabelingRuntimeError('El informe carece de áreas sin una ausencia personal explícita.')
+        cursor.execute('SELECT id,area_key FROM dbo.rubric_area WHERE rubric_version_id=?', report['rubricVersionId'])
+        catalog = {str(item[1]): str(item[0]) for item in cursor.fetchall()}
+        if any(key not in catalog for key in missing):
+            raise LabelingRuntimeError('La rúbrica no contiene las áreas no evaluables.')
+        areas.extend({'areaId': catalog[key], 'areaKey': key, 'aiValue': None, 'availability': 'unavailable', 'editable': False}
+                     for key in sorted(missing))
 
     cursor.execute(
         """SELECT d.metric_key,d.category,d.label,d.unit,v.thresholds_json,d.sort_order

@@ -1,6 +1,7 @@
 import { apiFetch } from './apiClient';
+import type { ScoringContext } from './progressModel';
 
-export interface ProgressSessionPoint {
+export interface ProgressSessionPoint extends ScoringContext {
   sessionId: string;
   label: string;
   scenarioTitle: string;
@@ -15,7 +16,7 @@ export interface ProgressArea {
   values: Array<number | null>;
 }
 
-export interface RecentProgressSession {
+export interface RecentProgressSession extends ScoringContext {
   sessionId: string;
   scenarioTitle: string;
   startedAt: string;

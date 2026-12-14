@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VoxReady · referencia corporal local</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme:light; --navy:#17354a; --ink:#203e52; --muted:#637786; --line:#dbe3e7; --paper:#f4f6f5; --accent:#df9578; --green:#176854; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+    header { max-width:1280px; margin:auto; padding:28px 32px 16px; display:flex; justify-content:space-between; align-items:center; gap:20px; }
+    .brand { font-size:23px; font-weight:800; letter-spacing:-.7px; }
+    .local { font-size:13px; color:var(--muted); }
+    main { max-width:1280px; margin:auto; padding:10px 32px 48px; }
+    h1 { font-size:31px; line-height:1.16; margin:8px 0 12px; letter-spacing:-.8px; }
+    h2 { font-size:20px; margin:0 0 12px; }
+    h3 { font-size:16px; margin:16px 0 8px; }
+    p { margin:0 0 14px; }
+    .intro { max-width:770px; color:var(--muted); margin-bottom:24px; }
+    .grid { display:grid; grid-template-columns:minmax(0,1.9fr) minmax(300px,1fr); gap:22px; align-items:start; }
+    .card { background:white; border:1px solid var(--line); border-radius:17px; padding:23px; }
+    .camera-card { padding:0; overflow:hidden; }
+    .camera { position:relative; aspect-ratio:16/10; background:#142a36; display:flex; align-items:center; justify-content:center; }
+    video { width:100%; height:100%; object-fit:contain; display:block; transform:scaleX(-1); }
+    video:not([src]) { min-height:240px; }
+    .empty { position:absolute; max-width:340px; padding:28px; color:#d3e0e5; text-align:center; pointer-events:none; }
+    .empty strong { display:block; color:white; font-size:23px; margin-bottom:8px; }
+    .camera-status { position:absolute; top:16px; left:16px; background:#10232de8; color:white; padding:7px 12px; border-radius:8px; font-size:13px; }
+    .camera-foot { padding:18px 22px; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .guidance { color:var(--muted); font-size:13px; margin:0; }
+    .step { display:flex; gap:14px; align-items:baseline; margin-bottom:17px; }
+    .clock { margin-left:auto; font-variant-numeric:tabular-nums; font-size:32px; font-weight:650; color:var(--navy); }
+    .status { min-height:68px; font-size:16px; }
+    .status.speaking, #speechPrompt { text-align:center; }
+    #speechPrompt { font-size:18px; line-height:1.65; }
+    .actions { display:flex; flex-wrap:wrap; gap:9px; margin-top:16px; }
+    button { font:inherit; cursor:pointer; border:1px solid var(--line); background:white; border-radius:9px; padding:10px 15px; color:var(--ink); font-weight:600; }
+    button.primary { background:var(--accent); color:#302a26; border-color:var(--accent); }
+    button:disabled { opacity:.42; cursor:not-allowed; }
+    button:focus-visible,input:focus-visible { outline:3px solid #3779af; outline-offset:3px; }
+    button.small { font-size:12px; padding:7px 10px; }
+    .secondary { width:100%; border:1px solid #e2d6cf; background:#f6eeea; color:var(--ink); padding:10px 15px; font-weight:600; }
+    .secondary:hover:not(:disabled) { background:#efe2da; }
+    .actions .primary { width:100%; }
+    .consent { display:flex; gap:10px; font-size:13px; margin:18px 0; }
+    input[type=checkbox] { margin:4px 0 0; width:17px; height:17px; accent-color:var(--green); flex-shrink:0; }
+    .exclude { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; }
+    .exclude label { display:flex; gap:7px; }
+    .hint { font-size:13px; color:var(--muted); }
+    .error { margin-top:15px; color:#983b2e; background:#fff0eb; padding:12px; border-radius:8px; overflow-wrap:anywhere; }
+    [hidden] { display:none!important; }
+    progress { width:100%; height:7px; accent-color:var(--green); margin:10px 0; }
+    #adapt { margin-top:16px; }
+    #adapt p { margin-bottom:9px; }
+    @media(max-width:850px) { .grid { grid-template-columns:1fr; } header { padding:20px; } main { padding:8px 20px 30px; } h1 { font-size:27px; } }
+  </style>
+</head>
+<body>
+<header><div class="brand">VoxReady</div><div class="local">Prueba local</div></header>
+<main>
+  <h1 id="title">Prepara tu postura</h1>
+  <p class="intro" id="intro">Siéntate cómodo y coloca la cámara a la altura de tus ojos.</p>
+  <div class="grid">
+    <section class="card camera-card" aria-label="Vista de cámara">
+      <div class="camera">
+        <video id="video" autoplay muted playsinline></video>
+        <div class="empty" id="empty"><strong>Tu cámara, en grande</strong>Actívala cuando estés listo. Deja visibles el rostro, los hombros y el torso que puedas mostrar cómodamente.</div>
+        <div class="camera-status" id="cameraState">Cámara apagada</div>
+      </div>
+      <div class="camera-foot"><p class="guidance">Puedes adaptar las indicaciones a tu comodidad y moverte de forma natural.</p><button id="camera" class="small">Activar cámara</button></div>
+    </section>
+    <section class="card" aria-label="Preparación y captura">
+      <div class="step"><h2 id="stepTitle">Encuentra una posición cómoda</h2><span id="clock" class="clock" aria-hidden="true"></span></div>
+      <p id="status" class="status" role="status" aria-live="polite">Relaja los hombros y mira hacia la cámara. Te guiaremos durante 35 segundos.</p>
+      <p id="speechPrompt" hidden>Para organizar una tarea en equipo, propongo tres pasos: primero, escuchar las ideas de todos; después, elegir una solución clara; y finalmente, revisar juntos el resultado para aprender y mejorar en el siguiente intento.</p>
+      <p id="gestureHint" class="hint" style="text-align:center" hidden>Puedes acompañarte con gestos si te resulta cómodo.</p>
+      <progress id="progress" max="35" value="0" hidden></progress>
+      <label class="consent" id="consentLabel"><input id="consent" type="checkbox"><span>Acepto procesar las imágenes para guardar mis medidas corporales. Las imágenes se descartan al terminar.</span></label>
+      <div id="adapt">
+      <p class="hint">Si prefieres excluir una zona</p>
+      <div class="exclude">
+        <label><input type="checkbox" value="head" class="zone-exclude">Cabeza</label>
+        <label><input type="checkbox" value="shoulders" class="zone-exclude">Hombros</label>
+        <label><input type="checkbox" value="torso" class="zone-exclude">Tronco</label>
+      </div>
+      </div>
+      <div class="actions">
+        <button id="calibrate" class="primary">Registrar postura · 35 s</button>
+        <button id="recheck" class="secondary" hidden>Volver a registrar mi postura</button>
+        <button id="cancel" class="secondary" hidden>Detener</button>
+      </div>
+      <div id="evaluation" hidden>
+        <div class="actions"><button id="confirm" class="primary">Comenzar escenario</button></div>
+      </div>
+      <div class="actions"><button id="unavailable" class="secondary">Continuar sin evaluación corporal</button></div>
+      <p id="previewNote" class="hint" hidden>En esta prueba local, aquí continúa la entrevista. La conexión al escenario completo se incorpora en la siguiente integración.</p>
+      <button id="newSession" class="secondary" hidden>Volver a la preparación</button>
+      <div id="error" class="error" role="alert" hidden></div>
+    </section>
+  </div>
+</main>
+<script nonce="__SCRIPT_NONCE__">
+const config = __LOCAL_CONFIG__;
+const $ = (id) => document.getElementById(id);
+let stream = null;
+let sessionId = sessionStorage.getItem("voxready_body_demo_session");
+let active = {reference:null, activeRevision:0};
+let evaluation = null;
+let evaluationAction = null;
+let captureController = null;
+let capturing = false;
+let busy = false;
+let fixed = false;
+let started = false;
+let confirmation = null;
+let attemptGeneration = 0;
+
+function showError(error) {
+  $("error").textContent = error.message || String(error);
+  $("error").hidden = false;
+}
+function clearError() { $("error").hidden = true; }
+function updateButtons() {
+  const locked = busy || capturing;
+  const ready = fixed || Boolean(evaluation?.evaluationReceipt) || Boolean(confirmation);
+  $("camera").disabled = locked;
+  $("calibrate").disabled = locked || fixed;
+  $("calibrate").textContent = active.reference ? "Comprobar postura · 25 s" : "Registrar postura · 35 s";
+  $("calibrate").hidden = ready || capturing || started;
+  $("recheck").disabled = locked || fixed;
+  $("recheck").hidden = capturing || fixed || started || Boolean(confirmation) || (!ready && !active.reference);
+  $("unavailable").disabled = locked || fixed;
+  $("unavailable").hidden = ready || capturing || started;
+  $("newSession").disabled = locked;
+  $("newSession").hidden = !started;
+  $("confirm").disabled = locked || !ready;
+  $("confirm").textContent = busy && confirmation ? "Comenzando…" : "Comenzar escenario";
+  $("evaluation").hidden = !ready || capturing || started;
+  $("consentLabel").hidden = ready || capturing || started;
+  $("adapt").hidden = ready || capturing || started;
+  $("previewNote").hidden = !started;
+  $("cancel").hidden = !capturing;
+  $("consent").disabled = locked;
+  document.querySelectorAll(".zone-exclude").forEach(input => input.disabled = locked || fixed);
+}
+async function call(path, {body, method="GET", signal, idempotencyKey}={}) {
+  const headers = {Authorization:`Bearer ${config.bearer}`};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+  const response = await fetch(path, {method,headers,body:body===undefined?undefined:JSON.stringify(body),signal,cache:"no-store"});
+  const data = await response.json();
+  if (!response.ok) {
+    const detail = data.detail;
+    const text = typeof detail === "string" ? detail : detail?.message;
+    const error = new Error(data.title || text || `La solicitud falló (${response.status}).`);
+    error.code = data.code || detail?.code;
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+function showEvaluation(result, action) {
+  evaluation = result;
+  evaluationAction = action;
+  $("stepTitle").textContent = result.evaluationReceipt ? "Tu postura está lista" : "Ajusta el encuadre";
+  updateButtons();
+}
+function showBinding(result) {
+  fixed = result.bindingStatus === "fixed" || result.status === "fixed" || Boolean(result.referenceId) || result.mode === "unavailable";
+  if(fixed){$("stepTitle").textContent="Tu preparación está lista";$("status").textContent="Ya puedes continuar con el escenario.";}
+  updateButtons();
+}
+async function refreshReferences() {
+  active = await call("/v1/me/body-baselines/current");
+  updateButtons();
+}
+async function ensureSession() {
+  if (!sessionId) {
+    const result=await call("/local/sessions",{method:"POST"});
+    sessionId=result.sessionId;
+    sessionStorage.setItem("voxready_body_demo_session",sessionId);
+  }
+}
+async function consent() {
+  if (!$("consent").checked) throw new Error("Acepta el aviso de procesamiento antes de continuar.");
+  await ensureSession();
+  await call(`/local/sessions/${sessionId}/consent`,{method:"POST",body:{accepted:true}});
+}
+async function activateCamera() {
+  if (stream?.getVideoTracks().some(track=>track.readyState==="live")) return;
+  stream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720}},audio:false});
+  $("video").srcObject=stream;
+  await $("video").play();
+  $("empty").hidden=true;
+  $("cameraState").textContent="Cámara activa";
+  $("camera").textContent="Cámara activada";
+}
+const sleep = (ms) => new Promise(resolve=>setTimeout(resolve,Math.max(0,ms)));
+async function jpegFrame() {
+  const video=$("video");
+  if (!video.videoWidth || !stream?.getVideoTracks().some(track=>track.readyState==="live")) throw new Error("La cámara dejó de entregar imagen. Vuelve a activarla.");
+  const ratio=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight),Math.sqrt(307200/(video.videoWidth*video.videoHeight)));
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.floor(video.videoWidth*ratio); canvas.height=Math.floor(video.videoHeight*ratio);
+  canvas.getContext("2d").drawImage(video,0,0,canvas.width,canvas.height);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.82));
+  canvas.width=canvas.height=0;
+  if (!blob || blob.size>65536) throw new Error("La imagen supera el límite de la prueba. Reduce detalle del fondo y repite.");
+  return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(",")[1]);reader.onerror=reject;reader.readAsDataURL(blob);});
+}
+async function capture(purpose) {
+  if(busy || capturing)return;
+  clearError();
+  const generation=++attemptGeneration;
+  busy=true; updateButtons();
+  try {
+    await consent();
+    await activateCamera();
+    evaluation=null; confirmation=null; $("evaluation").hidden=true;
+    const excludedZones=[...document.querySelectorAll(".zone-exclude:checked")].map(input=>input.value);
+    if (excludedZones.length===3) throw new Error("Selecciona al menos una zona para capturar, o continúa sin medición corporal.");
+    capturing=true; busy=false; updateButtons();
+    $("progress").hidden=false;
+    const comfortableSeconds=10;
+    const total=purpose==="calibration"?35:25;
+    $("speechPrompt").hidden=true;$("gestureHint").hidden=true;$("status").classList.remove("speaking");
+    $("progress").max=total;
+    for (let i=3;i>0;i--) { $("clock").textContent=i; $("status").textContent="Encuentra una posición cómoda. Comenzaremos enseguida."; await sleep(1000); if(generation!==attemptGeneration)throw new Error("Captura detenida."); }
+    const samples=[];
+    const started=performance.now();
+    captureController=new AbortController();
+    try {
+      for (let index=0;index<total*2;index++) {
+        await sleep(started+index*500-performance.now());
+        while(performance.now()<started+index*500) await sleep(started+index*500-performance.now());
+        if (generation!==attemptGeneration || document.hidden) throw new Error("La captura se interrumpió. Mantén esta pestaña visible y repite.");
+        const timestampMs=Math.round(performance.now()-started);
+        if (Math.abs(timestampMs-index*500)>150) throw new Error("La cámara no mantuvo el ritmo necesario. Cierra otras aplicaciones y repite.");
+        const phase=index<comfortableSeconds*2?"comfortable":"speaking";
+        $("stepTitle").textContent=phase==="speaking"?"Habla con naturalidad · Paso 2 de 2":"Tu postura cómoda · Paso 1 de 2";
+        $("status").textContent=phase==="speaking"?"Lee o explica el siguiente texto a tu ritmo.":"Respira con naturalidad y mantén una posición cómoda.";
+        $("status").classList.toggle("speaking",phase==="speaking");
+        $("speechPrompt").hidden=phase!=="speaking";
+        $("gestureHint").hidden=phase!=="speaking";
+        $("clock").textContent=phase==="comfortable"?Math.ceil((comfortableSeconds*1000-timestampMs)/1000):Math.ceil((total*1000-timestampMs)/1000);
+        $("progress").value=timestampMs/1000;
+        samples.push({phase,sequenceNo:index,timestampMs,jpegBase64:await jpegFrame()});
+      }
+      await sleep(started+total*1000-performance.now());
+      if(generation!==attemptGeneration)throw new Error("Captura detenida.");
+      $("status").textContent="Calculando las medidas y su calidad…";
+      $("speechPrompt").hidden=true;$("gestureHint").hidden=true;$("status").classList.remove("speaking");
+      $("clock").textContent="";
+      const body={purpose,captureId:crypto.randomUUID(),captureProtocolVersion:purpose==="recheck"?"capture-seated-recheck-v3":"capture-seated-v1",excludedZones,samples};
+      if(purpose==="recheck")body.referenceId=active.reference.id;
+      const result=await call(`/v1/sessions/${sessionId}/body-calibration/evaluations`,{method:"POST",body,signal:captureController.signal});
+      if(generation!==attemptGeneration)return;
+      showEvaluation(result,purpose==="calibration"?"create_and_bind":"reuse");
+      const partial=result.status==="partial";
+      $("status").textContent=result.evaluationReceipt?(partial?"Puedes continuar. Las zonas que no se ven bien quedarán sin evaluar.":"Ya puedes continuar con el escenario."):"Acerca el encuadre a tu rostro y hombros y vuelve a intentarlo.";
+    } finally { samples.length=0; }
+  } catch(error) { if(generation===attemptGeneration && error.name!=="AbortError")showError(error); }
+  finally { if(generation===attemptGeneration){capturing=false;busy=false;captureController=null;$("clock").textContent="";$("progress").hidden=true;$("speechPrompt").hidden=true;$("gestureHint").hidden=true;$("status").classList.remove("speaking");updateButtons();} }
+}
+async function confirmSelection(action) {
+  if(busy || capturing)return;
+  clearError(); busy=true; updateButtons();
+  try {
+    if(!fixed){
+      if(!confirmation){
+        await consent();
+        const body=action==="unavailable"?{action,reason:"user_skipped"}:{action,evaluationReceipt:evaluation.evaluationReceipt,expectedActiveRevision:active.activeRevision};
+        confirmation={body,key:crypto.randomUUID()};
+      }
+      await sendConfirmation();
+    }
+    started=true;
+    $("title").textContent="Escenario listo";
+    $("intro").textContent="Tu preparación está completa.";
+    $("stepTitle").textContent="Todo listo para la entrevista";
+    $("status").textContent="";
+  } catch(error) {
+    if(error.code==="BODY_REFERENCE_LOCKED") {
+      try {
+        const binding=await call(`/v1/sessions/${sessionId}/body-reference`);
+        if(binding.bindingStatus==="fixed") {
+          confirmation=null;evaluation=null;showBinding(binding);return;
+        }
+      } catch(recoveryError) {showError(recoveryError);return;}
+    }
+    if (["EVALUATION_EXPIRED","BODY_RECEIPT_INVALID","ACTIVE_REFERENCE_CHANGED"].includes(error.code)) {
+      confirmation=null;evaluation=null;
+      $("stepTitle").textContent="Repite la preparación";
+      $("status").textContent="Comprueba tu postura de nuevo para continuar.";
+      try {await refreshReferences();} catch(refreshError) {showError(refreshError);}
+    }
+    showError(error);
+  }
+  finally {busy=false;updateButtons();}
+}
+async function sendConfirmation() {
+  const result=await call(`/v1/sessions/${sessionId}/body-reference`,{method:"PUT",body:confirmation.body,idempotencyKey:confirmation.key});
+  showBinding(result);
+  evaluation=null;
+  $("evaluation").hidden=true;
+}
+$("camera").onclick=async()=>{
+  clearError();busy=true;updateButtons();
+  try{await activateCamera();}
+  catch(error){stream?.getTracks().forEach(track=>track.stop());stream=null;showError(error);}
+  finally{busy=false;updateButtons();}
+};
+$("calibrate").onclick=()=>capture(active.reference?"recheck":"calibration");
+$("recheck").onclick=()=>capture("calibration");
+$("cancel").onclick=()=>{attemptGeneration++;captureController?.abort();capturing=false;busy=false;evaluation=null;$("status").textContent="Captura detenida. Puedes comenzar de nuevo.";$("clock").textContent="";$("progress").hidden=true;$("speechPrompt").hidden=true;$("gestureHint").hidden=true;$("status").classList.remove("speaking");updateButtons();};
+$("confirm").onclick=()=>confirmSelection(evaluationAction);
+$("unavailable").onclick=()=>confirmSelection("unavailable");
+$("newSession").onclick=async()=>{
+  clearError();busy=true;updateButtons();
+  try{sessionId=null;sessionStorage.removeItem("voxready_body_demo_session");evaluation=null;confirmation=null;fixed=false;started=false;$("evaluation").hidden=true;await ensureSession();showBinding({bindingStatus:"pending"});await refreshReferences();$("title").textContent="Prepara tu postura";$("intro").textContent="Siéntate cómodo y coloca la cámara a la altura de tus ojos.";$("stepTitle").textContent=active.reference?"Comprueba tu postura":"Encuentra una posición cómoda";$("status").textContent=active.reference?"Mantén la misma cámara y posición: 10 segundos cómodo y 15 hablando.":"Relaja los hombros y mira hacia la cámara.";}
+  catch(error){showError(error);}finally{busy=false;updateButtons();}
+};
+window.addEventListener("pagehide",()=>{attemptGeneration++;captureController?.abort();stream?.getTracks().forEach(track=>track.stop());});
+(async()=>{
+  busy=true;updateButtons();
+  try {await refreshReferences(); if(active.reference){$("stepTitle").textContent="Comprueba tu postura";$("status").textContent="Mantén la misma cámara y posición: 10 segundos cómodo y 15 hablando.";} if(sessionId){const binding=await call(`/v1/sessions/${sessionId}/body-reference`);showBinding(binding);}}
+  catch(error){
+    if(error.status===404 && sessionId){sessionId=null;sessionStorage.removeItem("voxready_body_demo_session");}
+    else showError(error);
+  }finally{busy=false;updateButtons();}
+})();
+</script>
+</body>
+</html>

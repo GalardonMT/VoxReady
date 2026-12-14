@@ -23,6 +23,7 @@ from microlesson_assignment_migration import ASSIGNMENT_SCHEMA_STEPS, verify_ass
 from metrics_migration import migrate as migrate_metrics, verify as verify_metrics
 from rubric_migration import migrate as migrate_rubric, verify as verify_rubric
 from labeling_migration import migrate as migrate_labeling, verify as verify_labeling
+from body_calibration_migration import migrate as migrate_body_calibration, verify as verify_body_calibration
 from consent_migration import migrate as migrate_consent, verify as verify_consent
 from retention_migration import migrate as migrate_retention, verify as verify_retention
 from deletion_migration import migrate as migrate_deletion, verify as verify_deletion
@@ -300,6 +301,7 @@ def main(argv=None):
             migrate_rubric(cursor)
             migrate_metrics(cursor)
             migrate_labeling(cursor)
+            migrate_body_calibration(cursor)
             migrate_retention(cursor)
             migrate_deletion(cursor)
         verify(cursor)
@@ -307,6 +309,7 @@ def main(argv=None):
         verify_consent(cursor, SeedError)
         verify_retention(cursor, SeedError)
         verify_deletion(cursor, SeedError)
+        verify_body_calibration(cursor)
         if args.verify_only:
             connection.rollback()
         else:

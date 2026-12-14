@@ -291,6 +291,7 @@ def test_http_consent_problem_json_and_recording_url_guards(monkeypatch):
         )
         _patch_store(monkeypatch, cursor_with_consent)
         monkeypatch.setattr(main, "STORAGE_CONN_STR", "")
+        monkeypatch.setattr(main, "_require_body_reference", lambda *_args: None)
         res_rec_empty = client.post(f"/v1/sessions/{SESSION_UUID}/recording-url")
         assert res_rec_empty.status_code == 200
         assert "uploadUrl" in res_rec_empty.json()

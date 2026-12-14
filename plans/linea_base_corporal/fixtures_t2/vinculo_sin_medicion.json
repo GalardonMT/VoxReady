@@ -1,0 +1,20 @@
+{
+  "exampleOnly": true,
+  "request": {
+    "action": "unavailable",
+    "reason": "vision_unavailable"
+  },
+  "response": {
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "bindingStatus": "fixed",
+    "mode": "unavailable",
+    "referenceId": null,
+    "reason": "vision_unavailable",
+    "contractVersion": "body-reference-v1",
+    "scoringVersion": "continuity-draft-v1",
+    "bodyScore": null,
+    "evaluatedZones": [],
+    "weightCoverage": 0,
+    "sessionStatus": "created"
+  }
+}

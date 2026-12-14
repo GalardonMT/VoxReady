@@ -10,6 +10,25 @@ const AREA_LABELS: Record<string, string> = {
   empatia: 'Empatía'
 };
 
+export interface ScoringContext {
+  scoringMethod?: 'personal' | 'legacy';
+  policyFingerprint?: string | null;
+  bodyReferenceId?: string | null;
+  bodyEvaluatedZones?: string[];
+  bodyUserExcludedZones?: string[];
+  scoringComparisonKey?: string;
+}
+
+export function scoringMethodLabel(context: ScoringContext): string {
+  return context.scoringMethod === 'personal' ? 'Referencia personal' : context.scoringMethod === 'legacy' ? 'Método anterior' : 'Método sin información';
+}
+
+export function comparableScoringContexts(first?: ScoringContext, second?: ScoringContext): boolean {
+  if (!first?.scoringMethod || first.scoringMethod !== second?.scoringMethod) return false;
+  if (first.scoringMethod === 'legacy') return true;
+  return Boolean(first.scoringComparisonKey && first.scoringComparisonKey === second.scoringComparisonKey);
+}
+
 export function areaLabel(key: string): string {
   const normalized = key.trim().toLowerCase().replace(/[ -]+/g, '_');
   if (AREA_LABELS[normalized]) return AREA_LABELS[normalized];

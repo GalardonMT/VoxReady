@@ -8,6 +8,8 @@ import { FullVisumReport } from '../../types/api';
 import { DownloadReportButton } from '../common/DownloadReportButton';
 import { RecordingVideoPlayer } from './RecordingVideoPlayer';
 import { SpokespersonLoadingView } from './SpokespersonLoadingView';
+import { PostureReportCard } from './PostureReportCard';
+import { getPostureReport } from '../../services/postureReportModel';
 
 interface FullVisumReportViewProps {
   onNavigate: (screen: VoceroScreen, extra?: string) => void;
@@ -108,15 +110,26 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
     }
   };
 
-  const globalScore = report?.overallScore ?? 75;
+  const globalScore = report?.overallScore ?? null;
+  const posture = getPostureReport(report);
+  const formatMetric = (value: number | null | undefined, suffix = '', decimals = 0) =>
+    typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(decimals)}${suffix}` : 'No evaluable';
 
-  const getScoreColor = (sc: number) => {
+  const getScoreColor = (sc: number | null | undefined) => {
+    if (typeof sc !== 'number' || !Number.isFinite(sc)) return '#64748b';
     if (sc >= 75) return '#10b981'; // Verde sobresaliente
     if (sc >= 50) return '#f59e0b'; // Amarillo aceptable
     return '#ef4444'; // Rojo crítico
   };
+  const getDetailColor = (sc: number | null | undefined) => {
+    if (typeof sc !== 'number' || !Number.isFinite(sc)) return 'var(--muted)';
+    if (sc >= 75) return 'var(--report-green)';
+    if (sc >= 50) return 'var(--report-amber)';
+    return 'var(--report-red)';
+  };
 
-  const getScoreBadgeText = (sc: number) => {
+  const getScoreBadgeText = (sc: number | null | undefined) => {
+    if (typeof sc !== 'number' || !Number.isFinite(sc)) return 'No evaluable';
     if (sc >= 75) return 'Sobresaliente';
     if (sc >= 50) return 'Aceptable';
     return 'Crítico';
@@ -125,8 +138,8 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
   // Datos de Visum
   const visum = report?.visumExecutive || report?.narrative?.visum;
   const sintesis = visum?.sintesisEjecutiva;
-  const formulaRec = visum?.formulaRecomendada || 'No disponible para esta sesión.';
-  const hallazgos = visum?.hallazgosTransversales || 'No disponible para esta sesión.';
+  const formulaRec = visum?.formulaRecomendada || 'No hay una recomendación específica disponible para esta sesión.';
+  const hallazgos = visum?.hallazgosTransversales || 'No hay observaciones adicionales disponibles para esta sesión.';
   const crossSignal = report?.narrative?.crossSignal;
 
   // Métricas técnicas
@@ -187,7 +200,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
   }
 
   return (
-    <div className={`canvas-content${exportReport ? ' report-export' : ''}`} style={{ maxWidth: '1040px', margin: '0 auto', paddingBottom: '60px' }}>
+    <div className={`canvas-content body-report${exportReport ? ' report-export' : ''}`} style={{ maxWidth: '1040px', margin: '0 auto', paddingBottom: '60px' }}>
       {/* Botón superior de retorno */}
       <div className="report-export-controls" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
         <button
@@ -289,10 +302,10 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                   lineHeight: 1
                 }}
               >
-                {globalScore}
+                {formatMetric(globalScore)}
               </div>
               <div style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 700, marginTop: '2px' }}>
-                / 100 PUNTOS
+                {globalScore === null ? 'Información insuficiente' : '/ 100 PUNTOS'}
               </div>
             </div>
             <div>
@@ -348,13 +361,15 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                   {!['expression', 'voice', 'coherence', 'empathy'].includes(as.area) && as.area}
                 </div>
                 <div style={{ fontSize: '16px', fontWeight: 800, color: getScoreColor(as.value) }}>
-                  {as.value}%
+                  {formatMetric(as.value, ' / 100')}
                 </div>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      <PostureReportCard posture={posture} />
 
       {/* Tabs de navegación de contenido */}
       <div
@@ -400,7 +415,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
             transition: 'all 0.2s'
           }}
         >
-          📊 Métricas de Laboratorio (Visión & Audio)
+          📊 Detalles de la sesión
         </button>
         <button
           type="button"
@@ -492,12 +507,12 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                 <span style={{ fontSize: '18px' }}>🛡️</span>
-                <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: '#10b981' }}>
+                <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--report-green, #087755)' }}>
                   Fortaleza Principal (Piso Sólido)
                 </span>
               </div>
               <p style={{ fontSize: '13.5px', lineHeight: 1.6, color: 'var(--ink)', margin: 0 }}>
-                {sintesis?.fortalezaPrincipal || 'No disponible para esta sesión.'}
+                {sintesis?.fortalezaPrincipal || 'No hay una fortaleza específica registrada para esta sesión.'}
               </p>
             </div>
 
@@ -511,12 +526,12 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                 <span style={{ fontSize: '18px' }}>🎯</span>
-                <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: '#f59e0b' }}>
+                <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--report-amber, #985000)' }}>
                   Foco de Desarrollo Estratégico
                 </span>
               </div>
               <p style={{ fontSize: '13.5px', lineHeight: 1.6, color: 'var(--ink)', margin: 0 }}>
-                {sintesis?.focoDesarrollo || 'No disponible para esta sesión.'}
+                {sintesis?.focoDesarrollo || 'No hay un foco de desarrollo específico registrado para esta sesión.'}
               </p>
             </div>
           </div>
@@ -530,7 +545,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
               padding: '20px 24px'
             }}
           >
-            <div style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: '#db6427', letterSpacing: '0.8px', marginBottom: '6px' }}>
+            <div style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--report-indigo, #4338a6)', letterSpacing: '0.8px', marginBottom: '6px' }}>
               💡 Fórmula Práctica Recomendada por VISUM Consulting
             </div>
             <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ink)', lineHeight: 1.5, marginBottom: '6px' }}>
@@ -543,7 +558,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
 
           {/* Hallazgos Transversales y Continuidad */}
           <div className="card" style={{ padding: '20px' }}>
-            <div style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--accent2)', marginBottom: '10px' }}>
+            <div style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--report-accent-text, var(--accent2))', marginBottom: '10px' }}>
               🔍 Hallazgos Transversales y Observación Pedagógica
             </div>
             <p style={{ fontSize: '13.5px', lineHeight: 1.6, color: 'var(--ink)', marginBottom: '14px' }}>
@@ -610,38 +625,38 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
               <span style={{ fontSize: '18px' }}>👁️</span>
               <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
-                Análisis Biomecánico y No Verbal (MediaPipe Vision a 2 FPS)
+                Resultados visuales
               </h3>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Contacto Visual a Cámara</div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: vision?.eyeContactPct != null ? getScoreColor(vision.eyeContactPct) : 'var(--muted)' }}>
-                  {vision?.eyeContactPct != null ? `${vision.eyeContactPct}%` : '—'}
+                <div style={{ fontSize: '22px', fontWeight: 800, color: getDetailColor(vision?.eyeContactPct) }}>
+                  {formatMetric(vision?.eyeContactPct, '%')}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Mirada fija en lente</div>
               </div>
 
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
-                <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Estabilidad de Hombros</div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: vision?.shoulderStabilityScore != null ? getScoreColor(vision.shoulderStabilityScore) : 'var(--muted)' }}>
-                  {vision?.shoulderStabilityScore != null ? `${vision.shoulderStabilityScore}%` : '—'}
+                <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Postura corporal</div>
+                <div style={{ fontSize: '22px', fontWeight: 800, color: getDetailColor(posture ? posture.score : vision?.shoulderStabilityScore) }}>
+                  {formatMetric(posture ? posture.score : vision?.shoulderStabilityScore, ' / 100')}
                 </div>
-                <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Alineación postural</div>
+                <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>{posture ? 'Respecto de tu referencia personal' : 'Método anterior'}</div>
               </div>
 
-              <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
+              {!posture && <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Balanceo Lateral (Sway)</div>
                 <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--ink)' }}>
-                  {vision?.bodySwayStd != null ? vision.bodySwayStd.toFixed(4) : '—'}
+                  {formatMetric(vision?.bodySwayStd, '', 4)}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Desvío estándar torso</div>
-              </div>
+              </div>}
 
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Visibilidad de Manos</div>
                 <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--ink)' }}>
-                  {vision?.handsVisiblePct != null ? `${vision.handsVisiblePct}%` : '—'}
+                  {formatMetric(vision?.handsVisiblePct, '%')}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Gesticulación activa</div>
               </div>
@@ -649,7 +664,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Cuadros Procesados</div>
                 <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--ink)' }}>
-                  {vision?.totalFramesAnalyzed ?? vision?.frames_analyzed ?? '—'}
+                  {formatMetric(vision?.totalFramesAnalyzed ?? vision?.frames_analyzed)}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Muestreo continuo</div>
               </div>
@@ -667,8 +682,8 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Ritmo de Habla (WPM)</div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.wpmGlobal == null ? 'var(--muted)' : audio.wpmGlobal >= 110 && audio.wpmGlobal <= 150 ? '#10b981' : '#f59e0b' }}>
-                  {audio?.wpmGlobal != null ? `${audio.wpmGlobal} WPM` : '—'}
+                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.wpmGlobal == null ? 'var(--muted)' : audio.wpmGlobal >= 110 && audio.wpmGlobal <= 150 ? 'var(--report-green)' : 'var(--report-amber)' }}>
+                  {formatMetric(audio?.wpmGlobal, ' WPM')}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Rango óptimo: 120–150</div>
               </div>
@@ -676,23 +691,23 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Ratio de Fonación</div>
                 <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--ink)' }}>
-                  {audio?.ratioFonacion != null ? `${(audio.ratioFonacion * 100).toFixed(0)}%` : '—'}
+                  {formatMetric(audio?.ratioFonacion == null ? null : audio.ratioFonacion * 100, '%')}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Tiempo de voz activa</div>
               </div>
 
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Pausas Prolongadas</div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.pausasProlongadas == null ? 'var(--muted)' : audio.pausasProlongadas > 3 ? '#ef4444' : '#10b981' }}>
-                  {audio?.pausasProlongadas ?? '—'}
+                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.pausasProlongadas == null ? 'var(--muted)' : audio.pausasProlongadas > 3 ? 'var(--report-red)' : 'var(--report-green)' }}>
+                  {formatMetric(audio?.pausasProlongadas)}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Silencios &gt; 1.5s</div>
               </div>
 
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Densidad de Muletillas</div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.densidadMuletillasPct == null ? 'var(--muted)' : audio.densidadMuletillasPct > 3 ? '#ef4444' : '#10b981' }}>
-                  {audio?.densidadMuletillasPct != null ? `${audio.densidadMuletillasPct.toFixed(1)}%` : '—'}
+                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.densidadMuletillasPct == null ? 'var(--muted)' : audio.densidadMuletillasPct > 3 ? 'var(--report-red)' : 'var(--report-green)' }}>
+                  {formatMetric(audio?.densidadMuletillasPct, '%', 1)}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Tolerancia máx: 3.0%</div>
               </div>
@@ -700,10 +715,10 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Palabras Totales</div>
                 <div style={{ fontSize: '22px', fontWeight: 800, color: 'var(--ink)' }}>
-                  {audio?.palabrasTotales ?? '—'}
+                  {formatMetric(audio?.palabrasTotales)}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>
-                  {audio?.duracionSegundos ? `${audio.duracionSegundos.toFixed(0)} segundos` : 'Duración grabada'}
+                  {formatMetric(audio?.duracionSegundos, ' segundos')}
                 </div>
               </div>
             </div>
@@ -751,7 +766,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                   Evaluación Pedagógica del LLM Juez (Gemini 3.5 Flash Lite)
                 </h3>
                 <p style={{ fontSize: '12.5px', color: 'var(--muted)', margin: '2px 0 0 0' }}>
-                  Puntaje global del juez: <strong style={{ color: judge?.puntajeGlobal100 != null ? getScoreColor(judge.puntajeGlobal100) : 'var(--muted)' }}>{judge?.puntajeGlobal100 != null ? `${judge.puntajeGlobal100} / 100` : 'No disponible'}</strong>
+                  Puntaje global del juez: <strong style={{ color: getScoreColor(judge?.puntajeGlobal100) }}>{formatMetric(judge?.puntajeGlobal100, ' / 100')}</strong>
                 </p>
               </div>
             </div>
@@ -778,9 +793,9 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {Object.keys(dims).length > 0 ? (
                 Object.entries(dims).map(([key, item], idx) => {
-                  const scoreVal = typeof item === 'object' && item !== null ? item.score : 50;
+                  const scoreVal = typeof item === 'object' && item !== null ? item.score : null;
                   const criterioText = typeof item === 'object' && item !== null ? item.criterio : '';
-                  const nivelVal = typeof item === 'object' && item !== null ? item.nivel : 1;
+                  const nivelVal = typeof item === 'object' && item !== null ? item.nivel : null;
                   const label = dimensionLabels[key] || key;
 
                   return (
@@ -800,10 +815,10 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                         </span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <span style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 600 }}>
-                            Nivel {nivelVal}/5
+                            {formatMetric(nivelVal, ' / 5')}
                           </span>
                           <span style={{ fontSize: '14px', fontWeight: 800, color: getScoreColor(scoreVal) }}>
-                            {scoreVal}%
+                            {formatMetric(scoreVal, ' / 100')}
                           </span>
                         </div>
                       </div>
@@ -1108,20 +1123,20 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                             <span>
                               👁️ Contacto visual:{' '}
                               <strong style={{ color: getScoreColor(vis.eyeContactPct) }}>
-                                {typeof vis.eyeContactPct === 'number' ? `${vis.eyeContactPct.toFixed(0)}%` : '—'}
+                                {formatMetric(vis.eyeContactPct, '%')}
                               </strong>
                             </span>
-                            {typeof vis.shoulderStabilityScore === 'number' && (
+                            {(
                               <span>
                                 🧍 Postura:{' '}
                                 <strong style={{ color: getScoreColor(vis.shoulderStabilityScore) }}>
-                                  {vis.shoulderStabilityScore.toFixed(0)}%
+                                  {formatMetric(vis.shoulderStabilityScore, ' / 100')}
                                 </strong>
                               </span>
                             )}
                             <span>
                               🙌 Manos visibles:{' '}
-                              <strong style={{ color: 'var(--ink)' }}>{typeof vis.handsVisiblePct === 'number' ? `${vis.handsVisiblePct.toFixed(0)}%` : '—'}</strong>
+                              <strong style={{ color: 'var(--ink)' }}>{formatMetric(vis.handsVisiblePct, '%')}</strong>
                             </span>
                           </>
                         )}

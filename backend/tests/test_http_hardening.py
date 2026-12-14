@@ -40,6 +40,11 @@ def _build_test_app(
         body = await request.body()
         return {"size": len(body)}
 
+    @app.post("/v1/sessions/{session_id}/body-calibration/evaluations")
+    async def evaluate_body(session_id: str, request: Request):
+        body = await request.body()
+        return {"sessionId": session_id, "size": len(body)}
+
     @app.post("/v1/interview-live/sessions/{session_id}/turns")
     async def submit_turn(session_id: str, request: Request):
         body = await request.body()
@@ -151,6 +156,12 @@ def test_body_size_limit_blocks_large_json_but_allows_multimedia_uploads():
     assert large.headers["x-content-type-options"] == "nosniff"
     assert large.headers["access-control-allow-origin"] == "https://vox-ready.vercel.app"
     assert large.json()["title"] == "payload_too_large"
+
+    calibration = client.post("/v1/sessions/s-1/body-calibration/evaluations", content=b"c" * 500)
+    assert calibration.status_code == 200 and calibration.json()["size"] == 500
+    too_large_calibration = client.post("/v1/sessions/s-1/body-calibration/evaluations",
+                                        content=b"c" * (http_hardening.MAX_BODY_CALIBRATION_BYTES + 1))
+    assert too_large_calibration.status_code == 413
 
     # Multimedia endpoints bypass the JSON body cap and enforce their own limits.
     turn_res = client.post("/v1/interview-live/sessions/s-1/turns", content=b"a" * 500)

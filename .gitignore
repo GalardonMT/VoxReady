@@ -171,3 +171,6 @@ docs/
 /scripts/apply_spokesperson_choice_schema.py
 /scripts/run_access_api.py
 /scripts/test_access_offline.py
+
+
+.playwright-cli/
