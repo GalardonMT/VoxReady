@@ -19,7 +19,7 @@ Este documento describe cómo opera la purga automática de grabaciones biométr
 
 ## 2. Reglas de negocio del job idempotente (`backend/retention_job.py`)
 
-1. **Solo sesiones terminales:** jamás purga sesiones en `'created'`, `'consented'` o `'analyzing'`. Solo evalúa sesiones en `'completed'`, `'failed'` o `'cancelled'` con `is_deleted = 0` y `media_purged_at IS NULL`.
+1. **Solo sesiones terminales:** jamás purga sesiones en `'created'`, `'consented'` o `'analyzing'`. Solo evalúa sesiones en `'completed'`, `'failed'` o `'canceled'` con `is_deleted = 0` y `media_purged_at IS NULL`.
 2. **Principio de minimización UK GDPR:** delega en `retention_store.evaluate_recording_access`, aplicando la regla más restrictiva entre la política vigente de la empresa (`dbo.retention_policy`) y el snapshot consentido (`dbo.consent`):
    - `metrics_only`: elegible de inmediato al finalizar la sesión.
    - `full_recording`: elegible cuando `UTC_NOW > COALESCE(finished_at, recording_uploaded_at, created_at) + min(term_days vigente, term_days consentido)`.

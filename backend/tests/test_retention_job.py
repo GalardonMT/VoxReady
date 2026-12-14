@@ -129,7 +129,7 @@ class FakeRetentionJobCursor:
             for s in self.conn.sessions.values():
                 if s.get("is_deleted", False) or s.get("media_purged_at") is not None:
                     continue
-                if str(s["status"]).lower() not in ("completed", "failed", "cancelled"):
+                if str(s["status"]).lower() not in ("completed", "failed", "canceled"):
                     continue
                 if client_filter and s["client_id"] != client_filter:
                     continue
@@ -176,7 +176,7 @@ class FakeRetentionJobCursor:
                 if not str(c.get("recording_evidence_path") or "").startswith("labeling-evidence/"):
                     continue
                 sess = self.conn.sessions.get(c["session_id"])
-                if not sess or str(sess["status"]).lower() not in ("completed", "failed", "cancelled"):
+                if not sess or str(sess["status"]).lower() not in ("completed", "failed", "canceled"):
                     continue
                 if client_filter and c["client_id"] != client_filter:
                     continue
