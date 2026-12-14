@@ -22,6 +22,53 @@ export const BASELINE_SCORE_ZONE_LABELS: Record<'head' | 'shoulders' | 'torso' |
   stability: 'Estabilidad general',
 };
 
+export type BaselinePostureGroupId = 'head' | 'shoulders_torso' | 'hands';
+
+export interface BaselinePostureGroup {
+  id: BaselinePostureGroupId;
+  title: string;
+  description: string;
+  zones: BodyBaselineZone[];
+}
+
+export const BASELINE_POSTURE_GROUPS: BaselinePostureGroup[] = [
+  {
+    id: 'head',
+    title: 'Cabeza y mentón',
+    description:
+      '“Mira hacia la cámara y mantén la cabeza en una posición natural, con el mentón aproximadamente paralelo al suelo. Esto favorece una orientación clara del rostro y evita tensiones innecesarias al hablar.”',
+    zones: ['head'],
+  },
+  {
+    id: 'shoulders_torso',
+    title: 'Hombros y torso',
+    description:
+      '“Deja que los hombros descansen, ligeramente abiertos y sin forzarlos hacia atrás. Mantén el torso erguido, pero cómodo, para facilitar una respiración libre y una presencia comunicacional estable.”',
+    zones: ['shoulders', 'torso'],
+  },
+  {
+    id: 'hands',
+    title: 'Manos y gestos',
+    description:
+      '“Permite que tus manos se muevan de manera natural cuando hables. Buscamos que los gestos acompañen tus ideas, no que permanezcas inmóvil.”',
+    zones: ['hands'],
+  },
+];
+
+export function resolveExcludedZonesFromGroups(
+  excludedGroups: Iterable<BaselinePostureGroupId>,
+): BodyBaselineZone[] {
+  const excludedSet = new Set(excludedGroups);
+  const zones: BodyBaselineZone[] = [];
+  for (const group of BASELINE_POSTURE_GROUPS) {
+    if (!excludedSet.has(group.id)) continue;
+    for (const z of group.zones) {
+      if (!zones.includes(z)) zones.push(z);
+    }
+  }
+  return zones;
+}
+
 export interface BaselineRecordingStage {
   phase: 'static' | 'speaking';
   elapsedSec: number;

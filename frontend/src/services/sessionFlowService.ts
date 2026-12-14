@@ -148,6 +148,7 @@ export const sessionFlowService = {
       staticPhaseSeconds?: number;
       speakingPhaseSeconds?: number;
       waitTimeoutSeconds?: number;
+      excludedZones?: BodyBaselineZone[];
     } = {},
   ) {
     return apiFetch<BaselineAnalyzeResponse>(`/sessions/${encodeURIComponent(id)}/baseline/analyze`, {

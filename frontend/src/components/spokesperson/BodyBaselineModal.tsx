@@ -3,12 +3,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BASELINE_HYBRID_WAIT_TIMEOUT_SECONDS,
+  BASELINE_POSTURE_GROUPS,
   BASELINE_PROMPT_QUESTION,
   BASELINE_SPEAKING_SECONDS,
   BASELINE_STATIC_SECONDS,
   BASELINE_TOTAL_SECONDS,
   formatBaselineZoneLabel,
   getBaselineRecordingStage,
+  resolveExcludedZonesFromGroups,
+  type BaselinePostureGroupId,
 } from '../../services/bodyBaselineModel';
 import {
   sessionFlowService,
@@ -51,6 +54,7 @@ export const BodyBaselineModal: React.FC<BodyBaselineModalProps> = ({
   const [statusLabel, setStatusLabel] = useState('');
   const [result, setResult] = useState<BaselineAnalyzeResponse | null>(null);
   const [skipping, setSkipping] = useState(false);
+  const [excludedGroups, setExcludedGroups] = useState<BaselinePostureGroupId[]>([]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -100,6 +104,7 @@ export const BodyBaselineModal: React.FC<BodyBaselineModalProps> = ({
     setResult(null);
     setCameraError(null);
     setStatusLabel('');
+    setExcludedGroups([]);
 
     let cancelled = false;
 
@@ -182,12 +187,14 @@ export const BodyBaselineModal: React.FC<BodyBaselineModalProps> = ({
       if (!mountedRef.current) return;
 
       setStatusLabel('Analizando tu postura de referencia… (el video temporal se eliminará automáticamente)');
+      const manualExcludedZones = resolveExcludedZonesFromGroups(excludedGroups);
       const analysis = await sessionFlowService.analyzeBaseline(sessionId, {
         blobPath: uploadTicket.blobPath,
         durationSeconds: Math.max(1, Number(durationSec.toFixed(1))),
         staticPhaseSeconds: BASELINE_STATIC_SECONDS,
         speakingPhaseSeconds: BASELINE_SPEAKING_SECONDS,
         waitTimeoutSeconds: BASELINE_HYBRID_WAIT_TIMEOUT_SECONDS,
+        excludedZones: manualExcludedZones,
       });
       if (!mountedRef.current) return;
       setResult(analysis);
@@ -322,6 +329,15 @@ export const BodyBaselineModal: React.FC<BodyBaselineModalProps> = ({
     stopStream();
     onBack();
   };
+
+  const handleToggleExcludedGroup = (groupId: BaselinePostureGroupId) => {
+    setExcludedGroups((prev) =>
+      prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId],
+    );
+  };
+
+  const allGroupsExcluded = excludedGroups.length >= BASELINE_POSTURE_GROUPS.length;
+  const manualExcludedZoneSet = new Set(resolveExcludedZonesFromGroups(excludedGroups));
 
   const stage = getBaselineRecordingStage(elapsedSec);
   const showCameraPanel = step === 'prep' || step === 'posture' || step === 'recording';
@@ -580,6 +596,9 @@ export const BodyBaselineModal: React.FC<BodyBaselineModalProps> = ({
 
               {step === 'posture' && (
                 <>
+                  <p style={{ margin: 0, fontSize: '12px', color: 'var(--muted)', lineHeight: 1.45 }}>
+                    Si lo prefieres por el tipo de entrevista, el ángulo de tu cámara o por comodidad y accesibilidad, puedes marcar qué zonas excluir de tu línea base:
+                  </p>
                   <div
                     style={{
                       display: 'flex',
@@ -590,32 +609,99 @@ export const BodyBaselineModal: React.FC<BodyBaselineModalProps> = ({
                       color: 'var(--ink)',
                     }}
                   >
-                    <div style={{ background: 'var(--soft)', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
-                      <strong>Cabeza y mentón:</strong> “Mira hacia la cámara y mantén la cabeza en una posición natural, con el mentón aproximadamente paralelo al suelo. Esto favorece una orientación clara del rostro y evita tensiones innecesarias al hablar.”
-                    </div>
-                    <div style={{ background: 'var(--soft)', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
-                      <strong>Hombros y torso:</strong> “Deja que los hombros descansen, ligeramente abiertos y sin forzarlos hacia atrás. Mantén el torso erguido, pero cómodo, para facilitar una respiración libre y una presencia comunicacional estable.”
-                    </div>
-                    <div style={{ background: 'var(--soft)', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
-                      <strong>Manos y gestos:</strong> “Permite que tus manos se muevan de manera natural cuando hables. Buscamos que los gestos acompañen tus ideas, no que permanezcas inmóvil.”
-                    </div>
+                    {BASELINE_POSTURE_GROUPS.map((group) => {
+                      const isExcluded = excludedGroups.includes(group.id);
+                      return (
+                        <div
+                          key={group.id}
+                          style={{
+                            background: isExcluded ? 'rgba(245, 158, 11, 0.06)' : 'var(--soft)',
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            border: isExcluded
+                              ? '1px dashed rgba(245, 158, 11, 0.5)'
+                              : '1px solid var(--line)',
+                            opacity: isExcluded ? 0.8 : 1,
+                            transition: 'opacity 0.15s ease, border-color 0.15s ease',
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '10px',
+                              flexWrap: 'wrap',
+                              marginBottom: '4px',
+                            }}
+                          >
+                            <strong>{group.title}</strong>
+                            <label
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                fontSize: '11.5px',
+                                fontWeight: 600,
+                                color: isExcluded ? '#f59e0b' : 'var(--muted)',
+                                cursor: 'pointer',
+                                userSelect: 'none',
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isExcluded}
+                                onChange={() => handleToggleExcludedGroup(group.id)}
+                                style={{
+                                  width: '14px',
+                                  height: '14px',
+                                  accentColor: '#f59e0b',
+                                  cursor: 'pointer',
+                                }}
+                              />
+                              <span>{isExcluded ? 'Excluido de la línea base' : 'Excluir de la línea base'}</span>
+                            </label>
+                          </div>
+                          <div style={{ color: isExcluded ? 'var(--muted)' : 'var(--ink)' }}>
+                            {group.description}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
 
-                  <div
-                    style={{
-                      background: 'rgba(56, 189, 248, 0.08)',
-                      border: '1px solid rgba(56, 189, 248, 0.3)',
-                      borderRadius: '8px',
-                      padding: '10px 12px',
-                      fontSize: '12.5px',
-                      lineHeight: 1.45,
-                    }}
-                  >
-                    <strong>Siguiente paso (~{BASELINE_TOTAL_SECONDS} s):</strong> mantén esta posición por {BASELINE_STATIC_SECONDS} segundos y luego responde con naturalidad durante {BASELINE_SPEAKING_SECONDS} segundos:
-                    <div style={{ fontWeight: 700, marginTop: '4px', color: 'var(--ink)' }}>
-                      “{BASELINE_PROMPT_QUESTION}”
+                  {allGroupsExcluded ? (
+                    <div
+                      role="status"
+                      style={{
+                        background: 'rgba(245, 158, 11, 0.1)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        borderRadius: '8px',
+                        padding: '10px 12px',
+                        fontSize: '12.5px',
+                        lineHeight: 1.45,
+                        color: 'var(--ink)',
+                      }}
+                    >
+                      Marcaste todas las zonas como excluidas. Deja al menos una activa para registrar tu referencia o usa <strong>“Omitir calibración por hoy”</strong>.
                     </div>
-                  </div>
+                  ) : (
+                    <div
+                      style={{
+                        background: 'rgba(56, 189, 248, 0.08)',
+                        border: '1px solid rgba(56, 189, 248, 0.3)',
+                        borderRadius: '8px',
+                        padding: '10px 12px',
+                        fontSize: '12.5px',
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      <strong>Siguiente paso (~{BASELINE_TOTAL_SECONDS} s):</strong> mantén esta posición por {BASELINE_STATIC_SECONDS} segundos y luego responde con naturalidad durante {BASELINE_SPEAKING_SECONDS} segundos:
+                      <div style={{ fontWeight: 700, marginTop: '4px', color: 'var(--ink)' }}>
+                        “{BASELINE_PROMPT_QUESTION}”
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
 
@@ -758,6 +844,7 @@ export const BodyBaselineModal: React.FC<BodyBaselineModalProps> = ({
                           }}
                         >
                           {formatBaselineZoneLabel(z)}
+                          {manualExcludedZoneSet.has(z) ? ' (por tu elección)' : ' (por encuadre)'}
                         </span>
                       ))}
                     </div>
@@ -830,7 +917,7 @@ export const BodyBaselineModal: React.FC<BodyBaselineModalProps> = ({
                 type="button"
                 className="btn pri"
                 onClick={handleStartRecording}
-                disabled={!cameraReady}
+                disabled={!cameraReady || allGroupsExcluded}
               >
                 Iniciar registro (~{BASELINE_TOTAL_SECONDS} s)
               </button>

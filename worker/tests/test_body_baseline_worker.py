@@ -335,8 +335,64 @@ def test_worker_analyze_baseline_endpoint_dispatches_to_processor():
         sessionId="a1b2c3d4-e5f6-47a8-b9c0-112233445566",
         clientId="33333333-3333-4333-8333-333333333333",
         blobPath="baselines/a1b2c3d4-e5f6-47a8-b9c0-112233445566.webm",
+        excludedZones=["hands"],
     )
     with patch("main.process_baseline_clip", return_value={"sessionId": req.sessionId, "status": "ready"}) as mocked:
         out = asyncio.run(worker_main.analyze_baseline(req))
     assert out == {"sessionId": req.sessionId, "status": "ready"}
     mocked.assert_called_once()
+    assert mocked.call_args.kwargs["user_excluded_zones"] == ["hands"]
+
+
+def test_user_excluded_zones_respected_even_when_visible_and_supports_head_exclusion():
+    # 1. El vocero excluye manos manualmente aunque aparezcan 100% visibles en cámara
+    bl_no_hands = compute_body_baseline(
+        _build_reference_frames(hands=True, shoulders=True),
+        fps=1.0,
+        user_excluded_zones=["hands"],
+    )
+    assert bl_no_hands["status"] == "ready"
+    assert bl_no_hands["qualityStatus"] == "good"
+    assert bl_no_hands["visibleZones"] == ["head", "shoulders", "torso"]
+    assert bl_no_hands["excludedZones"] == ["hands"]
+    assert "hands" not in bl_no_hands["baselineMetrics"]
+    assert bl_no_hands["baselineMetrics"]["userExcludedZones"] == ["hands"]
+
+    comp_no_hands = compare_interview_to_baseline(
+        _build_reference_frames(hands=True, shoulders=True, count=16),
+        bl_no_hands,
+        adaptive_fps=2.0,
+    )
+    assert comp_no_hands is not None
+    assert "por tu elección" in (comp_no_hands["excludedNotice"] or "").lower()
+    assert "hands" in comp_no_hands["excludedZones"]
+
+    # 2. Accesibilidad: el vocero excluye cabeza y mentón pero conserva hombros y torso
+    bl_no_head = compute_body_baseline(
+        _build_reference_frames(hands=False, shoulders=True),
+        fps=1.0,
+        user_excluded_zones=["head", "hands"],
+    )
+    assert bl_no_head["status"] == "ready"
+    assert bl_no_head["qualityStatus"] == "good"
+    assert bl_no_head["visibleZones"] == ["shoulders", "torso"]
+    assert bl_no_head["excludedZones"] == ["head", "hands"]
+    assert "head" not in bl_no_head["baselineMetrics"]
+
+    # En la entrevista aunque cambie mucho pitch/roll de cabeza, NO penaliza porque cabeza fue excluida
+    head_tilted_interview = [
+        _frame(pitch=35.0, roll=25.0, sh_tilt=0.5, sh_ratio=3.5, torso_x=0.50, neck_drop=0.62, hands=False)
+        for _ in range(16)
+    ]
+    comp_no_head = compare_interview_to_baseline(head_tilted_interview, bl_no_head, adaptive_fps=2.0)
+    assert comp_no_head is not None
+    assert "head" not in comp_no_head["zoneScores"]
+    assert comp_no_head["personalizedPostureScore"] >= 85.0
+
+    # 3. Excluir las 4 zonas devuelve skipped limpio
+    bl_all_excluded = compute_body_baseline(
+        _build_reference_frames(hands=True, shoulders=True),
+        fps=1.0,
+        user_excluded_zones=["head", "shoulders", "torso", "hands"],
+    )
+    assert bl_all_excluded["status"] == "skipped"

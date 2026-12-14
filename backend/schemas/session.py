@@ -48,12 +48,39 @@ class WorkerTriggerPayload(BaseModel):
     turns: List[TurnInterval] = []
 
 
+ALLOWED_BASELINE_ZONES = ("head", "shoulders", "torso", "hands")
+
+
+def _normalize_baseline_zones(value) -> List[str]:
+    if not value:
+        return []
+    if not isinstance(value, (list, tuple, set)):
+        return []
+    seen: set[str] = set()
+    cleaned: List[str] = []
+    for raw in value:
+        key = str(raw or "").strip().lower()
+        if key in ALLOWED_BASELINE_ZONES and key not in seen:
+            seen.add(key)
+            cleaned.append(key)
+    return cleaned
+
+
 class BaselineAnalyzeRequest(BaseModel):
     blobPath: Optional[str] = Field(default=None, description="Ruta temporal del clip basal en Blob Storage")
     durationSeconds: Optional[float] = Field(default=None, ge=1.0, le=120.0)
     staticPhaseSeconds: float = Field(default=6.0, ge=0.0, le=30.0)
     speakingPhaseSeconds: float = Field(default=20.0, ge=0.0, le=60.0)
     waitTimeoutSeconds: float = Field(default=18.0, ge=1.0, le=25.0)
+    excludedZones: List[str] = Field(
+        default_factory=list,
+        description="Zonas corporales excluidas voluntariamente por el vocero (head, shoulders, torso, hands)",
+    )
+
+    @field_validator("excludedZones", mode="before")
+    @classmethod
+    def validate_excluded_zones(cls, v):
+        return _normalize_baseline_zones(v)
 
 
 class WorkerBaselinePayload(BaseModel):
@@ -62,3 +89,4 @@ class WorkerBaselinePayload(BaseModel):
     blobPath: str
     staticPhaseSeconds: float = 6.0
     speakingPhaseSeconds: float = 20.0
+    excludedZones: List[str] = Field(default_factory=list)

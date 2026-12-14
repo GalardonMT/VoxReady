@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BASELINE_POSTURE_GROUPS,
   BASELINE_STATIC_SECONDS,
   BASELINE_TOTAL_SECONDS,
   describeReportBaselineMode,
   formatBaselineZoneLabel,
   getBaselineRecordingStage,
+  resolveExcludedZonesFromGroups,
 } from '../src/services/bodyBaselineModel.ts';
 
 test('recording stage transitions cleanly from comfortable pose to speaking answer', () => {
@@ -53,4 +55,19 @@ test('describeReportBaselineMode distinguishes personal baseline, skipped, and s
   const standard = describeReportBaselineMode(null);
   assert.equal(standard.isPersonal, false);
   assert.match(standard.badgeLabel, /estándar/i);
+});
+
+test('resolveExcludedZonesFromGroups maps step-2 posture cards to canonical backend zones', () => {
+  assert.equal(BASELINE_POSTURE_GROUPS.length, 3);
+  assert.deepEqual(resolveExcludedZonesFromGroups([]), []);
+  assert.deepEqual(resolveExcludedZonesFromGroups(['hands']), ['hands']);
+  assert.deepEqual(resolveExcludedZonesFromGroups(['shoulders_torso']), ['shoulders', 'torso']);
+  assert.deepEqual(
+    resolveExcludedZonesFromGroups(['hands', 'shoulders_torso']),
+    ['shoulders', 'torso', 'hands'],
+  );
+  assert.deepEqual(
+    resolveExcludedZonesFromGroups(['head', 'shoulders_torso', 'hands']),
+    ['head', 'shoulders', 'torso', 'hands'],
+  );
 });
