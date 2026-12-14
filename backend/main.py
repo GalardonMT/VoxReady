@@ -37,6 +37,7 @@ import consent_store
 import retention_store
 import retention_job
 import deletion_store
+import baseline_store
 import http_hardening
 import sql_ids
 from report_pdf import build_report_pdf
@@ -316,13 +317,25 @@ ALLOWED_RECORDING_CONTENT_TYPES = {"video/webm", "video/mp4"}
 RECORDING_MAX_SIZE_BYTES = 524_288_000
 
 try:
-    from schemas.session import TurnInterval, FinishSessionRequest, WorkerTriggerPayload
+    from schemas.session import (
+        TurnInterval,
+        FinishSessionRequest,
+        WorkerTriggerPayload,
+        BaselineAnalyzeRequest,
+        WorkerBaselinePayload,
+    )
     from schemas.schedule import ScheduleCreateRequest, ScheduleStartRequest, ScheduleUpdateRequest
-    from services.worker_client import trigger_worker_analysis
+    from services.worker_client import trigger_worker_analysis, trigger_worker_baseline_analysis
 except (ImportError, ValueError):
-    from backend.schemas.session import TurnInterval, FinishSessionRequest, WorkerTriggerPayload
+    from backend.schemas.session import (
+        TurnInterval,
+        FinishSessionRequest,
+        WorkerTriggerPayload,
+        BaselineAnalyzeRequest,
+        WorkerBaselinePayload,
+    )
     from backend.schemas.schedule import ScheduleCreateRequest, ScheduleStartRequest, ScheduleUpdateRequest
-    from backend.services.worker_client import trigger_worker_analysis
+    from backend.services.worker_client import trigger_worker_analysis, trigger_worker_baseline_analysis
 
 # 5. Servicios de persistencia de usuarios (Azure SQL)
 def _normalize_sql_conn_str(conn_str: str) -> str:
@@ -857,6 +870,290 @@ def get_upload_sas_url(
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generando SAS token: {str(e)}")
+
+
+@app.put("/sessions/{session_id}/baseline/mock-upload")
+@app.put("/v1/sessions/{session_id}/baseline/mock-upload")
+def mock_baseline_upload(session_id: str, user: dict = Depends(verify_token)):
+    session_id = sql_ids.canonical_identifier(session_id)
+    if not DEV_AUTH or STORAGE_CONN_STR:
+        raise HTTPException(status_code=404, detail="Ruta de carga basal simulada no disponible.")
+    return {"status": "uploaded", "sessionId": session_id}
+
+
+@app.post("/sessions/{session_id}/baseline/upload-url")
+@app.post("/v1/sessions/{session_id}/baseline/upload-url")
+@app.post("/api/sessions/{session_id}/baseline/upload-url")
+@app.post("/v1/api/sessions/{session_id}/baseline/upload-url")
+def get_baseline_upload_sas_url(
+    session_id: str,
+    user: dict = Depends(verify_token),
+    payload: RecordingUrlRequest | None = None,
+):
+    """Genera URL temporal SAS (TTL 10 min) para subir el clip efímero de calibración corporal."""
+    session_id = sql_ids.canonical_identifier(session_id)
+    if payload and payload.contentType is not None:
+        normalized_mime = payload.contentType.split(";", 1)[0].strip().lower()
+        if normalized_mime not in ALLOWED_RECORDING_CONTENT_TYPES:
+            raise consent_store.ConsentProblem(
+                400,
+                "invalid_content_type",
+                f"Tipo MIME de calibración no soportado: {payload.contentType}",
+            )
+    access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id)
+    current_status = str(access.get("status") or "").lower()
+    if current_status == "created":
+        raise consent_store.ConsentProblem(
+            409,
+            "consent_required",
+            "No se puede calibrar la postura sin consentimiento biométrico previo.",
+        )
+    if current_status != "consented":
+        raise HTTPException(status_code=409, detail="La sesión ya no admite calibración corporal.")
+    consent_store.require_recorded_consent(SQL_CONN_STR, access["id"])
+
+    session_uuid = sql_ids.canonical_identifier(access["id"])
+    blob_name = baseline_store.baseline_blob_path(session_uuid)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    expires_iso = expires_at.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+    if not STORAGE_CONN_STR:
+        mock_url = f"http://localhost:8000/v1/sessions/{session_uuid}/baseline/mock-upload"
+        return {
+            "upload_url": mock_url,
+            "uploadUrl": mock_url,
+            "blob_name": blob_name,
+            "blobPath": blob_name,
+            "expiresAt": expires_iso,
+            "maxSizeBytes": baseline_store.BASELINE_MAX_SIZE_BYTES,
+        }
+
+    try:
+        blob_service_client = BlobServiceClient.from_connection_string(STORAGE_CONN_STR)
+        account_name = blob_service_client.account_name
+        account_key = blob_service_client.credential.account_key
+
+        sas_token = generate_blob_sas(
+            account_name=account_name,
+            container_name=CONTAINER_NAME,
+            blob_name=blob_name,
+            account_key=account_key,
+            permission=BlobSasPermissions(create=True, write=True),
+            expiry=expires_at,
+        )
+        upload_url = f"https://{account_name}.blob.core.windows.net/{CONTAINER_NAME}/{blob_name}?{sas_token}"
+        return {
+            "upload_url": upload_url,
+            "uploadUrl": upload_url,
+            "blob_name": blob_name,
+            "blobPath": blob_name,
+            "expiresAt": expires_iso,
+            "maxSizeBytes": baseline_store.BASELINE_MAX_SIZE_BYTES,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error generando SAS de calibración: {str(exc)}")
+
+
+@app.post("/sessions/{session_id}/baseline/analyze")
+@app.post("/v1/sessions/{session_id}/baseline/analyze")
+@app.post("/api/sessions/{session_id}/baseline/analyze")
+@app.post("/v1/api/sessions/{session_id}/baseline/analyze")
+async def analyze_session_baseline(
+    session_id: str,
+    payload: BaselineAnalyzeRequest,
+    user: dict = Depends(verify_token),
+):
+    """
+    Dispara el pre-análisis de línea base corporal en ca-analysis-worker con espera híbrida acotada.
+    El video temporal se elimina en el worker inmediatamente tras extraer las métricas numéricas.
+    """
+    session_id = sql_ids.canonical_identifier(session_id)
+    access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id)
+    current_status = str(access.get("status") or "").lower()
+    if current_status == "created":
+        raise consent_store.ConsentProblem(
+            409,
+            "consent_required",
+            "No se puede analizar la calibración sin consentimiento biométrico previo.",
+        )
+    if current_status != "consented":
+        raise HTTPException(status_code=409, detail="La sesión ya no admite calibración corporal.")
+    consent_store.require_recorded_consent(SQL_CONN_STR, access["id"])
+
+    session_uuid = sql_ids.canonical_identifier(access["id"])
+    client_id = sql_ids.canonical_identifier(access["profile"]["client_id"])
+    expected_blob_path = baseline_store.baseline_blob_path(session_uuid)
+
+    if payload.blobPath and payload.blobPath.strip() != expected_blob_path:
+        raise HTTPException(status_code=422, detail="La ruta del clip de calibración no corresponde a la sesión.")
+
+    # Registrar estado pendiente antes de contactar al worker
+    baseline_store.upsert_session_baseline(
+        SQL_CONN_STR,
+        session_uuid=session_uuid,
+        client_id=client_id,
+        status="pending",
+        duration_sec=payload.durationSeconds,
+    )
+
+    worker_payload = WorkerBaselinePayload(
+        sessionId=session_uuid,
+        clientId=client_id,
+        blobPath=expected_blob_path,
+        staticPhaseSeconds=payload.staticPhaseSeconds,
+        speakingPhaseSeconds=payload.speakingPhaseSeconds,
+    )
+    worker_res = await trigger_worker_baseline_analysis(
+        worker_payload,
+        wait_timeout_seconds=payload.waitTimeoutSeconds,
+    )
+    outcome = worker_res.get("outcome")
+
+    if outcome == "completed":
+        data = worker_res.get("data") or {}
+        worker_status = str(data.get("status") or "failed").strip().lower()
+        if worker_status == "ready":
+            saved = baseline_store.upsert_session_baseline(
+                SQL_CONN_STR,
+                session_uuid=session_uuid,
+                client_id=client_id,
+                status="ready",
+                quality_status=data.get("qualityStatus") or "good",
+                duration_sec=data.get("durationSeconds", payload.durationSeconds),
+                frames_analyzed=data.get("framesAnalyzed"),
+                visible_zones=data.get("visibleZones") or [],
+                excluded_zones=data.get("excludedZones") or [],
+                baseline_metrics=data.get("baselineMetrics"),
+                error_message=None,
+            )
+            return JSONResponse(
+                status_code=200,
+                content={
+                    **saved,
+                    "fallbackToAsync": False,
+                    "canRetry": True,
+                    "canContinueWithoutBaseline": True,
+                    "message": data.get("message") or "Tu referencia corporal está registrada.",
+                },
+            )
+
+        error_msg = data.get("errorMessage") or "No se pudo observar con suficiente claridad tu postura."
+        saved_failed = baseline_store.upsert_session_baseline(
+            SQL_CONN_STR,
+            session_uuid=session_uuid,
+            client_id=client_id,
+            status="failed",
+            quality_status=data.get("qualityStatus") or "poor",
+            duration_sec=data.get("durationSeconds", payload.durationSeconds),
+            frames_analyzed=data.get("framesAnalyzed"),
+            visible_zones=data.get("visibleZones") or [],
+            excluded_zones=data.get("excludedZones") or ["head", "shoulders", "torso", "hands"],
+            baseline_metrics=None,
+            error_message=error_msg,
+        )
+        return JSONResponse(
+            status_code=200,
+            content={
+                **saved_failed,
+                "fallbackToAsync": False,
+                "canRetry": True,
+                "canContinueWithoutBaseline": True,
+                "message": error_msg,
+            },
+        )
+
+    if outcome in ("pending", "timeout"):
+        return JSONResponse(
+            status_code=202,
+            content={
+                "sessionId": session_uuid,
+                "status": "pending",
+                "qualityStatus": None,
+                "visibleZones": [],
+                "excludedZones": [],
+                "fallbackToAsync": True,
+                "canRetry": False,
+                "canContinueWithoutBaseline": True,
+                "message": "Tu referencia corporal sigue procesándose en segundo plano. Puedes comenzar la entrevista ahora.",
+            },
+        )
+
+    fallback_msg = "No fue posible completar la calibración en este momento; puedes reintentar o continuar sin ella."
+    saved_err = baseline_store.upsert_session_baseline(
+        SQL_CONN_STR,
+        session_uuid=session_uuid,
+        client_id=client_id,
+        status="failed",
+        quality_status="poor",
+        duration_sec=payload.durationSeconds,
+        visible_zones=[],
+        excluded_zones=["head", "shoulders", "torso", "hands"],
+        error_message=worker_res.get("error") or fallback_msg,
+    )
+    return JSONResponse(
+        status_code=200,
+        content={
+            **saved_err,
+            "fallbackToAsync": False,
+            "canRetry": True,
+            "canContinueWithoutBaseline": True,
+            "message": fallback_msg,
+        },
+    )
+
+
+@app.post("/sessions/{session_id}/baseline/skip")
+@app.post("/v1/sessions/{session_id}/baseline/skip")
+@app.post("/api/sessions/{session_id}/baseline/skip")
+@app.post("/v1/api/sessions/{session_id}/baseline/skip")
+def skip_session_baseline(session_id: str, user: dict = Depends(verify_token)):
+    """Permite al vocero omitir la calibración corporal por comodidad o accesibilidad (Regla VISUM)."""
+    session_id = sql_ids.canonical_identifier(session_id)
+    access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id)
+    current_status = str(access.get("status") or "").lower()
+    if current_status not in ("created", "consented"):
+        raise HTTPException(status_code=409, detail="La sesión ya no admite cambios de calibración.")
+    session_uuid = sql_ids.canonical_identifier(access["id"])
+    client_id = sql_ids.canonical_identifier(access["profile"]["client_id"])
+    saved = baseline_store.upsert_session_baseline(
+        SQL_CONN_STR,
+        session_uuid=session_uuid,
+        client_id=client_id,
+        status="skipped",
+        quality_status=None,
+        visible_zones=[],
+        excluded_zones=[],
+        baseline_metrics=None,
+        error_message=None,
+    )
+    return {
+        "sessionId": saved["sessionId"],
+        "status": "skipped",
+        "message": "Calibración corporal omitida para esta sesión. Se aplicará la evaluación estándar.",
+    }
+
+
+@app.get("/sessions/{session_id}/baseline")
+@app.get("/v1/sessions/{session_id}/baseline")
+@app.get("/api/sessions/{session_id}/baseline")
+@app.get("/v1/api/sessions/{session_id}/baseline")
+def get_session_baseline(session_id: str, user: dict = Depends(verify_token)):
+    """Consulta el estado actual de la línea base corporal registrada para una sesión."""
+    session_id = sql_ids.canonical_identifier(session_id)
+    access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id, read_only=True)
+    session_uuid = sql_ids.canonical_identifier(access["id"])
+    client_id = sql_ids.canonical_identifier(access["profile"]["client_id"])
+    record = baseline_store.get_session_baseline(SQL_CONN_STR, session_uuid, client_id)
+    if not record:
+        return {
+            "sessionId": session_uuid,
+            "status": "none",
+            "qualityStatus": None,
+            "visibleZones": [],
+            "excludedZones": [],
+            "baselineMetrics": None,
+        }
+    return record
 
 def _evaluate_session_recording_retention(session_uuid: str) -> dict:
     if not SQL_CONN_STR:

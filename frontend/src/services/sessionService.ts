@@ -337,7 +337,13 @@ export const sessionService = {
 
         // Métricas visuales legibles
         const eyePct = (v as any)?.eyeContactPct ?? (v as any)?.eye_contact_percentage ?? 30;
-        const postureScore = (v as any)?.shoulderStabilityScore ?? (v as any)?.average_posture_score ?? 91;
+        const bodyBaseline = (v as any)?.bodyBaseline;
+        const postureScore =
+          bodyBaseline?.mode === 'personal_baseline' && bodyBaseline?.personalizedPostureScore != null
+            ? Math.round(bodyBaseline.personalizedPostureScore)
+            : (v as any)?.shoulderStabilityScore ?? (v as any)?.average_posture_score ?? 91;
+        const postureLabel =
+          bodyBaseline?.mode === 'personal_baseline' ? 'Postura personal' : 'Estabilidad';
         const wpmVal = (a as any)?.wpmGlobal ?? (a as any)?.wpm ?? 128;
         const fillersCount = (a as any)?.fillerWordsCount ?? (a as any)?.fillers_count ?? ((a as any)?.muletillasDetectadas?.length || 0);
         const pausesCount = (a as any)?.pausasProlongadas ?? (a as any)?.silence_pauses ?? 0;
@@ -366,7 +372,7 @@ export const sessionService = {
               name: 'Imagen / no verbal',
               channel: 'MediaPipe Vision',
               score: nonVerbalScore,
-              criteria: `Contacto visual: ${eyePct}% · Estabilidad: ${postureScore}%`
+              criteria: `Contacto visual: ${eyePct}% · ${postureLabel}: ${postureScore}%`
             },
             {
               name: 'Voz / prosodia',

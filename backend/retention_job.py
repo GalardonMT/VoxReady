@@ -24,6 +24,8 @@ DEFAULT_LABELING_EVIDENCE_MAX_DAYS = 90
 APPLOCK_RESOURCE = "voxready-retention-job-v1"
 ALLOWED_RECORDING_PREFIX = "recordings/"
 ALLOWED_EVIDENCE_PREFIX = "labeling-evidence/"
+ALLOWED_BASELINE_PREFIX = "baselines/"
+DEFAULT_BASELINE_ORPHAN_MAX_MINUTES = 60
 FORBIDDEN_PREFIXES = ("microlessons/",)
 
 RETENTION_AUDIT_EVENTS = (
@@ -231,6 +233,9 @@ def run_retention_sweep(
         "labelingEvidenceEligible": 0,
         "labelingEvidencePurged": 0,
         "labelingPendingPreserved": 0,
+        "baselineBlobsScanned": 0,
+        "baselineBlobsEligible": 0,
+        "baselineBlobsPurged": 0,
         "errors": [],
         "items": [],
         "labelingItems": [],
@@ -516,10 +521,53 @@ def run_retention_sweep(
                         {"scope": "labeling_case", "caseId": case_id, "error": str(exc)}
                     )
 
+        # --- Phase C: Defensive UK GDPR sweep for orphan temporary baseline clips ---
+        if (
+            client_id is None
+            and container_client is not None
+            and hasattr(container_client, "list_blobs")
+        ):
+            baseline_cutoff = now_utc - timedelta(minutes=DEFAULT_BASELINE_ORPHAN_MAX_MINUTES)
+            try:
+                scanned_baselines = 0
+                for blob in container_client.list_blobs(name_starts_with=ALLOWED_BASELINE_PREFIX):
+                    if scanned_baselines >= limit:
+                        break
+                    blob_name = str(getattr(blob, "name", "") or "").strip()
+                    if not _is_safe_blob_path(blob_name, required_prefix=ALLOWED_BASELINE_PREFIX):
+                        continue
+                    scanned_baselines += 1
+                    summary["baselineBlobsScanned"] += 1
+                    last_mod = retention_store._as_utc(getattr(blob, "last_modified", None))
+                    if last_mod is None or last_mod > baseline_cutoff:
+                        continue
+                    summary["baselineBlobsEligible"] += 1
+                    if dry_run:
+                        continue
+                    try:
+                        outcome = _delete_blob_idempotent(
+                            container_client,
+                            blob_name,
+                            required_prefix=ALLOWED_BASELINE_PREFIX,
+                        )
+                        summary["baselineBlobsPurged"] += 1
+                        if outcome == "deleted":
+                            summary["blobsDeleted"] += 1
+                        else:
+                            summary["blobsAlreadyMissing"] += 1
+                    except Exception as exc:
+                        logger.warning("Fallo purgando clip basal huérfano %s: %s", blob_name, exc)
+                        summary["errors"].append(
+                            {"scope": "baseline_blob", "blobPath": blob_name, "error": str(exc)}
+                        )
+            except Exception as exc:
+                logger.warning("Aviso listando blobs temporales baselines/: %s", exc)
+
         # --- Summary audit event on real runs with activity or manual trigger ---
         if not dry_run and (
             summary["sessionsPurged"] > 0
             or summary["labelingEvidencePurged"] > 0
+            or summary["baselineBlobsPurged"] > 0
             or actor_user_id is not None
         ):
             _record_audit_event(
@@ -530,6 +578,7 @@ def run_retention_sweep(
                 entity_type="retention_job",
                 entity_id=None,
                 detail={
+                    "baselineBlobsPurged": summary["baselineBlobsPurged"],
                     "blobsAlreadyMissing": summary["blobsAlreadyMissing"],
                     "blobsDeleted": summary["blobsDeleted"],
                     "errorsCount": len(summary["errors"]),

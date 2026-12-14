@@ -41,13 +41,14 @@ DEV_LOCAL_ORIGINS = (
 )
 
 _AI_PATH_RE = re.compile(
-    r"^/(?:v1/)?(?:api/)?(?:interview-live/sessions/[^/]+/turns|sessions/[^/]+/finish)/?$"
+    r"^/(?:v1/)?(?:api/)?(?:interview-live/sessions/[^/]+/turns|sessions/[^/]+/finish|sessions/[^/]+/baseline/analyze)/?$"
 )
 _MEDIA_UPLOAD_PATH_RE = re.compile(
     r"^/(?:v1/)?(?:api/)?(?:"
     r"interview-live/sessions/[^/]+/turns|"
     r"master/microlessons/[^/]+/video|"
-    r"sessions/[^/]+/mock-upload"
+    r"sessions/[^/]+/mock-upload|"
+    r"sessions/[^/]+/baseline/mock-upload"
     r")/?$"
 )
 _EXEMPT_RATE_LIMIT_PATHS = frozenset({"/health", "/v1/health", "/api/health"})

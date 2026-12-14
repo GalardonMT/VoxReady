@@ -1,4 +1,27 @@
-import { apiFetch } from './apiClient';
+import { apiFetch, getAccessToken } from './apiClient';
+import type { BodyBaselineZone } from '../types/api';
+
+export interface BaselineUploadUrlResponse {
+  uploadUrl: string;
+  blobPath: string;
+  expiresAt: string;
+  maxSizeBytes: number;
+}
+
+export interface BaselineAnalyzeResponse {
+  sessionId: string;
+  status: 'ready' | 'pending' | 'failed' | 'skipped' | 'none';
+  qualityStatus?: 'good' | 'partial' | 'poor' | null;
+  durationSeconds?: number | null;
+  framesAnalyzed?: number | null;
+  visibleZones?: BodyBaselineZone[];
+  excludedZones?: BodyBaselineZone[];
+  fallbackToAsync?: boolean;
+  canRetry?: boolean;
+  canContinueWithoutBaseline?: boolean;
+  errorMessage?: string | null;
+  message?: string;
+}
 
 export interface CatalogScenario {
   id: string;
@@ -89,6 +112,58 @@ export const sessionFlowService = {
     return apiFetch<{ sessionId: string; status: string; consentId: string }>(`/sessions/${encodeURIComponent(id)}/consent`, {
       method: 'POST',
       body: JSON.stringify({ acceptRecording: true, acknowledgeDeletion: true, policyVersion })
+    });
+  },
+  getBaselineUploadUrl(id: string, contentType: string = 'video/webm') {
+    return apiFetch<BaselineUploadUrlResponse>(`/sessions/${encodeURIComponent(id)}/baseline/upload-url`, {
+      method: 'POST',
+      body: JSON.stringify({ contentType })
+    });
+  },
+  async uploadBaselineClip(uploadUrl: string, clipBlob: Blob): Promise<void> {
+    const isAzureSas = uploadUrl.includes('.blob.core.windows.net/');
+    const headers: Record<string, string> = {
+      'Content-Type': clipBlob.type || 'video/webm',
+    };
+    if (isAzureSas) {
+      headers['x-ms-blob-type'] = 'BlockBlob';
+    } else {
+      const token = await getAccessToken();
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+    }
+    const response = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers,
+      body: clipBlob,
+    });
+    if (!response.ok) {
+      throw new Error(`No se pudo subir el clip de calibración (HTTP ${response.status}).`);
+    }
+  },
+  analyzeBaseline(
+    id: string,
+    payload: {
+      blobPath?: string;
+      durationSeconds?: number;
+      staticPhaseSeconds?: number;
+      speakingPhaseSeconds?: number;
+      waitTimeoutSeconds?: number;
+    } = {},
+  ) {
+    return apiFetch<BaselineAnalyzeResponse>(`/sessions/${encodeURIComponent(id)}/baseline/analyze`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  skipBaseline(id: string) {
+    return apiFetch<{ sessionId: string; status: 'skipped'; message?: string }>(
+      `/sessions/${encodeURIComponent(id)}/baseline/skip`,
+      { method: 'POST' },
+    );
+  },
+  getBaseline(id: string) {
+    return apiFetch<BaselineAnalyzeResponse>(`/sessions/${encodeURIComponent(id)}/baseline`, {
+      cache: 'no-store',
     });
   }
 };

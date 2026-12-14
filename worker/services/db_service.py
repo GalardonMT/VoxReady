@@ -749,6 +749,143 @@ class DatabaseService:
                     )
             conn.commit()
 
+    def get_session_body_baseline(self, session_id: str) -> Optional[Dict[str, Any]]:
+        """Lee la línea base corporal registrada en dbo.session_body_baseline para la sesión."""
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                valid_session_uuid = self._resolve_session_id(cur, session_id)
+                cur.execute(
+                    """
+                    SELECT id, session_id, client_id, status, quality_status,
+                           duration_sec, frames_analyzed, visible_zones_json,
+                           excluded_zones_json, baseline_metrics_json, error_message
+                    FROM dbo.session_body_baseline
+                    WHERE session_id = ?
+                    """,
+                    valid_session_uuid,
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                try:
+                    visible_zones = json.loads(row[7]) if row[7] else []
+                except Exception:
+                    visible_zones = []
+                try:
+                    excluded_zones = json.loads(row[8]) if row[8] else []
+                except Exception:
+                    excluded_zones = []
+                try:
+                    baseline_metrics = json.loads(row[9]) if row[9] else None
+                except Exception:
+                    baseline_metrics = None
+                return {
+                    "id": canonical_identifier(row[0]),
+                    "sessionId": canonical_identifier(row[1]),
+                    "clientId": canonical_identifier(row[2]),
+                    "status": str(row[3] or "none").lower(),
+                    "qualityStatus": str(row[4]).lower() if row[4] else None,
+                    "durationSeconds": float(row[5]) if row[5] is not None else None,
+                    "framesAnalyzed": int(row[6]) if row[6] is not None else None,
+                    "visibleZones": visible_zones if isinstance(visible_zones, list) else [],
+                    "excludedZones": excluded_zones if isinstance(excluded_zones, list) else [],
+                    "baselineMetrics": baseline_metrics if isinstance(baseline_metrics, dict) else None,
+                    "errorMessage": str(row[10]) if row[10] else None,
+                }
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "session_body_baseline" in msg and ("invalid object name" in msg or "42s02" in msg):
+                logger.info("Tabla dbo.session_body_baseline no disponible aún; usando evaluación postural estándar.")
+                return None
+            logger.warning(f"Aviso consultando dbo.session_body_baseline para {session_id}: {exc}")
+            return None
+
+    def upsert_session_body_baseline(
+        self,
+        *,
+        session_id: str,
+        client_id: str,
+        status: str,
+        quality_status: Optional[str] = None,
+        duration_sec: Optional[float] = None,
+        frames_analyzed: Optional[int] = None,
+        visible_zones: Optional[List[str]] = None,
+        excluded_zones: Optional[List[str]] = None,
+        baseline_metrics: Optional[Dict[str, Any]] = None,
+        error_message: Optional[str] = None,
+    ) -> None:
+        """Persiste atómicamente (MERGE) el resultado de calibración corporal para la sesión."""
+        vis_json = json.dumps(list(visible_zones or []), ensure_ascii=False)
+        exc_json = json.dumps(list(excluded_zones or []), ensure_ascii=False)
+        metrics_json = json.dumps(baseline_metrics, ensure_ascii=False) if baseline_metrics is not None else None
+        clean_error = str(error_message).strip()[:500] if error_message else None
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                valid_session_uuid = self._resolve_session_id(cur, session_id)
+                resolved_client_id = canonical_identifier(client_id)
+                if not resolved_client_id:
+                    cur.execute("SELECT client_id FROM dbo.session WHERE id = ?", valid_session_uuid)
+                    c_row = cur.fetchone()
+                    resolved_client_id = canonical_identifier(c_row[0]) if c_row else ""
+                if not resolved_client_id:
+                    raise ValueError("No se pudo resolver client_id para guardar la línea base corporal.")
+                cur.execute(
+                    """
+                    MERGE dbo.session_body_baseline WITH (HOLDLOCK) AS target
+                    USING (SELECT ? AS session_id, ? AS client_id) AS source
+                       ON target.session_id = source.session_id
+                    WHEN MATCHED AND target.client_id = source.client_id THEN
+                        UPDATE SET
+                            status = ?,
+                            quality_status = ?,
+                            duration_sec = ?,
+                            frames_analyzed = ?,
+                            visible_zones_json = ?,
+                            excluded_zones_json = ?,
+                            baseline_metrics_json = ?,
+                            error_message = ?,
+                            updated_at = SYSUTCDATETIME()
+                    WHEN NOT MATCHED THEN
+                        INSERT (
+                            id, session_id, client_id, status, quality_status,
+                            duration_sec, frames_analyzed, visible_zones_json,
+                            excluded_zones_json, baseline_metrics_json, error_message,
+                            created_at, updated_at
+                        )
+                        VALUES (
+                            NEWID(), source.session_id, source.client_id, ?, ?,
+                            ?, ?, ?, ?, ?, ?, SYSUTCDATETIME(), SYSUTCDATETIME()
+                        );
+                    """,
+                    valid_session_uuid,
+                    resolved_client_id,
+                    status,
+                    quality_status,
+                    duration_sec,
+                    frames_analyzed,
+                    vis_json,
+                    exc_json,
+                    metrics_json,
+                    clean_error,
+                    status,
+                    quality_status,
+                    duration_sec,
+                    frames_analyzed,
+                    vis_json,
+                    exc_json,
+                    metrics_json,
+                    clean_error,
+                )
+                conn.commit()
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "session_body_baseline" in msg and ("invalid object name" in msg or "42s02" in msg):
+                logger.warning("Tabla dbo.session_body_baseline no existe aún; omitiendo persistencia SQL en worker.")
+                return
+            raise
+
     save_analysis_report = finalize_session_analysis
 
     def update_session_status(
