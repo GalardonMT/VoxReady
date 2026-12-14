@@ -134,8 +134,10 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
-      - name: Verificar tipos TypeScript
-        run: npx tsc --noEmit
+      - name: Generar tipos de Next.js y verificar TypeScript
+        run: |
+          npx next typegen
+          npx tsc --noEmit
 
       - name: Ejecutar pruebas unitarias de frontend
         run: |
