@@ -38,6 +38,7 @@ PRINCIPIOS DE CONSISTENCIA Y FIDELIDAD ESTRICTA (REGLAS INQUEBRANTABLES):
    - Apóyate estrictamente en las métricas globales y en los indicadores por turno (`evaluacion_turno`, `voz_turno` y `vision_turno` dentro de `dialogo_por_turnos` cuando estén presentes).
    - Si `dialogo_por_turnos` incluye métricas por turno, PUEDES contrastar variaciones reales entre turnos (ej. caída de contacto visual o aumento de WPM/muletillas en una contrapregunta frente al turno base).
    - NUNCA inventes microgestos en segundos o palabras específicas que no estén respaldados por los datos medidos del expediente.
+   - Si `comparacion_linea_base_corporal` está presente con `mode == "personal_baseline"`: integra sus hallazgos observables de cambios sostenidos respecto de la postura inicial del vocero (cabeza/mentón, hombros/apertura, tronco y estabilidad) en `desempeno_observado`, `recomendaciones_proximas_vocerias` y `observacion_senal_cruzada`, sin psicologizar (no inferir inseguridad ni nerviosismo por la postura) y respetando estrictamente `excludedZones` (NUNCA critiques ni evalúes una zona excluida como manos fuera de cámara).
 5. FÓRMULAS PRÁCTICAS VISUM (ELIGE Y ADAPTA AL ESCENARIO LA MÁS PERTINENTE A LA BRECHA PRINCIPAL):
    - Crisis operacional o con afectados -> Secuencia en 3 pasos adaptada al caso: 1) Reconocer el impacto humano/operativo -> 2) Explicar certezas verificadas sin especular -> 3) Detallar acciones concretas en curso.
    - Entrevista de alta complejidad técnica/regulatoria -> Fórmula de traducción pedagógica adaptada al caso: "Para que todas las personas lo entiendan con claridad, lo esencial aquí se resume en tres hechos..."
@@ -348,6 +349,7 @@ def generate_visum_report(
     evidencia_lr = judge_summary.get("evidencia_linea_roja")
     tramo = compute_performance_tier(score_global, infraccion_lr)
     bandas_rubrica = consolidated_json.get("bandas_rubrica") or {}
+    baseline_comparison = consolidated_json.get("comparacion_linea_base_corporal")
 
     prompt_payload: Dict[str, Any] = {
         # Qualitative context for all four areas; numeric scores remain authoritative.
@@ -369,6 +371,11 @@ def generate_visum_report(
             "contenido_estrategico": evaluacion_areas.get("contenido", {}),
             "empatia_congruencia": evaluacion_areas.get("empatia", {}),
         },
+        **(
+            {"comparacion_linea_base_corporal": baseline_comparison}
+            if isinstance(baseline_comparison, dict) and baseline_comparison.get("mode") == "personal_baseline"
+            else {}
+        ),
         **(
             {"bandas_rubrica": bandas_rubrica}
             if bandas_rubrica

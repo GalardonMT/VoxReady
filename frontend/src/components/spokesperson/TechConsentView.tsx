@@ -11,13 +11,15 @@ interface TechConsentViewProps {
   setup?: SessionSetup;
   onBegin?: () => void;
   onCancel?: () => void;
+  paused?: boolean;
 }
 
 export const TechConsentView: React.FC<TechConsentViewProps> = ({
   onNavigate,
   setup,
   onBegin,
-  onCancel
+  onCancel,
+  paused = false,
 }) => {
   const { t } = useI18n();
   const d = t.L.u3;
@@ -102,8 +104,9 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
     }
   };
 
-  // Re-iniciar stream cada vez que cambie selectedVideoId o selectedAudioId
+  // Re-iniciar stream cada vez que cambie selectedVideoId, selectedAudioId o pausa por modal
   useEffect(() => {
+    if (paused) return;
     let isCancelled = false;
     let stream: MediaStream | null = null;
     let audioStream: MediaStream | null = null;
@@ -413,7 +416,7 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
         stream.getTracks().forEach((track) => track.stop());
       }
     };
-  }, [selectedVideoId, selectedAudioId]);
+  }, [selectedVideoId, selectedAudioId, paused]);
 
   const isTechnicalReady = cameraActive && micPassed && lightPassed;
   const isEnabled = Boolean(setup?.sessionId) && chk1 && chk2 && chkHeadphones && isTechnicalReady && !submitting;
@@ -425,7 +428,9 @@ export const TechConsentView: React.FC<TechConsentViewProps> = ({
     setSubmitting(true);
     setConsentError('');
     try {
-      await sessionFlowService.grantConsent(setup.sessionId, policy.version);
+      if (setup.status !== 'consented') {
+        await sessionFlowService.grantConsent(setup.sessionId, policy.version);
+      }
       if (!scope.active) return;
       if (onBegin) {
         onBegin();

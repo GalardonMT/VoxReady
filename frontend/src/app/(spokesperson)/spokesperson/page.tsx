@@ -13,6 +13,7 @@ import { ProgressView } from '../../../components/spokesperson/ProgressView';
 import { LessonView } from '../../../components/spokesperson/LessonView';
 import { PrivacyDataView } from '../../../components/spokesperson/PrivacyDataView';
 import { CancelExerciseModal } from '../../../components/spokesperson/CancelExerciseModal';
+import { BodyBaselineModal } from '../../../components/spokesperson/BodyBaselineModal';
 import { useAuth } from '../../../context/AuthContext';
 import { ProtectedRoute } from '../../../components/auth/ProtectedRoute';
 import type { SessionSetup } from '../../../services/sessionFlowService';
@@ -41,6 +42,7 @@ function SpokespersonContent() {
   } | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string>('session-crisis-001');
   const [activeScenarioId, setActiveScenarioId] = useState<string>('crisis-voceria-01');
+  const [showBaselineModal, setShowBaselineModal] = useState<boolean>(false);
 
   // Estado para interceptar salidas accidentales durante la ejercitación
   const [pendingNav, setPendingNav] = useState<{
@@ -83,6 +85,7 @@ function SpokespersonContent() {
       }
     }
     setVoceroScreen(screen);
+    if (screen !== 'u3') setShowBaselineModal(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -157,24 +160,41 @@ function SpokespersonContent() {
           />
         )}
         {voceroScreen === 'u3' && (
-          <TechConsentView
-            setup={activeSession ?? undefined}
-            onNavigate={handleVoceroNavigate}
-            onCancel={() => {
-              setSelectedSession(null);
-              handleVoceroNavigate('u2');
-            }}
-            onBegin={() => {
-              if (activeSession) {
-                setSelectedSession({
-                  setup: { ...activeSession, status: 'consented' },
-                  userId: user.userId,
-                  clientId: user.clientId
-                });
-              }
-              setVoceroScreen('u4');
-            }}
-          />
+          <>
+            <TechConsentView
+              setup={activeSession ?? undefined}
+              paused={showBaselineModal}
+              onNavigate={handleVoceroNavigate}
+              onCancel={() => {
+                setShowBaselineModal(false);
+                setSelectedSession(null);
+                handleVoceroNavigate('u2');
+              }}
+              onBegin={() => {
+                if (activeSession) {
+                  setSelectedSession({
+                    setup: { ...activeSession, status: 'consented' },
+                    userId: user.userId,
+                    clientId: user.clientId
+                  });
+                  setShowBaselineModal(true);
+                } else {
+                  setVoceroScreen('u4');
+                }
+              }}
+            />
+            {activeSession && (
+              <BodyBaselineModal
+                isOpen={showBaselineModal}
+                sessionId={activeSession.sessionId}
+                onBack={() => setShowBaselineModal(false)}
+                onComplete={() => {
+                  setShowBaselineModal(false);
+                  setVoceroScreen('u4');
+                }}
+              />
+            )}
+          </>
         )}
         {voceroScreen === 'u4' && (
           <LiveSessionView

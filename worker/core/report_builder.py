@@ -290,12 +290,15 @@ def compute_governance_metrics(
 
 
 
-def calculate_expression_area_score(vision_summary: dict) -> dict:
+def calculate_expression_area_score(
+    vision_summary: dict,
+    baseline_comparison: Optional[Dict[str, Any]] = None,
+) -> dict:
     """
     Calcula el puntaje de 0 a 100 para el área 'expression' según los criterios de VISUM:
-    - Contacto visual: 40%
-    - Estabilidad corporal y postura: 30%
-    - Gesticulación (visibilidad y actividad de manos): 30%
+    - Sin línea base personal (estándar): Contacto visual 40% + Estabilidad/postura 30% + Gesticulación 30%.
+    - Con línea base personal: usa el puntaje postural personalizado y respeta la Regla de Experiencia
+      VISUM (si las manos no son visibles en el encuadre calibrado, se excluyen y su peso se redistribuye).
     """
     eye_pct = float(vision_summary.get("eye_contact_pct", vision_summary.get("contacto_visual_porcentaje", 0.0)))
     shoulder_score = float(vision_summary.get("shoulder_stability_score", vision_summary.get("posture_stability_score", 100.0)))
@@ -303,18 +306,45 @@ def calculate_expression_area_score(vision_summary: dict) -> dict:
     hands_vis_pct = float(vision_summary.get("hands_visible_pct", 0.0))
     hands_act_pct = float(vision_summary.get("hands_active_pct", 0.0))
 
-    # 1. Puntuación de postura y estabilidad (penaliza balanceo lateral > 0.04)
+    # 1. Puntuación de postura y estabilidad
     sway_penalty = min(40.0, sway_std * 800.0)
-    body_stability_final = max(0.0, shoulder_score - sway_penalty)
+    standard_body_stability = max(0.0, shoulder_score - sway_penalty)
 
     # 2. Puntuación de gesticulación
-    # Premia que las manos sean visibles y se usen activamente sin exceso estático
     gesticulation_score = (hands_vis_pct * 0.5) + (hands_act_pct * 0.5)
 
-    # 3. Ponderación interna del área (40% contacto, 30% postura/estabilidad, 30% gesticulación)
+    # 3. Ponderación interna del área
+    if (
+        isinstance(baseline_comparison, dict)
+        and baseline_comparison.get("mode") == "personal_baseline"
+        and baseline_comparison.get("personalizedPostureScore") is not None
+    ):
+        posture_component = float(baseline_comparison["personalizedPostureScore"])
+        excluded_zones = set(baseline_comparison.get("excludedZones") or [])
+        if "hands" in excluded_zones:
+            final_expression_score = (eye_pct * 0.50) + (posture_component * 0.50)
+        else:
+            final_expression_score = (
+                (eye_pct * 0.40)
+                + (posture_component * 0.35)
+                + (gesticulation_score * 0.25)
+            )
+        return {
+            "score": round(max(0.0, min(100.0, final_expression_score)), 2),
+            "metrics": {
+                "contacto_visual_pct": eye_pct,
+                "estabilidad_postural": round(posture_component, 2),
+                "manos_visibles_pct": hands_vis_pct,
+                "gesticulacion_activa_pct": hands_act_pct,
+                "balanceo_torso_std": sway_std,
+                "modo_postura": "personal_baseline",
+                "manos_excluidas": "hands" in excluded_zones,
+            },
+        }
+
     final_expression_score = (
         (eye_pct * 0.40) +
-        (body_stability_final * 0.30) +
+        (standard_body_stability * 0.30) +
         (gesticulation_score * 0.30)
     )
 
@@ -322,7 +352,7 @@ def calculate_expression_area_score(vision_summary: dict) -> dict:
         "score": round(max(0.0, min(100.0, final_expression_score)), 2),
         "metrics": {
             "contacto_visual_pct": eye_pct,
-            "estabilidad_postural": round(body_stability_final, 2),
+            "estabilidad_postural": round(standard_body_stability, 2),
             "manos_visibles_pct": hands_vis_pct,
             "gesticulacion_activa_pct": hands_act_pct,
             "balanceo_torso_std": sway_std
@@ -606,6 +636,7 @@ def sanitize_report_json(
     consolidated_report: Optional[Dict[str, Any]] = None,
     dialogue_turns: Optional[list] = None,
     master_duration_seconds: Optional[float] = None,
+    body_baseline_comparison: Optional[Dict[str, Any]] = None,
     **kwargs: Any,
 ) -> Dict[str, Any]:
     """
@@ -684,14 +715,29 @@ def sanitize_report_json(
     hands_vis = float(v_summary.get("hands_visible_pct", 0.0))
     frames_count = int(v_summary.get("total_frames_analyzed", vision_metrics.get("total_frames_analizados", vision_metrics.get("frames_validos", 0))))
 
-    clean_vision = {
+    clean_vision: Dict[str, Any] = {
         "eyeContactPct": round(eye_pct, 2),
         "shoulderStabilityScore": round(shoulder_score, 2),
         "bodySwayStd": round(sway_std, 4),
         "handsVisiblePct": round(hands_vis, 2),
         "totalFramesAnalyzed": frames_count,
-        "frames_analyzed": frames_count
+        "frames_analyzed": frames_count,
     }
+    resolved_baseline = (
+        body_baseline_comparison
+        if isinstance(body_baseline_comparison, dict)
+        else vision_metrics.get("body_baseline_comparison")
+    )
+    if isinstance(resolved_baseline, dict) and resolved_baseline.get("mode") == "personal_baseline":
+        clean_vision["bodyBaseline"] = resolved_baseline
+    else:
+        clean_vision["bodyBaseline"] = {
+            "mode": "standard",
+            "status": (resolved_baseline.get("status") if isinstance(resolved_baseline, dict) else "none") or "none",
+            "visibleZones": [],
+            "excludedZones": [],
+            "observations": [],
+        }
 
     # 3. Normalizar Métricas Acústicas
     clean_audio = {

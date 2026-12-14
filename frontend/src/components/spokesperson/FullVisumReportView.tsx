@@ -4,6 +4,10 @@ import React, { useState, useEffect } from 'react';
 import { VoceroScreen } from './HomePracticeView';
 import { sessionService } from '../../services/sessionService';
 import { describeRecordingAvailability } from '../../services/retentionPolicyRules';
+import {
+  BASELINE_SCORE_ZONE_LABELS,
+  describeReportBaselineMode,
+} from '../../services/bodyBaselineModel';
 import { FullVisumReport } from '../../types/api';
 import { DownloadReportButton } from '../common/DownloadReportButton';
 import { RecordingVideoPlayer } from './RecordingVideoPlayer';
@@ -131,6 +135,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
 
   // Métricas técnicas
   const vision = report?.metrics?.vision;
+  const baselineInfo = describeReportBaselineMode(vision?.bodyBaseline ?? null);
   const judge = report?.metrics?.judge;
   const dims = judge?.dimensiones || {};
 
@@ -654,6 +659,67 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Muestreo continuo</div>
               </div>
             </div>
+
+            {/* Bloque de Referencia Corporal Personalizada (VISUM) */}
+            {vision?.bodyBaseline && (
+              <div
+                style={{
+                  marginTop: '14px',
+                  padding: '14px',
+                  borderRadius: '8px',
+                  background: 'var(--soft)',
+                  border: baselineInfo.isPersonal
+                    ? '1px solid rgba(56, 189, 248, 0.35)'
+                    : '1px solid var(--line)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: baselineInfo.isPersonal ? '#38bdf8' : 'var(--muted)' }}>
+                    {baselineInfo.isPersonal ? '✓ ' : ''}{baselineInfo.badgeLabel}
+                  </span>
+                  {baselineInfo.isPersonal && vision.bodyBaseline.personalizedPostureScore != null && (
+                    <span style={{ fontSize: '12.5px', fontWeight: 700, color: getScoreColor(vision.bodyBaseline.personalizedPostureScore) }}>
+                      Postura personal: {vision.bodyBaseline.personalizedPostureScore.toFixed(1)}%
+                    </span>
+                  )}
+                </div>
+                <p style={{ margin: '0 0 8px', fontSize: '12px', color: 'var(--muted)', lineHeight: 1.5 }}>
+                  {baselineInfo.summaryText}
+                </p>
+
+                {baselineInfo.isPersonal && vision.bodyBaseline.zoneScores && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', marginBottom: '10px' }}>
+                    {(['head', 'shoulders', 'torso', 'stability'] as const).map((zoneKey) => {
+                      const val = vision.bodyBaseline?.zoneScores?.[zoneKey];
+                      if (val == null) return null;
+                      return (
+                        <div key={zoneKey} style={{ background: 'var(--panel)', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--line)' }}>
+                          <div style={{ fontSize: '11px', color: 'var(--muted)' }}>{BASELINE_SCORE_ZONE_LABELS[zoneKey]}</div>
+                          <div style={{ fontSize: '16px', fontWeight: 800, color: getScoreColor(val) }}>{val.toFixed(0)}%</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {baselineInfo.visibleZones.length > 0 && (
+                  <div style={{ fontSize: '11.5px', color: 'var(--ink)', marginBottom: '4px' }}>
+                    <strong>Zonas calibradas:</strong> {baselineInfo.visibleZones.join(', ')}
+                    {baselineInfo.excludedZones.length > 0 && (
+                      <> · <strong>Excluidas sin penalización:</strong> {baselineInfo.excludedZones.join(', ')}</>
+                    )}
+                  </div>
+                )}
+
+                {baselineInfo.observations.length > 0 && (
+                  <ul style={{ margin: '6px 0 0', paddingLeft: '18px', fontSize: '12.5px', color: 'var(--ink)', lineHeight: 1.55 }}>
+                    {baselineInfo.observations.map((obs, idx) => (
+                      <li key={idx}>{obs}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Métricas Acústicas y de Voz Parakeet */}

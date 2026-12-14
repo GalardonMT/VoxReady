@@ -46,3 +46,19 @@ class WorkerTriggerPayload(BaseModel):
     rubricVersionId: Optional[str] = None
     blobPath: str
     turns: List[TurnInterval] = []
+
+
+class BaselineAnalyzeRequest(BaseModel):
+    blobPath: Optional[str] = Field(default=None, description="Ruta temporal del clip basal en Blob Storage")
+    durationSeconds: Optional[float] = Field(default=None, ge=1.0, le=120.0)
+    staticPhaseSeconds: float = Field(default=6.0, ge=0.0, le=30.0)
+    speakingPhaseSeconds: float = Field(default=20.0, ge=0.0, le=60.0)
+    waitTimeoutSeconds: float = Field(default=18.0, ge=1.0, le=25.0)
+
+
+class WorkerBaselinePayload(BaseModel):
+    sessionId: str
+    clientId: str
+    blobPath: str
+    staticPhaseSeconds: float = 6.0
+    speakingPhaseSeconds: float = 20.0

@@ -650,6 +650,23 @@ export interface DialogueTurnReportItem {
   visionMetrics?: DialogueTurnVisionMetrics;
 }
 
+export type BodyBaselineZone = 'head' | 'shoulders' | 'torso' | 'hands';
+
+export interface BodyBaselineComparison {
+  mode: 'personal_baseline' | 'standard';
+  status?: 'ready' | 'pending' | 'skipped' | 'failed' | 'none';
+  qualityStatus?: 'good' | 'partial' | 'poor' | null;
+  visibleZones?: BodyBaselineZone[];
+  excludedZones?: BodyBaselineZone[];
+  personalizedPostureScore?: number;
+  zoneScores?: Partial<Record<'head' | 'shoulders' | 'torso' | 'stability', number>>;
+  sustainedDeviations?: Record<string, number>;
+  deltas?: Record<string, number | null>;
+  observations?: string[];
+  excludedNotice?: string | null;
+  perTurnChanges?: Array<{ turnIndex: number; sustainedChanges: string[] }>;
+}
+
 export interface FullVisumReport {
   sessionId: string;
   status: string;
@@ -679,6 +696,7 @@ export interface FullVisumReport {
       handsVisiblePct?: number;
       totalFramesAnalyzed?: number;
       frames_analyzed?: number;
+      bodyBaseline?: BodyBaselineComparison;
     };
     audio?: {
       palabrasTotales?: number;

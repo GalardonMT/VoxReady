@@ -5,7 +5,8 @@ import { useI18n } from '../../context/I18nContext';
 import { VoceroScreen } from './HomePracticeView';
 import { sessionService } from '../../services/sessionService';
 import { describeRecordingAvailability } from '../../services/retentionPolicyRules';
-import { CoachReport } from '../../types/api';
+import { describeReportBaselineMode } from '../../services/bodyBaselineModel';
+import { BodyBaselineComparison, CoachReport } from '../../types/api';
 import { RecordingVideoPlayer } from './RecordingVideoPlayer';
 import { SpokespersonLoadingView } from './SpokespersonLoadingView';
 import { DownloadReportButton } from '../common/DownloadReportButton';
@@ -48,6 +49,8 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
 
   const activeSessionId = report?.sessionId || sessionId;
   const audioMetrics = (report?.metrics as any)?.audio;
+  const bodyBaseline = ((report?.metrics as any)?.vision?.bodyBaseline ?? null) as BodyBaselineComparison | null;
+  const baselineInfo = describeReportBaselineMode(bodyBaseline);
   const expectedDuration = report?.durationSeconds || audioMetrics?.duracionSegundos || audioMetrics?.duracion_segundos;
   const recordingState = describeRecordingAvailability(report);
 
@@ -264,6 +267,44 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
           </div>
         ))}
       </div>
+
+      {/* Referencia corporal personalizada (cuando existió calibración en la sesión) */}
+      {baselineInfo.isPersonal && (
+        <div
+          className="card"
+          style={{
+            marginBottom: '16px',
+            padding: '14px 16px',
+            borderLeft: '4px solid #38bdf8',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              ✓ {baselineInfo.badgeLabel}
+            </span>
+            {bodyBaseline?.personalizedPostureScore != null && (
+              <span style={{ fontSize: '12px', fontWeight: 700, color: getScoreColor(bodyBaseline.personalizedPostureScore) }}>
+                Postura respecto a tu referencia: {Math.round(bodyBaseline.personalizedPostureScore)}%
+              </span>
+            )}
+          </div>
+          <p style={{ margin: '0 0 8px', fontSize: '12.5px', color: 'var(--muted)', lineHeight: 1.5 }}>
+            {baselineInfo.summaryText}
+          </p>
+          {baselineInfo.observations.length > 0 && (
+            <ul style={{ margin: '0 0 6px', paddingLeft: '18px', fontSize: '12.5px', color: 'var(--ink)', lineHeight: 1.5 }}>
+              {baselineInfo.observations.map((obs, idx) => (
+                <li key={idx}>{obs}</li>
+              ))}
+            </ul>
+          )}
+          {baselineInfo.excludedNotice && (
+            <div style={{ fontSize: '11.5px', color: 'var(--muted)', marginTop: '4px' }}>
+              {baselineInfo.excludedNotice}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Action buttons */}
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '20px', alignItems: 'center' }}>

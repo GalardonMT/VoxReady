@@ -61,6 +61,8 @@ jobs:
               tests/test_retention_migration.py \
               tests/test_retention_policy.py \
               tests/test_session_consent.py \
+              tests/test_baseline_migration.py \
+              tests/test_session_baseline.py \
               -q
 
   worker-tests:
@@ -108,6 +110,8 @@ jobs:
       - name: Ejecutar tests de vision si existen
         run: |
           if compgen -G "voxready-vision/tests/test_*.py" > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libegl1 libgles2 libgl1 libglib2.0-0
             pip install -r voxready-vision/requirements.txt pytest
             PYTHONPATH=voxready-vision python -m pytest voxready-vision/tests -q
           else
@@ -149,7 +153,8 @@ jobs:
           node --experimental-strip-types --test \
             tests/deletionRequestFlow.test.mjs \
             tests/retentionPolicyFlow.test.mjs \
-            tests/techConsentFlow.test.mjs
+            tests/techConsentFlow.test.mjs \
+            tests/bodyBaselineModel.test.mjs
 
       - name: Compilar Next.js (build de verificación)
         env:

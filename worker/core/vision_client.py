@@ -95,12 +95,97 @@ class VisionClient:
             hands_active_pct = round(
                 (sum(1 for f in valid_frames if f.get("hands_active")) / total_valid) * 100.0, 2
             )
-            slopes = [float(f["shoulder_slope"]) for f in valid_frames if f.get("pose_detected") and "shoulder_slope" in f]
+            slopes = [
+                float(f["shoulder_slope"])
+                for f in valid_frames
+                if f.get("pose_detected") and f.get("shoulder_slope") is not None
+            ]
             avg_slope = float(np.mean(slopes)) if slopes else 0.0
             shoulder_stability = round(max(0.0, 100.0 - (avg_slope * 1500.0)), 2)
 
-            torso_x = [float(f["torso_center_x"]) for f in valid_frames if f.get("pose_detected") and "torso_center_x" in f]
+            torso_x = [
+                float(f["torso_center_x"])
+                for f in valid_frames
+                if f.get("pose_detected") and f.get("torso_center_x") is not None
+            ]
             body_sway_std = round(float(np.std(torso_x)), 4) if len(torso_x) > 1 else 0.0
+
+            def _median_field(key: str, digits: int = 2) -> Optional[float]:
+                vals = [float(f[key]) for f in valid_frames if f.get(key) is not None]
+                return round(float(np.median(vals)), digits) if vals else None
+
+            face_pct = round(
+                (
+                    sum(
+                        1
+                        for f in valid_frames
+                        if f.get("face_detected", bool(f.get("eye_contact") or f.get("head_pitch_deg") is not None))
+                    )
+                    / total_valid
+                )
+                * 100.0,
+                2,
+            )
+            shoulders_pct = round(
+                (
+                    sum(1 for f in valid_frames if f.get("shoulders_visible", bool(f.get("pose_detected"))))
+                    / total_valid
+                )
+                * 100.0,
+                2,
+            )
+            torso_pct = round(
+                (
+                    sum(
+                        1
+                        for f in valid_frames
+                        if f.get("torso_visible", f.get("shoulders_visible", bool(f.get("pose_detected"))))
+                    )
+                    / total_valid
+                )
+                * 100.0,
+                2,
+            )
+            hips_pct = round(
+                (sum(1 for f in valid_frames if f.get("hips_visible")) / total_valid) * 100.0,
+                2,
+            )
+
+            head_x = [float(f["head_center_x"]) for f in valid_frames if f.get("head_center_x") is not None]
+            head_y = [float(f["head_center_y"]) for f in valid_frames if f.get("head_center_y") is not None]
+            head_sway_std = (
+                round(math.hypot(float(np.std(head_x)), float(np.std(head_y))), 4)
+                if len(head_x) > 1 and len(head_y) == len(head_x)
+                else 0.0
+            )
+
+            # Desplazamiento promedio de muñecas entre frames consecutivos
+            hand_displacements: List[float] = []
+            prev_left = None
+            prev_right = None
+            for f in valid_frames:
+                cur_left = f.get("left_wrist_xy")
+                cur_right = f.get("right_wrist_xy")
+                step_deltas: List[float] = []
+                if isinstance(cur_left, (list, tuple)) and len(cur_left) == 2:
+                    if prev_left is not None:
+                        step_deltas.append(
+                            math.hypot(float(cur_left[0]) - float(prev_left[0]), float(cur_left[1]) - float(prev_left[1]))
+                        )
+                    prev_left = cur_left
+                else:
+                    prev_left = None
+                if isinstance(cur_right, (list, tuple)) and len(cur_right) == 2:
+                    if prev_right is not None:
+                        step_deltas.append(
+                            math.hypot(float(cur_right[0]) - float(prev_right[0]), float(cur_right[1]) - float(prev_right[1]))
+                        )
+                    prev_right = cur_right
+                else:
+                    prev_right = None
+                if step_deltas:
+                    hand_displacements.append(float(np.mean(step_deltas)))
+            hand_motion_mean = round(float(np.mean(hand_displacements)), 4) if hand_displacements else None
 
             summary = {
                 "eye_contact_pct": eye_contact_pct,
@@ -109,6 +194,27 @@ class VisionClient:
                 "shoulder_stability_score": shoulder_stability,
                 "body_sway_std": body_sway_std,
                 "total_frames_analyzed": total_valid,
+                "face_detected_pct": face_pct,
+                "shoulders_visible_pct": shoulders_pct,
+                "torso_visible_pct": torso_pct,
+                "hips_visible_pct": hips_pct,
+                "head_pitch_median_deg": _median_field("head_pitch_deg", 2),
+                "head_roll_median_deg": _median_field("head_roll_deg", 2),
+                "head_yaw_median_deg": _median_field("head_yaw_deg", 2),
+                "head_sway_std": head_sway_std,
+                "shoulder_tilt_median_deg": _median_field("shoulder_tilt_deg", 2),
+                "shoulder_width_median": _median_field("shoulder_width_norm", 4),
+                "shoulder_to_face_ratio_median": _median_field("shoulder_to_face_ratio", 3),
+                "torso_tilt_median_deg": _median_field("torso_tilt_deg", 2),
+                "neck_head_drop_median": _median_field("neck_head_drop_ratio", 4),
+                "hand_motion_mean": hand_motion_mean,
+                "frame_quality": {
+                    "face_pct": face_pct,
+                    "shoulders_pct": shoulders_pct,
+                    "torso_pct": torso_pct,
+                    "hips_pct": hips_pct,
+                    "hands_pct": hands_visible_pct,
+                },
             }
             return {
                 "summary": summary,
@@ -124,6 +230,7 @@ class VisionClient:
                 "hands_active_pct": hands_active_pct,
                 "body_sway_std": body_sway_std,
                 "shoulder_stability_score": shoulder_stability,
+                "frame_quality": summary["frame_quality"],
                 "frame_details": all_details,
             }
 
@@ -245,6 +352,7 @@ class VisionClient:
                             "hands_active_pct": summary.get("hands_active_pct", 0.0),
                             "body_sway_std": summary.get("body_sway_std", 0.0),
                             "shoulder_stability_score": summary.get("shoulder_stability_score", 100.0),
+                            "frame_quality": summary.get("frame_quality"),
                             "frame_details": tagged_details,
                         }
                     else:

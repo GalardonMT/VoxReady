@@ -20,6 +20,7 @@ try:
     from core.llm_judge import LLMJudgeService, format_interview_dialogue, resolve_turn_followup_reason
     from core.narrative_generator import generate_visum_report
     from core.vision_client import VisionClient
+    from core.baseline_analyzer import compute_body_baseline, compare_interview_to_baseline
     from core.report_builder import (
         calculate_expression_area_score,
         sanitize_report_json,
@@ -50,6 +51,7 @@ except (ImportError, ValueError):
     from worker.core.llm_judge import LLMJudgeService, format_interview_dialogue, resolve_turn_followup_reason
     from worker.core.narrative_generator import generate_visum_report
     from worker.core.vision_client import VisionClient
+    from worker.core.baseline_analyzer import compute_body_baseline, compare_interview_to_baseline
     from worker.core.report_builder import (
         calculate_expression_area_score,
         sanitize_report_json,
@@ -458,6 +460,169 @@ def upload_report_to_blob(session_id: str, report_data: dict):
         logger.warning(f"Aviso al persistir reporte en Blob Storage: {e}")
 
 
+def delete_baseline_blob_best_effort(container_name: str, blob_name: str) -> bool:
+    """Elimina inmediatamente el clip efímero de calibración corporal bajo baselines/ (UK GDPR)."""
+    if not STORAGE_CONN or not blob_name:
+        return False
+    clean_blob = str(blob_name).strip().lstrip("/")
+    if not clean_blob.lower().startswith("baselines/") or ".." in clean_blob:
+        logger.warning(f"Se rechazó borrado fuera del prefijo baselines/: {blob_name!r}")
+        return False
+    try:
+        blob_service = BlobServiceClient.from_connection_string(STORAGE_CONN)
+        blob_client = blob_service.get_blob_client(container=container_name or CONTAINER_NAME or "recordings", blob=clean_blob)
+        blob_client.delete_blob()
+        logger.info(f"Clip temporal de calibración eliminado (UK GDPR): {container_name}/{clean_blob}")
+        return True
+    except Exception as exc:
+        if exc.__class__.__name__ in ("ResourceNotFoundError", "BlobNotFound") or getattr(exc, "status_code", None) == 404:
+            return True
+        logger.warning(f"Aviso eliminando clip basal temporal {container_name}/{clean_blob}: {exc}")
+        return False
+
+
+def extract_baseline_frames(
+    video_path: str,
+    baseline_tmp_dir: str,
+    *,
+    fps: float = 1.0,
+    max_frames: int = 40,
+) -> List[str]:
+    """Extrae fotogramas JPEG a 1 FPS del clip efímero de calibración (sin extraer audio)."""
+    frames_dir = os.path.join(baseline_tmp_dir, "frames")
+    os.makedirs(frames_dir, exist_ok=True)
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-y",
+        "-i",
+        video_path,
+        "-vf",
+        f"fps={fps}",
+        "-q:v",
+        "2",
+        os.path.join(frames_dir, "frame_%05d.jpg"),
+    ]
+    res = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45)
+    if res.returncode != 0:
+        raise RuntimeError(f"FFmpeg no pudo extraer fotogramas de calibración: {(res.stderr or '')[:200]}")
+    frame_files = sorted(glob.glob(os.path.join(frames_dir, "*.jpg")))
+    if len(frame_files) > max_frames:
+        indices = [int(i * (len(frame_files) - 1) / (max_frames - 1)) for i in range(max_frames)]
+        frame_files = [frame_files[idx] for idx in indices]
+    return frame_files
+
+
+def process_baseline_clip(
+    *,
+    session_id: str,
+    client_id: str,
+    blob_path: str,
+    static_phase_sec: float = 6.0,
+    speaking_phase_sec: float = 20.0,
+) -> Dict[str, Any]:
+    """
+    Pre-analiza el clip corto de calibración (~20-28 s), persiste únicamente el JSON numérico
+    de línea base en dbo.session_body_baseline y elimina siempre el video temporal en finally.
+    """
+    canon_session = _canonical_worker_id(session_id)
+    canon_client = _canonical_worker_id(client_id)
+    expected_blob = f"baselines/{canon_session}.webm"
+    clean_blob = str(blob_path or "").strip().lstrip("/")
+    if clean_blob != expected_blob:
+        raise ValueError("La ruta del clip de calibración no corresponde a la sesión.")
+
+    tmp_dir = os.path.join("/tmp", f"baseline_{canon_session}_{uuid.uuid4().hex[:8]}")
+    os.makedirs(tmp_dir, exist_ok=True)
+    local_clip = os.path.join(tmp_dir, "baseline.webm")
+    downloaded_container = CONTAINER_NAME or "recordings"
+    downloaded_blob = expected_blob
+
+    db_svc = DatabaseService() if SQL_CONN_STR else None
+    try:
+        dl_loc = download_blob(expected_blob, local_clip)
+        if isinstance(dl_loc, tuple) and len(dl_loc) == 2:
+            downloaded_container, downloaded_blob = dl_loc
+
+        clip_duration = probe_media_duration(local_clip)
+        baseline_fps = 1.0
+        frame_files = extract_baseline_frames(local_clip, tmp_dir, fps=baseline_fps, max_frames=40)
+        if not frame_files:
+            baseline_res = compute_body_baseline(
+                [],
+                fps=baseline_fps,
+                static_phase_sec=static_phase_sec,
+                speaking_phase_sec=speaking_phase_sec,
+                duration_seconds=clip_duration,
+            )
+        else:
+            vision_client = VisionClient(base_url=VISION_URL)
+            vision_out = vision_client.analyze_frames(frame_files, fps=baseline_fps)
+            frame_details = vision_out.get("frame_details") if isinstance(vision_out, dict) else []
+            baseline_res = compute_body_baseline(
+                frame_details or [],
+                fps=baseline_fps,
+                static_phase_sec=static_phase_sec,
+                speaking_phase_sec=speaking_phase_sec,
+                duration_seconds=clip_duration,
+            )
+
+        if db_svc:
+            try:
+                db_svc.upsert_session_body_baseline(
+                    session_id=canon_session,
+                    client_id=canon_client,
+                    status=baseline_res["status"],
+                    quality_status=baseline_res.get("qualityStatus"),
+                    duration_sec=baseline_res.get("durationSeconds"),
+                    frames_analyzed=baseline_res.get("framesAnalyzed"),
+                    visible_zones=baseline_res.get("visibleZones"),
+                    excluded_zones=baseline_res.get("excludedZones"),
+                    baseline_metrics=baseline_res.get("baselineMetrics"),
+                    error_message=baseline_res.get("errorMessage"),
+                )
+            except Exception as db_exc:
+                logger.warning(f"No se pudo persistir línea base en SQL desde worker para {canon_session}: {db_exc}")
+
+        return {
+            "sessionId": canon_session,
+            **baseline_res,
+        }
+    except Exception as exc:
+        logger.error(f"Error procesando clip de calibración corporal para sesión {canon_session}: {exc}", exc_info=True)
+        err_result = {
+            "sessionId": canon_session,
+            "status": "failed",
+            "qualityStatus": "poor",
+            "durationSeconds": None,
+            "framesAnalyzed": 0,
+            "visibleZones": [],
+            "excludedZones": ["head", "shoulders", "torso", "hands"],
+            "baselineMetrics": None,
+            "errorMessage": str(exc)[:300],
+            "message": "No fue posible procesar el video de calibración. Puedes reintentar o continuar sin calibración.",
+        }
+        if db_svc:
+            try:
+                db_svc.upsert_session_body_baseline(
+                    session_id=canon_session,
+                    client_id=canon_client,
+                    status="failed",
+                    quality_status="poor",
+                    visible_zones=[],
+                    excluded_zones=["head", "shoulders", "torso", "hands"],
+                    baseline_metrics=None,
+                    error_message=err_result["errorMessage"],
+                )
+            except Exception:
+                pass
+        return err_result
+    finally:
+        # Minimización UK GDPR: el clip temporal de calibración nunca se retiene
+        delete_baseline_blob_best_effort(downloaded_container, downloaded_blob)
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def process_session_pipeline(
     session_id: str,
     job_id: str,
@@ -860,10 +1025,54 @@ def process_session_pipeline(
         if reporte_juez.infraccion_linea_roja:
             score_estrategico = min(score_estrategico, rubric_cfg.red_line_cap)
 
-        # 6. Fusión Multivariable y Puntuaciones por Área (Rúbrica Ponderada)
+        # 6. Fusión Multivariable y Puntuaciones por Área (Rúbrica Ponderada + Línea Base Personal VISUM)
+        baseline_record = None
+        if db_svc:
+            baseline_record = db_svc.get_session_body_baseline(internal_session_id)
+            if isinstance(baseline_record, dict) and baseline_record.get("status") == "pending":
+                bl_wait_timeout = float(os.getenv("BASELINE_WAIT_TIMEOUT_SEC", "10.0"))
+                bl_started = time.monotonic()
+                while (
+                    isinstance(baseline_record, dict)
+                    and baseline_record.get("status") == "pending"
+                    and (time.monotonic() - bl_started) < bl_wait_timeout
+                ):
+                    time.sleep(1.5)
+                    baseline_record = db_svc.get_session_body_baseline(internal_session_id)
+
+        adaptive_fps_for_baseline = 1.0 if (master_video_duration is not None and master_video_duration > 300.0) else 2.0
+        baseline_comparison = compare_interview_to_baseline(
+            vision_metrics.get("frame_details"),
+            baseline_record,
+            turns=db_turns or None,
+            frame_files=frame_files,
+            adaptive_fps=adaptive_fps_for_baseline,
+        )
+        if baseline_comparison:
+            vision_metrics["body_baseline_comparison"] = baseline_comparison
+            logger.info(
+                "Comparación contra línea base corporal aplicada para sesión %s "
+                "(postura personalizada=%.1f, zonas=%s, excluidas=%s)",
+                session_id,
+                baseline_comparison["personalizedPostureScore"],
+                baseline_comparison["visibleZones"],
+                baseline_comparison["excludedZones"],
+            )
+        elif isinstance(baseline_record, dict) and baseline_record.get("status"):
+            vision_metrics["body_baseline_comparison"] = {
+                "mode": "standard",
+                "status": baseline_record.get("status"),
+                "visibleZones": [],
+                "excludedZones": [],
+                "observations": [],
+            }
+
         vision_summary = vision_metrics.get("summary") or vision_metrics
         if any(k in vision_summary for k in ["hands_visible_pct", "body_sway_std", "shoulder_stability_score"]):
-            expression_eval = calculate_expression_area_score(vision_summary)
+            expression_eval = calculate_expression_area_score(
+                vision_summary,
+                baseline_comparison=baseline_comparison,
+            )
             score_visual = float(expression_eval["score"])
         else:
             eye_pct = float(vision_metrics.get("eye_contact_percentage", 0.0))
@@ -956,7 +1165,12 @@ def process_session_pipeline(
                 "expresion": {
                     "score": score_visual,
                     "contacto_visual_pct": eye_contact_val,
-                    "postura_score": posture_val,
+                    "postura_score": (
+                        baseline_comparison["personalizedPostureScore"]
+                        if baseline_comparison
+                        else posture_val
+                    ),
+                    "modo_postura": "personal_baseline" if baseline_comparison else "standard",
                     "manos_visibles_pct": vision_summary.get("hands_visible_pct", 0.0),
                     "gesticulacion_activa_pct": vision_summary.get("hands_active_pct", 0.0),
                     "balanceo_torso_std": sway_val,
@@ -996,6 +1210,8 @@ def process_session_pipeline(
             }
         }
         consolidated_intermediate['rubric_descriptors'] = rubric_cfg.descriptors
+        if baseline_comparison:
+            consolidated_intermediate["comparacion_linea_base_corporal"] = baseline_comparison
         visum_narrative = generate_visum_report(
             client=client_visum,
             model_name=LLM_MODEL,
@@ -1029,6 +1245,7 @@ def process_session_pipeline(
             governance=governance_metrics,
             dialogue_turns=dialogue_turns_payload,
             master_duration_seconds=evidence_duration,
+            body_baseline_comparison=vision_metrics.get("body_baseline_comparison"),
         )
         cleaned_report["recordingEvidence"] = recording_evidence
 
