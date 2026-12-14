@@ -523,6 +523,24 @@ def test_partial_with_complete_evidence_can_be_claimed():
     assert lease["readOnly"] is False
 
 
+def test_partial_review_leaves_unavailable_expression_unscored():
+    cursor = DomainCursor(source_status="partial", evidence=True)
+    stored = snapshot()
+    stored["areas"][0]["aiValue"] = None
+    stored["areas"][0]["editable"] = False
+    cursor.case["ai_snapshot_json"] = json.dumps(stored)
+    lease = acquire(cursor)
+    request = review_request(lease)
+    request["rubricCorrections"] = [item for item in request["rubricCorrections"]
+                                    if item["areaId"] != AREA_IDS["expression"]]
+
+    result = labeling_store.submit_review(cursor, CASE_ID, ACTOR_A, request, now=NOW)
+
+    assert result["replayed"] is False
+    assert len(cursor.area_corrections) == 3
+    assert all(str(item[1]) != AREA_IDS["expression"] for item in cursor.area_corrections)
+
+
 def test_claim_claim_renew_release_reclaim_and_two_tabs():
     cursor = DomainCursor()
     lease = acquire(cursor)

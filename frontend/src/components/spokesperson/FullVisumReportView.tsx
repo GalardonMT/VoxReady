@@ -100,6 +100,12 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
     if (sc >= 50) return '#f59e0b'; // Amarillo aceptable
     return '#ef4444'; // Rojo crítico
   };
+  const getDetailColor = (sc: number | null | undefined) => {
+    if (typeof sc !== 'number' || !Number.isFinite(sc)) return 'var(--muted)';
+    if (sc >= 75) return 'var(--report-green)';
+    if (sc >= 50) return 'var(--report-amber)';
+    return 'var(--report-red)';
+  };
 
   const getScoreBadgeText = (sc: number | null | undefined) => {
     if (typeof sc !== 'number' || !Number.isFinite(sc)) return 'No evaluable';
@@ -173,7 +179,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
   }
 
   return (
-    <div className="canvas-content" style={{ maxWidth: '1040px', margin: '0 auto', paddingBottom: '60px' }}>
+    <div className="canvas-content body-report" style={{ maxWidth: '1040px', margin: '0 auto', paddingBottom: '60px' }}>
       {/* Botón superior de retorno */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
         <button
@@ -472,7 +478,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                 <span style={{ fontSize: '18px' }}>🛡️</span>
-                <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: '#10b981' }}>
+                <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--report-green, #087755)' }}>
                   Fortaleza Principal (Piso Sólido)
                 </span>
               </div>
@@ -491,7 +497,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                 <span style={{ fontSize: '18px' }}>🎯</span>
-                <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: '#f59e0b' }}>
+                <span style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--report-amber, #985000)' }}>
                   Foco de Desarrollo Estratégico
                 </span>
               </div>
@@ -510,7 +516,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
               padding: '20px 24px'
             }}
           >
-            <div style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: '#818cf8', letterSpacing: '0.8px', marginBottom: '6px' }}>
+            <div style={{ fontSize: '11px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--report-indigo, #4338a6)', letterSpacing: '0.8px', marginBottom: '6px' }}>
               💡 Fórmula Práctica Recomendada por VISUM Consulting
             </div>
             <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ink)', lineHeight: 1.5, marginBottom: '6px' }}>
@@ -523,7 +529,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
 
           {/* Hallazgos Transversales y Continuidad */}
           <div className="card" style={{ padding: '20px' }}>
-            <div style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--accent2)', marginBottom: '10px' }}>
+            <div style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', color: 'var(--report-accent-text, var(--accent2))', marginBottom: '10px' }}>
               🔍 Hallazgos Transversales y Observación Pedagógica
             </div>
             <p style={{ fontSize: '13.5px', lineHeight: 1.6, color: 'var(--ink)', marginBottom: '14px' }}>
@@ -595,7 +601,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Contacto Visual a Cámara</div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: getScoreColor(vision?.eyeContactPct) }}>
+                <div style={{ fontSize: '22px', fontWeight: 800, color: getDetailColor(vision?.eyeContactPct) }}>
                   {formatMetric(vision?.eyeContactPct, '%')}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Mirada fija en lente</div>
@@ -603,7 +609,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
 
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Postura corporal</div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: getScoreColor(posture ? posture.score : vision?.shoulderStabilityScore) }}>
+                <div style={{ fontSize: '22px', fontWeight: 800, color: getDetailColor(posture ? posture.score : vision?.shoulderStabilityScore) }}>
                   {formatMetric(posture ? posture.score : vision?.shoulderStabilityScore, ' / 100')}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>{posture ? 'Respecto de tu referencia personal' : 'Método anterior'}</div>
@@ -646,7 +652,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Ritmo de Habla (WPM)</div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.wpmGlobal == null ? 'var(--muted)' : audio.wpmGlobal >= 110 && audio.wpmGlobal <= 150 ? '#10b981' : '#f59e0b' }}>
+                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.wpmGlobal == null ? 'var(--muted)' : audio.wpmGlobal >= 110 && audio.wpmGlobal <= 150 ? 'var(--report-green)' : 'var(--report-amber)' }}>
                   {formatMetric(audio?.wpmGlobal, ' WPM')}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Rango óptimo: 120–150</div>
@@ -662,7 +668,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
 
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Pausas Prolongadas</div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.pausasProlongadas == null ? 'var(--muted)' : audio.pausasProlongadas > 3 ? '#ef4444' : '#10b981' }}>
+                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.pausasProlongadas == null ? 'var(--muted)' : audio.pausasProlongadas > 3 ? 'var(--report-red)' : 'var(--report-green)' }}>
                   {formatMetric(audio?.pausasProlongadas)}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Silencios &gt; 1.5s</div>
@@ -670,7 +676,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
 
               <div style={{ background: 'var(--soft)', padding: '12px', borderRadius: '8px', border: '1px solid var(--line)' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginBottom: '4px' }}>Densidad de Muletillas</div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.densidadMuletillasPct == null ? 'var(--muted)' : audio.densidadMuletillasPct > 3 ? '#ef4444' : '#10b981' }}>
+                <div style={{ fontSize: '22px', fontWeight: 800, color: audio?.densidadMuletillasPct == null ? 'var(--muted)' : audio.densidadMuletillasPct > 3 ? 'var(--report-red)' : 'var(--report-green)' }}>
                   {formatMetric(audio?.densidadMuletillasPct, '%', 1)}
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>Tolerancia máx: 3.0%</div>

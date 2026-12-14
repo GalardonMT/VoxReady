@@ -44,6 +44,8 @@ test('posture card distinguishes evaluated zero, voluntary exclusion and unavail
 test('missing body result is shown without a number or a critical score badge', () => {
   const html = renderCard({ ...partial, score: null, status: 'unavailable', zones: partial.zones.map(zone => ({ ...zone, score: null, status: 'unavailable' })) });
   assert.match(html, /No evaluable/);
+  assert.match(html, /no se puntuaron/);
+  assert.doesNotMatch(html, /Comparada con tu propia referencia/);
   assert.doesNotMatch(html, /\/ 100|Crítico|91%|85%/);
 });
 test('historical method is identified without inventing a personal posture score', () => {

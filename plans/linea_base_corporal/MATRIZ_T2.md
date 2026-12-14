@@ -1,7 +1,8 @@
 # T2. Matriz de aceptación
 
-Casos definidos para las siguientes tareas; **no ejecutados** salvo la
-verificación documental descrita en [CIERRE_TAREA_2.md](CIERRE_TAREA_2.md).
+Matriz original de aceptación. Las ejecuciones y sus límites se documentan en
+los cierres de T3 a T11; los casos que requieren cámara física o despliegue
+siguen pendientes de esa validación.
 Contrato: [CONTRATO_T2.md](CONTRATO_T2.md).
 
 | ID | Caso | Resultado esperado | Tarea de validación |
@@ -36,7 +37,7 @@ Contrato: [CONTRATO_T2.md](CONTRATO_T2.md).
 | M28 | Cambio de cámara/pestaña oculta/cancelación | No mezclar captura ni navegar por respuesta tardía; limpiar RAM y dispositivos. | T7/T8 |
 | M29 | Servicio de visión caído | Reintento explícito o entrenamiento con ausencia corporal; conservar requisitos técnicos. | T8/T9 |
 | M30 | Persistencia de medios | Inspeccionar navegador/API/visión/proxy/telemetría: sin imágenes/audio/video en disco, storage, DB o colas de calibración. | T11 |
-| M31 | Primera práctica y reutilización | 10+25 s la primera; 5 s en siguiente; ninguna actualiza baseline sin elección. | T7/T8 |
+| M31 | Primera práctica y reutilización | 10+25 s la primera; 10+15 s en siguiente; ninguna actualiza baseline sin elección. | T7/T8/T11 |
 | M32 | Comparación histórica cambia cobertura o método | Mostrar diferencia; no presentar delta de nota como mejora directamente comparable. | T10 |
 | M33 | Operación por teclado y tamaños de pantalla | Acciones accesibles, cámara legible, foco visible, error recuperable. | T7/T11 |
 | M34 | Activación/rollback parcial | Sesiones nuevas solo con stack compatible; antiguas conservan ruta identificada; no downgrade silencioso. | T11/T12 |

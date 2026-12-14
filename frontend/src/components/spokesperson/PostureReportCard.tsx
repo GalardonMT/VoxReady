@@ -14,7 +14,7 @@ export function PostureReportCard({ posture }: { posture: PostureReportModel | n
 
   return <section className={styles.card} aria-label="Postura corporal">
     <div className={styles.heading}>
-      <div><h2>Tu postura durante la entrevista</h2><p>Comparada con tu propia referencia.</p></div>
+      <div><h2>Tu postura durante la entrevista</h2><p>{posture.score === null ? 'Resultado de esta sesión.' : 'Comparada con tu propia referencia.'}</p></div>
       <div className={styles.score}>
         <strong>{posture.score === null ? 'No evaluable' : `${Math.round(posture.score)} / 100`}</strong>
         <span>{posture.score === null ? 'Sin una puntuación de postura' : 'Resultado de postura'}</span>
@@ -32,7 +32,9 @@ export function PostureReportCard({ posture }: { posture: PostureReportModel | n
         <p>{zone.reason}</p>
       </li>)}
     </ul>
-    <p className={styles.note}>Las zonas excluidas o sin información suficiente no reducen tu puntaje.</p>
+    <p className={styles.note}>{posture.score === null
+      ? 'Las zonas excluidas o sin información suficiente no se puntuaron.'
+      : 'Las zonas excluidas o sin información suficiente no reducen tu puntaje.'}</p>
     {posture.comparisonNote && <p className={styles.note}>{posture.comparisonNote}</p>}
   </section>;
 }

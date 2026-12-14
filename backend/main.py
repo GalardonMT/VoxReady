@@ -1132,18 +1132,49 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
                             "crossSignal": cross_signal or "",
                             "visum": {
                                 "sintesisEjecutiva": {
-                                    "diagnosticoGeneral": "Evaluación estructurada completada.",
+                                    "diagnosticoGeneral": "",
                                     "fortalezaPrincipal": strengths[0] if strengths else "",
                                     "focoDesarrollo": improvements[0] if improvements else "",
-                                    "continuidadRecomendada": "Entrenamiento continuo en vocería de crisis."
+                                    "continuidadRecomendada": ""
                                 },
-                                "formulaRecomendada": "Reconocer el impacto -> Explicar certezas -> Acciones en curso.",
-                                "hallazgosTransversales": "Desempeño registrado en sistema de evaluación."
+                                "formulaRecomendada": "",
+                                "hallazgosTransversales": ""
                             }
                         },
                         "areaScores": area_scores_list,
                         "generatedAt": gen_at.isoformat() if gen_at else datetime.now(timezone.utc).isoformat()
                     }
+                    # A tables-only report can lack the fusion payload. Keep the
+                    # session's body method and exclusions explicit rather than
+                    # presenting a personal session as a legacy report.
+                    marker = cur.execute(
+                        "SELECT COL_LENGTH(N'dbo.session',N'body_calibration_contract_version')"
+                    ).fetchone()
+                    if marker and marker[0] is not None:
+                        selection = cur.execute("""
+                            SELECT s.body_calibration_contract_version, b.reference_id,
+                                   b.scoring_version, b.result_json
+                            FROM dbo.[session] s
+                            LEFT JOIN dbo.session_body_reference b ON b.session_id=s.id
+                                AND b.user_id=s.user_id AND b.client_id=s.client_id
+                            WHERE s.id=? AND s.is_deleted=0
+                        """, access['id']).fetchone()
+                        if selection and selection[0] is not None:
+                            try:
+                                result = json.loads(selection[3]) if selection[3] else {}
+                            except (TypeError, ValueError):
+                                result = {}
+                            excluded = result.get('excludedZones', []) if isinstance(result, dict) else []
+                            reason = result.get('reason') if isinstance(result, dict) else None
+                            sql_report['bodyContinuity'] = {
+                                'contractVersion': selection[0],
+                                'scoringVersion': selection[2],
+                                'referenceId': str(selection[1]) if selection[1] else None,
+                                'userExcludedZones': excluded if isinstance(excluded, list) else [],
+                                'global': {'bodyScore': None, 'status': 'unavailable',
+                                           'reason': reason if reason == 'user_skipped' else 'analysis_result_missing',
+                                           'zones': {}},
+                            }
         except Exception as sqle:
             logger.warning(f"Aviso al consultar reporte en Azure SQL ({session_id}): {sqle}")
 
@@ -1171,7 +1202,7 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
             "focoDesarrollo": sintesis_ej.get("focoDesarrollo", sintesis_ej.get("foco_desarrollo", "")),
             "continuidadRecomendada": sintesis_ej.get("continuidadRecomendada", sintesis_ej.get("continuidad_recomendada", ""))
         },
-        "formulaRecomendada": visum.get("formulaRecomendada") or visum.get("desempeno_observado", {}).get("formula_practica_recomendada", "Secuencia en 3 pasos: Reconocer el impacto -> Explicar certezas -> Acciones en curso."),
+        "formulaRecomendada": visum.get("formulaRecomendada") or visum.get("desempeno_observado", {}).get("formula_practica_recomendada", ""),
         "hallazgosTransversales": visum.get("hallazgosTransversales") or visum.get("hallazgos_transversales") or ""
     }
 
@@ -1220,12 +1251,7 @@ def get_session_report(session_id: str, user: dict = Depends(verify_token)):
         "visumExecutive": visum_executive,
         "metricsSummary": metrics_summary,
         "metrics": metrics_obj,
-        "governance": final_report.get("governance") or {
-            "pipelineConfidenceScore": 70.0,
-            "interChannelDisparityDelta": 0.0,
-            "requiresHumanReview": False,
-            "rubricVersionCode": "published"
-        },
+        "governance": final_report.get("governance") or {},
         "puntuacion_global": final_report.get("puntuacion_global", {}),
         "transcript": final_report.get("transcript") or "",
         "dialogueTurns": final_report.get("dialogueTurns") or []

@@ -33,6 +33,8 @@ const roundedScore = (...values: unknown[]) => {
 };
 const textList = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0) : [];
 const metricText = (value: unknown, suffix = '') => typeof value === 'number' && Number.isFinite(value) ? `${value}${suffix}` : 'no evaluable';
+const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+  ? value as Record<string, unknown> : {};
 
 const DEFAULT_ANALYSIS_STEPS: MultimodalAnalysisStep[] = [
   { id: 'content', label: 'Contenido y coherencia de discurso', status: 'done' },
@@ -96,6 +98,7 @@ export const sessionService = {
    * Solicita una URL firmada SAS de Azure Blob Storage para subida directa (Zero-Proxy)
    */
   async getUploadUrl(sessionId: string, _extension: string = 'webm'): Promise<RecordingUrlResponse> {
+    void _extension;
     try {
       const res = await apiFetch<{ upload_url: string; blob_name: string }>(
         `/api/sessions/${sessionId}/upload-url`,
@@ -178,7 +181,7 @@ export const sessionService = {
     const formattedTurns: TurnInterval[] = [];
     const questionMarks: QuestionMark[] = [];
 
-    turnsOrMarks.forEach((item: any, idx: number) => {
+    turnsOrMarks.forEach((item, idx: number) => {
       if ('questionIndex' in item) {
         questionMarks.push(item as QuestionMark);
         const start = Math.round(Number(item.startMs) || 0);
@@ -243,9 +246,10 @@ export const sessionService = {
   async getRawReport(sessionId: string): Promise<AzureReportResponse> {
     try {
       return await apiFetch<AzureReportResponse>(`/api/sessions/${sessionId}/report`);
-    } catch (error: any) {
+    } catch (error) {
+      const failure = error as { status?: number; problem?: { status?: number } } | null;
       // HTTP 409 Conflict: El análisis continúa ejecutándose en el worker
-      if (error?.status === 409 || error?.problem?.status === 409) {
+      if (failure?.status === 409 || failure?.problem?.status === 409) {
         return {
           session_id: sessionId,
           sessionId: sessionId,
@@ -288,7 +292,7 @@ export const sessionService = {
           crossSignal: typeof raw.narrative?.crossSignal === 'string' ? raw.narrative.crossSignal : '',
         };
         if (!full.durationSeconds) {
-          const d = full.metrics?.audio?.duracionSegundos || (full as any)?.metricsSummary?.durationSeconds;
+          const d = full.metrics?.audio?.duracionSegundos || full.metricsSummary?.durationSeconds;
           if (d) full.durationSeconds = d;
         }
         return full;
@@ -309,9 +313,9 @@ export const sessionService = {
       if (raw && (raw.status === 'completed' || raw.overallScore !== undefined || raw.puntuacion_global)) {
         const p = raw.puntuacion_global || {};
         const m = raw.metrics || {};
-        const v = m.vision || {};
-        const a = m.audio || {};
-        const j = m.judge || {};
+        const v = record(m.vision);
+        const a = record(m.audio);
+        const j = record(m.judge);
 
         const globalScore = roundedScore(raw.overallScore, p.score_general);
         
@@ -330,18 +334,18 @@ export const sessionService = {
 
         // Fortalezas y mejoras desde narrative o judge
         const narrative = (raw.narrative || {}) as { strengths?: string[]; improvements?: string[]; crossSignal?: string };
-        const strengths = Array.isArray(narrative.strengths) ? textList(narrative.strengths) : textList((j as any)?.strengths);
-        const improvements = Array.isArray(narrative.improvements) ? textList(narrative.improvements) : textList((j as any)?.weaknesses);
-        const crossSignalQuote = narrative.crossSignal || (j as any)?.executive_summary || '';
+        const strengths = Array.isArray(narrative.strengths) ? textList(narrative.strengths) : textList(j.strengths);
+        const improvements = Array.isArray(narrative.improvements) ? textList(narrative.improvements) : textList(j.weaknesses);
+        const crossSignalQuote = narrative.crossSignal || (typeof j.executive_summary === 'string' ? j.executive_summary : '');
 
         // Métricas visuales legibles
-        const eyePct = firstScore((v as any)?.eyeContactPct, (v as any)?.eye_contact_percentage);
+        const eyePct = firstScore(v.eyeContactPct, v.eye_contact_percentage);
         const posture = getPostureReport(raw);
-        const postureScore = posture ? posture.score : firstScore((v as any)?.shoulderStabilityScore, (v as any)?.average_posture_score);
-        const wpmVal = (a as any)?.wpmGlobal ?? (a as any)?.wpm;
-        const fillersCount = (a as any)?.fillerWordsCount ?? (a as any)?.fillers_count ?? (a as any)?.muletillasDetectadas?.length;
-        const pausesCount = (a as any)?.pausasProlongadas ?? (a as any)?.silence_pauses;
-        const durationSecs = Number((a as any)?.duracionSegundos ?? (a as any)?.duracion_segundos ?? (raw as any)?.durationSeconds ?? 0);
+        const postureScore = posture ? posture.score : firstScore(v.shoulderStabilityScore, v.average_posture_score);
+        const wpmVal = a.wpmGlobal ?? a.wpm;
+        const fillersCount = a.fillerWordsCount ?? a.fillers_count ?? (Array.isArray(a.muletillasDetectadas) ? a.muletillasDetectadas.length : undefined);
+        const pausesCount = a.pausasProlongadas ?? a.silence_pauses;
+        const durationSecs = Number(a.duracionSegundos ?? a.duracion_segundos ?? raw.durationSeconds ?? 0);
 
         return {
           sessionId: raw.sessionId || raw.session_id || sessionId,
@@ -382,7 +386,7 @@ export const sessionService = {
               name: 'Estrategia de crisis y empatía',
               channel: 'Fusión Multimodal',
               score: crisisScore,
-              criteria: (j as any)?.bridging_detected ? 'Técnica de bridging detectada' : 'Control y manejo de crisis'
+              criteria: j.bridging_detected ? 'Técnica de bridging detectada' : 'Control y manejo de crisis'
             }
           ],
           metrics: m as Record<string, unknown>

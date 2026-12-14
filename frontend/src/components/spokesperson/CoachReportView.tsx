@@ -102,9 +102,9 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
   }));
   const getScoreColor = (score: number | null) => {
     if (score == null || !Number.isFinite(score)) return 'var(--muted)';
-    if (score >= 75) return '#10b981';
-    if (score >= 50) return '#f59e0b';
-    return '#ef4444';
+    if (score >= 75) return 'var(--report-green)';
+    if (score >= 50) return 'var(--report-amber)';
+    return 'var(--report-red)';
   };
 
   if (loading) {
@@ -129,7 +129,7 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
   }
 
   return (
-    <div className="canvas-content">
+    <div className="canvas-content body-report">
       {/* Global Evaluation Card */}
       <div className="card" style={{ marginBottom: '18px' }}>
         <div
@@ -179,7 +179,7 @@ export const CoachReportView: React.FC<CoachReportViewProps> = ({
                 borderRadius: '6px',
                 background: globalScore === null ? 'var(--soft)' : globalScore >= 75 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
                 color: getScoreColor(globalScore),
-                border: `1px solid ${getScoreColor(globalScore)}40`
+                border: `1px solid color-mix(in srgb, ${getScoreColor(globalScore)} 25%, transparent)`
               }}
             >
               {globalScore === null ? 'No evaluable' : globalScore >= 75 ? 'Sobresaliente' : globalScore >= 50 ? 'Aceptable' : 'Crítico'}

@@ -59,6 +59,50 @@ def test_report_preserves_zero_or_unavailable_and_body_context(monkeypatch, scor
     assert result['bodyContinuity'] == body and result['scoringAvailability']['expression'] is None
 
 
+def test_tables_only_report_keeps_personal_method_without_inventing_posture(monkeypatch):
+    monkeypatch.setattr(main, 'SQL_CONN_STR', 'test-db')
+    monkeypatch.setattr(main, 'STORAGE_CONN_STR', '')
+    monkeypatch.setattr(main.spokesperson_store, 'require_session_access',
+                        lambda *args, **kwargs: {'id': 'owned'})
+    monkeypatch.setattr(main, '_generate_playback_sas_url', lambda *args: None)
+
+    class Cursor:
+        query = ''
+
+        def execute(self, query, *params):
+            self.query = query
+            return self
+
+        def fetchone(self):
+            if 'SELECT s.status, sc.title' in self.query:
+                return ('completed', 'Escenario')
+            if 'SELECT TOP 1 apr.summary_json' in self.query:
+                return None
+            if 'SELECT r.id, r.overall_score' in self.query:
+                return ('report-id', None, '[]', '[]', '', None, 'completed')
+            if 'COL_LENGTH' in self.query:
+                return (64,)
+            if 'SELECT s.body_calibration_contract_version' in self.query:
+                return ('body-reference-v1', 'reference-id', 'continuity-draft-v1',
+                        json.dumps({'excludedZones': ['torso'], 'reason': None}))
+            return None
+
+        def fetchall(self):
+            return []
+
+    cursor = Cursor()
+    connection = MagicMock()
+    connection.__enter__.return_value.cursor.return_value = cursor
+    monkeypatch.setattr(main.pyodbc, 'connect', lambda *args, **kwargs: connection)
+    result = main.get_session_report('owned', {})
+    assert result['overallScore'] is None
+    assert result['bodyContinuity']['userExcludedZones'] == ['torso']
+    assert result['bodyContinuity']['global']['status'] == 'unavailable'
+    assert result['bodyContinuity']['global']['bodyScore'] is None
+    assert result['narrative']['visum']['formulaRecomendada'] == ''
+    assert result['governance'] == {}
+
+
 @pytest.fixture
 def authorized_session(monkeypatch):
     def allow(_connection_string, _claims, _session_id, *, read_only=False):

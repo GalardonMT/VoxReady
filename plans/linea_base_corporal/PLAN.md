@@ -3,7 +3,8 @@
 Fecha: 10 de diciembre de 2026, America/Santiago.
 Rama: `feat/linea-base-corporal`.
 Base sincronizada: `main` y `origin/main`, commit `32afb736cb8c1a49d79dc28cadc514507e198b4e`.
-Estado: T1 y T2 completadas. T3 a T6 implementadas con verificación local. Sigue T7.
+Estado: T1 a T12 completadas en código y verificación local. La activación
+requiere prueba con cámara física, validación en despliegue y umbrales VISUM.
 
 ## Objetivo
 
@@ -65,9 +66,9 @@ mensaje. La preparación autorizada de Git y la documentación se realizan ahora
 | 4. Calibración guiada | T7. Implementar cámara grande y captura | Pantalla entre consentimiento y entrevista; registro inicial 10 s + 25 s y comprobación 10 s + 15 s; texto centrado, exclusiones, repetir/cancelar, calidad y limpieza. Agregados confirmados disponibles en el contexto del worker por sesión. | Implementada y verificada localmente; ver [cierre T7](CIERRE_TAREA_7.md). |
 | 4. Calibración guiada | T8. Reutilizar y resolver problemas | Comprobación de 10 + 15 s, nueva referencia voluntaria, cambio de cámara/encuadre, calidad parcial y recuperación de condiciones o conflictos. Se permite entrenar con mediciones excluidas. | Implementada y verificada localmente; ver [cierre T8](CIERRE_TAREA_8.md). |
 | 5. Evaluación e informe | T9. Integrar análisis personalizado | Worker usa la versión fijada por sesión y tiempos reales; normaliza componentes disponibles y conserva zonas ausentes sin cero ni notas por defecto. | Implementada y verificada localmente; ver [cierre T9](CIERRE_TAREA_9.md). |
-| 5. Evaluación e informe | T10. Mostrar resultados explicables | Informe resume cambios sostenidos, calidad y referencia usada; muestra “no evaluable” donde corresponde. Áreas y métricas derivadas no reintroducen una nota corporal ausente. Historial identifica diferencias de método. | Pendiente; depende de T9. |
-| 6. Verificación y entrega | T11. Verificar recorrido completo | Pruebas funcionales/integración, migración local, permisos entre cuentas/empresas, captura sin almacenamiento, navegador y revisión visual con evidencia separada de pruebas con cámara real. | Pendiente; depende de T10. |
-| 6. Verificación y entrega | T12. Revisar y preparar entrega | Revisión de código y seguridad, documentación final, limitaciones y parámetros VISUM pendientes; diff y propuesta de commit revisables. Entornos y despliegue requieren verificación específica. | Pendiente; depende de T11. |
+| 5. Evaluación e informe | T10. Mostrar resultados explicables | Informe resume cambios sostenidos, calidad y referencia usada; muestra “no evaluable” donde corresponde. Áreas y métricas derivadas no reintroducen una nota corporal ausente. Historial identifica diferencias de método. | Implementada y verificada localmente; ver [cierre T10](CIERRE_TAREA_10.md). |
+| 6. Verificación y entrega | T11. Verificar recorrido completo | Pruebas funcionales/integración, migración local, permisos entre cuentas/empresas, captura sin almacenamiento, navegador y revisión visual con evidencia separada de pruebas con cámara real. | Verificada localmente con cámara simulada y servicios por componente; cámara física y despliegue pendientes. Ver [cierre T11](CIERRE_TAREA_11.md). |
+| 6. Verificación y entrega | T12. Revisar y preparar entrega | Revisión de código y seguridad, documentación final, limitaciones y parámetros VISUM pendientes; diff y propuesta de commit revisables. Entornos y despliegue requieren verificación específica. | Preparada para revisión de cambios; ver [cierre T12](CIERRE_TAREA_12.md). Activación pendiente. |
 
 ## Contenido mínimo de T2
 
