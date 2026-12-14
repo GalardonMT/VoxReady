@@ -44,18 +44,18 @@ export const CancelExerciseModal: React.FC<CancelExerciseModalProps> = ({
   // Textos adaptativos según el motivo
   let defaultTitle = '¿Deseas cancelar la ejercitación?';
   let defaultDesc =
-    'Estás a punto de cancelar tu ejercitación. La grabación en curso se descartará y la sesión quedará registrada como cancelada.';
-  let badgeText = '🔒 La grabación no se guardará.';
+    'Estás a punto de cancelar tu ejercitación. Si cancelas ahora, la grabación en curso se descartará por completo y no se guardará ningún progreso ni se enviará nada a la base de datos.';
+  let badgeText = '🔒 Privacidad: Ningún registro ni video será almacenado en la base de datos.';
 
   if (reason === 'tab_switch') {
     defaultTitle = '⚠️ Ejercitación pausada por cambio de pestaña';
     defaultDesc =
-      'Detectamos que saliste de la pestaña durante la ejercitación. La sesión está pausada. Si decides cancelar, quedará registrada como cancelada y se descartará la grabación.';
+      'Detectamos que saliste de la pestaña durante la ejercitación. Para garantizar la concentración y la validez de la evaluación, la sesión fue pausada. Si decides cancelar, nada se enviará a la base de datos.';
     badgeText = '⏸️ La grabación está en pausa. Puedes continuar cuando estés listo.';
   } else if (reason === 'nav_leave') {
     defaultTitle = '¿Salir y cancelar la ejercitación?';
     defaultDesc =
-      'Tienes una ejercitación en curso. Si sales a otra sección de la plataforma, la sesión quedará registrada como cancelada y se descartará la grabación.';
+      'Tienes una ejercitación en curso. Si sales a otra sección de la plataforma, la práctica se cancelará y ningún progreso ni grabación se guardará en la base de datos.';
     badgeText = '⚠️ Salir ahora descartará todo el avance de esta sesión.';
   }
 

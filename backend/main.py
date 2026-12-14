@@ -681,7 +681,6 @@ def list_my_sessions(status: str = "completed", user: dict = Depends(verify_toke
         except HTTPException:
             raise
         except pyodbc.Error:
-            logger.exception("Azure SQL falló al consultar el historial de sesiones")
             raise HTTPException(503, 'No se pudo consultar el historial de sesiones.') from None
     else:
         raise HTTPException(503, 'Azure SQL no está configurado.')
@@ -721,14 +720,6 @@ def get_session(session_id: str, user: dict = Depends(verify_token)):
             "termDays": 30
         }
     }
-
-@app.post("/sessions/{session_id}/cancel")
-@app.post("/v1/sessions/{session_id}/cancel")
-@app.post("/api/sessions/{session_id}/cancel")
-@app.post("/v1/api/sessions/{session_id}/cancel")
-def cancel_session(session_id: str, user: dict = Depends(verify_token)):
-    return spokesperson_store.cancel_session(SQL_CONN_STR, user, session_id)
-
 
 @app.post("/sessions/{session_id}/consent")
 @app.post("/v1/sessions/{session_id}/consent")

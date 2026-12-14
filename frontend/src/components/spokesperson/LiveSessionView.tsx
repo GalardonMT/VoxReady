@@ -71,7 +71,7 @@ interface LiveSessionViewProps {
   tenantId?: string;
   setup?: SessionSetup;
   onSessionComplete?: (sessionId: string) => void;
-  onCancel?: () => Promise<boolean>;
+  onCancel?: () => void;
 }
 
 export const LiveSessionView: React.FC<LiveSessionViewProps> = ({
@@ -289,15 +289,11 @@ export const LiveSessionView: React.FC<LiveSessionViewProps> = ({
       isCancelled = true;
       if (turnRecorderRef.current && turnRecorderRef.current.state !== 'inactive') {
         try {
-          turnRecorderRef.current.ondataavailable = null;
-          turnRecorderRef.current.onstop = null;
           turnRecorderRef.current.stop();
         } catch { }
       }
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         try {
-          mediaRecorderRef.current.ondataavailable = null;
-          mediaRecorderRef.current.onstop = null;
           mediaRecorderRef.current.stop();
         } catch { }
       }
@@ -489,8 +485,7 @@ export const LiveSessionView: React.FC<LiveSessionViewProps> = ({
   };
 
   // Confirmar cancelación: descartar grabación y detener periféricos
-  const handleConfirmCancel = async () => {
-    if (onCancel && !(await onCancel())) return;
+  const handleConfirmCancel = () => {
     setShowCancelModal(false);
 
     // 1. Detener ambos MediaRecorder y anular callbacks
@@ -531,7 +526,9 @@ export const LiveSessionView: React.FC<LiveSessionViewProps> = ({
     console.info('[LiveSessionView] Ejercitación cancelada por el usuario. Descartando sesión.');
 
     // 4. Notificar o regresar
-    if (!onCancel) {
+    if (onCancel) {
+      onCancel();
+    } else {
       onNavigate('u2');
     }
   };
@@ -619,13 +616,13 @@ export const LiveSessionView: React.FC<LiveSessionViewProps> = ({
     }
   };
 
-  const handleDiscard = async () => {
+  const handleDiscard = () => {
+    pendingBlobRef.current = null;
     if (onCancel) {
-      if (!(await onCancel())) return;
+      onCancel();
     } else {
       onNavigate('u2');
     }
-    pendingBlobRef.current = null;
   };
 
   // Finalizar sesión y detener grabadora (despachando antes el turno activo si corresponde)
