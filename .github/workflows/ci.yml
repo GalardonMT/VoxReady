@@ -110,6 +110,8 @@ jobs:
       - name: Ejecutar tests de vision si existen
         run: |
           if compgen -G "voxready-vision/tests/test_*.py" > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libegl1 libgles2 libgl1 libglib2.0-0
             pip install -r voxready-vision/requirements.txt pytest
             PYTHONPATH=voxready-vision python -m pytest voxready-vision/tests -q
           else
