@@ -87,25 +87,23 @@ def _compute_hand_motion_series(frames: Sequence[Dict[str, Any]]) -> List[float]
 
 def _sustained_deviation_pct(flags: Sequence[bool], min_run_frames: int) -> float:
     """
-    Calcula el porcentaje de fotogramas que pertenecen a rachas continuas de desviación
-    de al menos ``min_run_frames`` fotogramas consecutivos (filtra gestos breves).
+    Calcula el porcentaje de fotogramas que pertenecen a ventanas sostenidas (~3 s)
+    donde al menos el 80% de los frames exceden la tolerancia (filtra gestos breves
+    pero evita que 1 frame ruidoso de MediaPipe borre un encorvamiento sostenido).
     """
     n = len(flags)
     if n == 0:
         return 0.0
-    threshold = max(2, min(int(min_run_frames), max(2, n)))
-    sustained_count = 0
-    run = 0
-    for flag in flags:
-        if flag:
-            run += 1
-        else:
-            if run >= threshold:
-                sustained_count += run
-            run = 0
-    if run >= threshold:
-        sustained_count += run
-    return round((sustained_count / n) * 100.0, 1)
+    window = max(2, min(int(min_run_frames), n))
+    required_true = max(2, int(math.ceil(window * 0.80)))
+    sustained_mask = [False] * n
+    for start in range(0, n - window + 1):
+        hits = sum(1 for v in flags[start : start + window] if v)
+        if hits >= required_true:
+            for idx in range(start, start + window):
+                if flags[idx]:
+                    sustained_mask[idx] = True
+    return round((sum(1 for m in sustained_mask if m) / n) * 100.0, 1)
 
 
 def _build_exclusion_notice(excluded_zones: Sequence[str]) -> Optional[str]:
@@ -456,6 +454,7 @@ def compare_interview_to_baseline(
         yaw_flags: List[bool] = []
         pitch_vals: List[float] = []
         roll_vals: List[float] = []
+        yaw_vals: List[float] = []
 
         for f in valid_frames:
             if f.get("head_pitch_deg") is not None:
@@ -468,6 +467,7 @@ def compare_interview_to_baseline(
                 roll_flags.append(abs(r - ref_roll) > tol_roll)
             if f.get("head_yaw_deg") is not None:
                 y = float(f["head_yaw_deg"])
+                yaw_vals.append(y)
                 yaw_flags.append(abs(y - ref_yaw) > tol_yaw)
 
         pitch_sus = _sustained_deviation_pct(pitch_flags, min_run)
@@ -482,7 +482,17 @@ def compare_interview_to_baseline(
         deltas["headPitchDeltaDeg"] = round(int_pitch_med - ref_pitch, 2) if int_pitch_med is not None else None
         deltas["headRollDeltaDeg"] = round(int_roll_med - ref_roll, 2) if int_roll_med is not None else None
 
-        head_penalty = (pitch_sus * 0.55) + (roll_sus * 0.50) + (yaw_sus * 0.35)
+        # Descuento continuo proporcional a la deriva media respecto a la tolerancia personal
+        mean_pitch_dev = float(np.mean([abs(v - ref_pitch) for v in pitch_vals])) if pitch_vals else 0.0
+        mean_roll_dev = float(np.mean([abs(v - ref_roll) for v in roll_vals])) if roll_vals else 0.0
+        mean_yaw_dev = float(np.mean([abs(v - ref_yaw) for v in yaw_vals])) if yaw_vals else 0.0
+        head_drift_ratio = (
+            (0.45 * (mean_pitch_dev / max(tol_pitch, 1.0)))
+            + (0.35 * (mean_roll_dev / max(tol_roll, 1.0)))
+            + (0.20 * (mean_yaw_dev / max(tol_yaw, 1.0)))
+        )
+        head_drift_penalty = min(28.0, head_drift_ratio * 34.0)
+        head_penalty = head_drift_penalty + (pitch_sus * 0.55) + (roll_sus * 0.50) + (yaw_sus * 0.35)
         zone_scores["head"] = round(max(20.0, min(100.0, 100.0 - head_penalty)), 1)
 
         if pitch_sus >= 20.0:
@@ -546,7 +556,14 @@ def compare_interview_to_baseline(
         else:
             deltas["shoulderOpennessChangePct"] = None
 
-        sh_penalty = (asym_sus * 0.45) + (slouch_sus * 0.65)
+        mean_tilt_dev = float(np.mean([abs(v - ref_tilt) for v in tilt_vals])) if tilt_vals else 0.0
+        mean_slouch_pct = (
+            float(np.mean([max(0.0, ((float(ref_ratio) - v) / float(ref_ratio)) * 100.0) for v in ratio_vals]))
+            if (ref_ratio and float(ref_ratio) > 0.1 and ratio_vals)
+            else 0.0
+        )
+        sh_drift_penalty = min(24.0, ((mean_tilt_dev / max(tol_tilt, 1.0)) * 28.0) + (mean_slouch_pct * 1.1))
+        sh_penalty = sh_drift_penalty + (asym_sus * 0.45) + (slouch_sus * 0.65)
         zone_scores["shoulders"] = round(max(20.0, min(100.0, 100.0 - sh_penalty)), 1)
 
         if slouch_sus >= 20.0:
@@ -577,15 +594,20 @@ def compare_interview_to_baseline(
         shift_flags: List[bool] = []
         neck_flags: List[bool] = []
         trunk_tilt_flags: List[bool] = []
+        cx_devs: List[float] = []
+        neck_drops_pct: List[float] = []
 
         for f in valid_frames:
             if not f.get("torso_visible", f.get("shoulders_visible")):
                 continue
             if f.get("torso_center_x") is not None:
-                shift_flags.append(abs(float(f["torso_center_x"]) - ref_cx) > tol_shift_x)
+                dev_x = abs(float(f["torso_center_x"]) - ref_cx)
+                cx_devs.append(dev_x)
+                shift_flags.append(dev_x > tol_shift_x)
             if ref_neck and float(ref_neck) > 0.05 and f.get("neck_head_drop_ratio") is not None:
                 cur_n = float(f["neck_head_drop_ratio"])
                 drop_pct = ((float(ref_neck) - cur_n) / float(ref_neck)) * 100.0
+                neck_drops_pct.append(max(0.0, drop_pct))
                 neck_flags.append(drop_pct >= neck_thresh_pct)
             if hips_visible_ref and ref_torso_tilt is not None and f.get("torso_tilt_deg") is not None:
                 trunk_tilt_flags.append(abs(float(f["torso_tilt_deg"]) - float(ref_torso_tilt)) > tol_torso_tilt)
@@ -598,7 +620,10 @@ def compare_interview_to_baseline(
         if hips_visible_ref:
             sustained["torsoTiltSustainedPct"] = trunk_sus
 
-        torso_penalty = (shift_sus * 0.45) + (neck_sus * 0.55) + (trunk_sus * 0.45)
+        mean_cx_dev = float(np.mean(cx_devs)) if cx_devs else 0.0
+        mean_neck_drop = float(np.mean(neck_drops_pct)) if neck_drops_pct else 0.0
+        torso_drift_penalty = min(24.0, ((mean_cx_dev / max(tol_shift_x, 0.01)) * 28.0) + (mean_neck_drop * 1.1))
+        torso_penalty = torso_drift_penalty + (shift_sus * 0.45) + (neck_sus * 0.55) + (trunk_sus * 0.45)
         zone_scores["torso"] = round(max(20.0, min(100.0, 100.0 - torso_penalty)), 1)
 
         if neck_sus >= 20.0:
@@ -627,11 +652,13 @@ def compare_interview_to_baseline(
     ref_head_sway = float((head_ref or {}).get("swayStd", 0.015))
     head_sway_tol = max(0.025, 2.2 * ref_head_sway)
 
-    stability_penalty = 0.0
+    # Penalización continua suave por balanceo de torso/cabeza + exceso sobre tolerancia
+    head_sway_ratio = int_head_sway / max(head_sway_tol, 0.015)
+    stability_penalty = min(16.0, sway_ratio * 16.0) + min(14.0, head_sway_ratio * 14.0)
     if int_sway > ref_sway_tol:
-        stability_penalty += min(45.0, ((int_sway - ref_sway_tol) / ref_sway_tol) * 30.0)
+        stability_penalty += min(38.0, ((int_sway - ref_sway_tol) / ref_sway_tol) * 30.0)
     if int_head_sway > head_sway_tol:
-        stability_penalty += min(25.0, ((int_head_sway - head_sway_tol) / head_sway_tol) * 20.0)
+        stability_penalty += min(22.0, ((int_head_sway - head_sway_tol) / head_sway_tol) * 20.0)
 
     # Evaluar movilidad de manos SOLO si manos fueron visibles en la calibración
     hands_ref = bm.get("hands")

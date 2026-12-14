@@ -149,14 +149,14 @@ def test_compare_interview_distinguishes_brief_gestures_from_sustained_slouching
     assert comp_good["mode"] == "personal_baseline"
     assert comp_good["sustainedDeviations"]["headPitchSustainedPct"] == 0.0
     assert comp_good["sustainedDeviations"]["shoulderSlouchSustainedPct"] == 0.0
-    assert comp_good["personalizedPostureScore"] >= 95.0
+    assert comp_good["personalizedPostureScore"] >= 88.0
     assert comp_good["excludedZones"] == ["hands"]
     assert comp_good["excludedNotice"] is not None
 
-    # Entrevista 2: encorvamiento y mentón caído SOSTENIDOS durante 12 frames continuos (6 s a 2 FPS)
+    # Entrevista 2: encorvamiento y mentón caído SOSTENIDOS durante 12 frames (con 1 frame de jitter al medio)
     slouched_frames = []
     for i in range(20):
-        slouch = (4 <= i < 16)
+        slouch = (4 <= i < 16) and (i != 10)  # 1 frame aislado de jitter NO debe borrar la racha sostenida
         slouched_frames.append(
             _frame(
                 frame_name=f"frame_{i+1:05d}.jpg",
@@ -177,12 +177,13 @@ def test_compare_interview_distinguishes_brief_gestures_from_sustained_slouching
     assert comp_slouch is not None
     assert comp_slouch["sustainedDeviations"]["headPitchSustainedPct"] >= 50.0
     assert comp_slouch["sustainedDeviations"]["shoulderSlouchSustainedPct"] >= 50.0
-    assert comp_slouch["personalizedPostureScore"] < 75.0
+    assert comp_slouch["personalizedPostureScore"] < 68.0
     assert comp_slouch["personalizedPostureScore"] < (comp_good["personalizedPostureScore"] - 25.0)
     assert any("encorvamiento" in obs.lower() for obs in comp_slouch["observations"])
     assert any(t["turnIndex"] == 2 for t in comp_slouch["perTurnChanges"])
 
-    # Verificar puntaje Expresión: con manos excluidas en calibración, manos_visibles=0 NO penaliza 30 pts
+    # Verificar puntaje Expresión: con manos excluidas en calibración, aplica base neutra (50)
+    # para no castigar con 0 como antes (63.3) ni inflar artificialmente a 98-100
     vision_summary = {
         "eye_contact_pct": 90.0,
         "shoulder_stability_score": 95.0,
@@ -192,8 +193,8 @@ def test_compare_interview_distinguishes_brief_gestures_from_sustained_slouching
     }
     score_legacy = calculate_expression_area_score(vision_summary)
     score_personal = calculate_expression_area_score(vision_summary, baseline_comparison=comp_good)
-    assert score_legacy["score"] == pytest.approx(63.3, abs=0.5)  # perdía 30 pts por manos ocultas
-    assert score_personal["score"] >= 92.0  # redistribuye 50% mirada + 50% postura personal
+    assert score_legacy["score"] == pytest.approx(63.3, abs=0.5)
+    assert 76.0 <= score_personal["score"] <= 86.0
     assert score_personal["metrics"]["manos_excluidas"] is True
 
 

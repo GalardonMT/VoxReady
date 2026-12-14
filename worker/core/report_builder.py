@@ -322,7 +322,13 @@ def calculate_expression_area_score(
         posture_component = float(baseline_comparison["personalizedPostureScore"])
         excluded_zones = set(baseline_comparison.get("excludedZones") or [])
         if "hands" in excluded_zones:
-            final_expression_score = (eye_pct * 0.50) + (posture_component * 0.50)
+            # Manos fuera de cámara: aplica valor neutro (50) en vez de 0 (castigo injusto)
+            # ni redistribuir 50/50 sobre contacto visual (que inflaría artificialmente hacia 100).
+            final_expression_score = (
+                (eye_pct * 0.40)
+                + (posture_component * 0.35)
+                + (50.0 * 0.25)
+            )
         else:
             final_expression_score = (
                 (eye_pct * 0.40)
