@@ -121,6 +121,7 @@ def test_blob_path_builders_emit_single_canonical_lowercase_path():
 
 def test_http_boundary_normalizes_uppercase_session_id_to_lowercase(monkeypatch):
     seen_ids: list[str] = []
+    seen_body_ids: list[str] = []
 
     def fake_access(_cs, _user, session_id, *, read_only=False):
         seen_ids.append(session_id)
@@ -134,6 +135,9 @@ def test_http_boundary_normalizes_uppercase_session_id_to_lowercase(monkeypatch)
 
     monkeypatch.setattr(main.spokesperson_store, "require_session_access", fake_access)
     monkeypatch.setattr(main.consent_store, "require_recorded_consent", lambda *_a, **_k: None)
+    # This fixture represents a legacy session: keep the body gate in the
+    # request path, but do not open a real SQL connection in this UUID test.
+    monkeypatch.setattr(main, "_require_body_reference", lambda _cs, session_id: seen_body_ids.append(session_id))
     monkeypatch.setattr(main, "STORAGE_CONN_STR", "")
 
     app = main.app
@@ -145,5 +149,6 @@ def test_http_boundary_normalizes_uppercase_session_id_to_lowercase(monkeypatch)
         body = res.json()
         assert body["blobPath"] == f"recordings/{LOWER_UUID}.webm"
         assert seen_ids == [LOWER_UUID]
+        assert seen_body_ids == [LOWER_UUID]
     finally:
         app.dependency_overrides.pop(main.verify_token, None)
