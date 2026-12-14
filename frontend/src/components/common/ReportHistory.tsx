@@ -4,15 +4,16 @@ import { useEffect, useState } from 'react';
 import { apiFetch } from '../../services/apiClient';
 import { DownloadReportButton } from './DownloadReportButton';
 import { Pagination } from './Pagination';
+import { reportSessionDate } from '../../services/reportFilename';
 
 interface ReportPage {
-  items: Array<{ sessionId: string; scenarioTitle: string; completedAt: string | null; reportGeneratedAt: string | null; overallScore: number | null }>;
+  items: Array<{ sessionId: string; scenarioTitle: string; startedAt?: string | null; completedAt: string | null; reportGeneratedAt: string | null; overallScore: number | null }>;
   page: number;
   total: number;
   totalPages: number;
 }
 
-export function ReportHistory({ clientId, spokespersonId }: { clientId: string; spokespersonId: string }) {
+export function ReportHistory({ clientId, spokespersonId, spokespersonName }: { clientId: string; spokespersonId: string; spokespersonName?: string | null }) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ReportPage | null>(null);
   const [error, setError] = useState('');
@@ -38,10 +39,11 @@ export function ReportHistory({ clientId, spokespersonId }: { clientId: string; 
         : data.items.length === 0 ? <p className="legend">Aún no hay informes disponibles.</p>
           : <><table className="wf"><thead><tr><th>Escenario</th><th>Fecha</th><th>Puntaje</th><th>Informe</th></tr></thead>
             <tbody>{data.items.map(session => {
-              const date = session.completedAt || session.reportGeneratedAt;
+              const date = reportSessionDate({ sessionStartedAt: session.startedAt, sessionCompletedAt: session.completedAt });
               return <tr key={session.sessionId}><td>{session.scenarioTitle}</td>
-                <td>{date ? new Date(date).toLocaleDateString('es-CL') : '—'}</td>
-                <td>{session.overallScore ?? '—'}</td><td><DownloadReportButton sessionId={session.sessionId} /></td></tr>;
+                <td>{date ? date.split('-').reverse().join('-') : '—'}</td>
+                <td>{session.overallScore ?? '—'}</td><td><DownloadReportButton sessionId={session.sessionId}
+                  spokespersonName={spokespersonName} sessionStartedAt={session.startedAt} sessionCompletedAt={session.completedAt} /></td></tr>;
             })}</tbody></table>
             <Pagination page={data.page} totalPages={data.totalPages} totalItems={data.total} itemLabel="informes" onPageChange={setPage} />
           </>}

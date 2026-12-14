@@ -54,7 +54,11 @@ def test_download_uses_report_access_and_returns_pdf(monkeypatch, api, role):
         calls.append((user, session_id, read_only))
         return {'id': SESSION, 'external_session_id': SESSION, 'profile': {'role': role}}
     monkeypatch.setattr(main.spokesperson_store, 'require_session_access', access)
-    monkeypatch.setattr(main, 'SQL_CONN_STR', '')
+    monkeypatch.setattr(main, 'SQL_CONN_STR', 'fake-sql')
+    sql = MagicMock()
+    cursor = sql.return_value.__enter__.return_value.cursor.return_value
+    cursor.fetchone.side_effect = [('completed', 'Escenario', 'María Pérez', datetime(2026, 12, 14, 1, 30), datetime(2026, 12, 14, 1, 45)), None]
+    monkeypatch.setattr(main.pyodbc, 'connect', sql)
     monkeypatch.setattr(main, 'STORAGE_CONN_STR', 'storage')
     storage = MagicMock()
     blob = storage.from_connection_string.return_value.get_container_client.return_value.get_blob_client.return_value
@@ -62,6 +66,12 @@ def test_download_uses_report_access_and_returns_pdf(monkeypatch, api, role):
     blob.download_blob.return_value.readall.return_value = b'{"overallScore": 0, "narrative": {"strengths": ["Claro"]}}'
     monkeypatch.setattr(main, 'BlobServiceClient', storage)
     monkeypatch.setattr(main, '_evaluate_session_recording_retention', lambda _: {'allowed': False, 'reason': 'metrics_only', 'expiresAt': None, 'effectivePolicy': {}})
+    rendered_reports = []
+    original_render = main.build_report_pdf
+    def render(report):
+        rendered_reports.append(report)
+        return original_render(report)
+    monkeypatch.setattr(main, 'build_report_pdf', render)
     response = api.get(f'/v1/api/sessions/{SESSION}/report/pdf')
     assert response.status_code == 200
     assert response.content.startswith(b'%PDF-')
@@ -69,6 +79,10 @@ def test_download_uses_report_access_and_returns_pdf(monkeypatch, api, role):
     assert response.headers['cache-control'] == 'no-store'
     assert 'attachment;' in response.headers['content-disposition']
     assert calls == [({'sub': PERSON}, SESSION, True)]
+    assert rendered_reports[0]['spokespersonName'] == 'María Pérez'
+    assert rendered_reports[0]['sessionStartedAt'] == '2026-12-14T01:30:00Z'
+    assert rendered_reports[0]['sessionCompletedAt'] == '2026-12-14T01:45:00Z'
+    assert 'u.id = s.user_id' in cursor.execute.call_args_list[0].args[0]
 
 
 @pytest.mark.parametrize('status', [403, 404, 409, 422])
@@ -129,6 +143,8 @@ def test_report_history_queries_stable_paginated_completed_reports():
     assert result['totalPages'] == 2
     assert result['items'][0]['sessionId'] == 'public-session'
     assert result['items'][0]['overallScore'] == 0
+    assert result['items'][0]['startedAt'] is None
+    assert result['items'][0]['completedAt'] == '2026-01-01T00:00:00Z'
     assert cursor.calls[1][1] == (PERSON, CLIENT, 10, 10)
     assert "s.status = 'completed'" in cursor.calls[1][0]
     assert 'OFFSET ? ROWS FETCH NEXT ? ROWS ONLY' in cursor.calls[1][0]

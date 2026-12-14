@@ -1236,6 +1236,7 @@ def get_session_report(
     access = spokesperson_store.require_session_access(SQL_CONN_STR, user, session_id, read_only=True)
     scenario_title = "Simulación de Vocería en Crisis"
     report_data = None
+    session_metadata = {"spokespersonName": None, "sessionStartedAt": None, "sessionCompletedAt": None}
 
     # 1. Validar estado de la sesión en Azure SQL si está configurado
     if SQL_CONN_STR:
@@ -1245,9 +1246,10 @@ def get_session_report(
             with pyodbc.connect(conn_str, timeout=10) as conn:
                 cur = conn.cursor()
                 cur.execute("""
-                    SELECT s.status, sc.title
+                    SELECT s.status, sc.title, u.display_name, s.started_at, s.finished_at
                     FROM session s
                     LEFT JOIN scenario sc ON s.scenario_id = sc.id
+                    LEFT JOIN app_user u ON u.id = s.user_id
                     WHERE s.id = ?
                 """, valid_uuid)
                 s_row = cur.fetchone()
@@ -1273,6 +1275,11 @@ def get_session_report(
                             status_code=422,
                             detail=fail_reason
                         )
+                    session_metadata = {
+                        "spokespersonName": s_row[2],
+                        "sessionStartedAt": progress_store._iso_utc(s_row[3]),
+                        "sessionCompletedAt": progress_store._iso_utc(s_row[4]),
+                    }
         except HTTPException:
             raise
         except Exception as sqle:
@@ -1440,6 +1447,7 @@ def get_session_report(
         "status": "completed",
         "overallScore": int(round(overall)),
         "scenarioTitle": final_report.get("scenarioTitle") or scenario_title,
+        **session_metadata,
         "generatedAt": final_report.get("processedAt") or final_report.get("processed_at") or final_report.get("generatedAt") or datetime.now(timezone.utc).isoformat(),
         "recordingUrl": playback_sas_url,
         "recordingAvailable": recording_available,

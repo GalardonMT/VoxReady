@@ -4,6 +4,7 @@ import React from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { FullVisumReport } from '../types/api';
+import { reportFilename } from './reportFilename';
 
 type PdfDocument = {
   addPage(): PdfDocument;
@@ -165,7 +166,7 @@ export async function downloadHtmlReport(report: FullVisumReport, sessionId: str
       pdf.text('VOXREADY  |  INFORME DE ENTRENAMIENTO', 15, 287);
       pdf.text(`${page} / ${pages}`, 195, 287, { align: 'right' });
     }
-    pdf.save(`reporte-voxready-${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100)}.pdf`);
+    pdf.save(reportFilename(report, sessionId));
   } finally {
     root.unmount();
     host.remove();

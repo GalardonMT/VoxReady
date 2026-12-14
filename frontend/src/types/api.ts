@@ -652,6 +652,9 @@ export interface DialogueTurnReportItem {
 
 export interface FullVisumReport {
   sessionId: string;
+  spokespersonName?: string | null;
+  sessionStartedAt?: string | null;
+  sessionCompletedAt?: string | null;
   status: string;
   overallScore: number;
   scenarioTitle?: string;

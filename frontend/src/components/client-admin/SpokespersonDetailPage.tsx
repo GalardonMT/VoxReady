@@ -201,6 +201,7 @@ const SpokespersonDetailView: React.FC<SpokespersonDetailPageProps> = ({ spokesp
         </label>
       </div>
 
+      {user?.clientId && <ReportHistory key={`${user.clientId}:${spokespersonId}`} clientId={user.clientId} spokespersonId={spokespersonId} spokespersonName={detail?.spokesperson.displayName} />}
       {detailLoading ? (
         <div className="card" role="status" aria-live="polite" style={{ minHeight: '420px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '14px', color: 'var(--muted)' }}>
           <div className="upload-overlay-spinner" style={{ width: '42px', height: '42px' }} />
@@ -282,7 +283,6 @@ const SpokespersonDetailView: React.FC<SpokespersonDetailPageProps> = ({ spokesp
             </section>
           </div>
 
-          {user?.clientId && <ReportHistory key={`${user.clientId}:${spokespersonId}`} clientId={user.clientId} spokespersonId={spokespersonId} />}
           <section className="card" style={{ padding: 0, overflowX: 'auto', marginBottom: '16px' }}>
             <div style={{ padding: '16px 18px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'end', gap: '10px', flexWrap: 'wrap' }}>
               <div><div className="label">Historial de sesiones</div><div className="legend">Descarga el informe de las sesiones completadas.</div></div>

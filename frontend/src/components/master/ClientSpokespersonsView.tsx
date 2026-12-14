@@ -53,6 +53,7 @@ export function SpokespersonDetail({ clientId, spokesperson }: {
       <h3 id="client-spokesperson-detail-title">{d.detail} {displayName}</h3>
       <p className="legend">{spokesperson.email}</p>
     </div></div>
+    <ReportHistory key={`${clientId}:${spokesperson.id}`} clientId={clientId} spokespersonId={spokesperson.id} spokespersonName={spokesperson.displayName} />
     {loading ? <LoadingView title={d.loadingProgress} description="Consultando las sesiones y evaluaciones del vocero." />
       : error ? <div className="card master-error" role="alert"><p>{error}</p><button type="button" className="btn ghost" onClick={() => void load()}>{d.retry}</button></div>
         : progress && <>
@@ -61,7 +62,6 @@ export function SpokespersonDetail({ clientId, spokesperson }: {
             <div className="v">{progress.sessionsCount}</div>
           </div>
           <ProgressSummary progress={progress} loading={false} error="" onRetry={load} emptyMessage={d.emptyProgress} heading={d.progressHeading} />
-          <ReportHistory key={`${clientId}:${spokesperson.id}`} clientId={clientId} spokespersonId={spokesperson.id} />
         </>}
   </section>;
 }

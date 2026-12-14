@@ -153,8 +153,8 @@ class FakeReportSqlConn:
     def execute(self, sql, *_params):
         q = _normalized(sql)
         self._row = None
-        if "select s.status, sc.title from session" in q:
-            self._row = ("completed", "Crisis Corporativa")
+        if "select s.status, sc.title, u.display_name" in q:
+            self._row = ("completed", "Crisis Corporativa", "María Pérez", datetime(2026, 12, 14, 1, 30), datetime(2026, 12, 14, 1, 45))
         elif "from analysis_pipeline_result apr" in q:
             self._row = (json.dumps(self.fusion_payload),)
         return self
@@ -226,6 +226,9 @@ def test_report_and_recording_url_block_playback_when_retention_denies(monkeypat
         assert res_report.status_code == 200
         assert res_report.headers.get("cache-control") == "no-store"
         body = res_report.json()
+        assert body['spokespersonName'] == 'María Pérez'
+        assert body['sessionStartedAt'] == '2026-12-14T01:30:00Z'
+        assert body['sessionCompletedAt'] == '2026-12-14T01:45:00Z'
         assert body["recordingUrl"] is None
         assert body["recordingAvailable"] is False
         assert body["recordingUnavailableReason"] == blocked_reason

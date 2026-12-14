@@ -72,7 +72,7 @@ def report_history(cursor, spokesperson_id, client_id, page, page_size=10):
     items = []
     for row in cursor.fetchall():
         item = _session_data(row, {})
-        items.append({key: item[key] for key in ('sessionId', 'scenarioTitle', 'completedAt', 'reportGeneratedAt', 'overallScore')})
+        items.append({key: item[key] for key in ('sessionId', 'scenarioTitle', 'startedAt', 'completedAt', 'reportGeneratedAt', 'overallScore')})
     return {'items': items, 'page': page, 'total': total, 'totalPages': total_pages}
 
 

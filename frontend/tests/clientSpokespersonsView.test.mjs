@@ -73,4 +73,7 @@ test('zero sessions remain a real zero; a failed detail does not show a count', 
   const failed = view({ people: [person], selectedId: person.id, detailError: 'Sin conexión' });
   assert.match(failed, /role="alert"/);
   assert.doesNotMatch(failed, /class="v">0</);
+  assert.match(failed, /Informes client-1 person-1/);
+  const loading = view({ people: [person], selectedId: person.id, detailLoading: true });
+  assert.match(loading, /Informes client-1 person-1/);
 });
