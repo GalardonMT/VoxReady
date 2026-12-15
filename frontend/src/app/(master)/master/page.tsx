@@ -19,6 +19,11 @@ import { ProtectedRoute } from '../../../components/auth/ProtectedRoute';
 import { PlatformHeader } from '../../../components/common/PlatformHeader';
 import { MasterNavigation } from '../../../components/master/MasterNavigation';
 import labelingStyles from '../../../components/master/LabelingQueueView.module.css';
+import { useWorkspaceHistory } from '../../../hooks/useWorkspaceHistory';
+
+interface MasterHistoryMeta {
+  selectedTopicId?: string | null;
+}
 
 export default function MasterPage() {
   return (
@@ -39,15 +44,44 @@ function MasterContent() {
   const { t } = useI18n();
   const labelingUiEnabled = process.env.NEXT_PUBLIC_LABELING_UI_ENABLED !== 'false';
 
-  if (!user) return null; // guaranteed by ProtectedRoute
-
-  const handleMasterNavigate = async (screen: MasterScreen) => {
-    if (masterScreen === 'm2' && screen !== 'm2' && rubricDirty &&
-        !await confirmAction('Hay cambios de rúbrica sin guardar. ¿Salir del editor?')) return;
+  const applyMasterScreen = (screen: MasterScreen, topicId?: string | null) => {
     if (screen !== 'm2') setRubricDirty(false);
     if (screen === 'm7') setMetricsVisited(true);
+    if (topicId !== undefined) setSelectedTopicId(topicId);
     setMasterScreen(screen);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const { pushScreen } = useWorkspaceHistory<MasterScreen, MasterHistoryMeta>({
+    workspace: 'master',
+    homeScreen: 'm1',
+    currentScreen: masterScreen,
+    currentMeta: { selectedTopicId },
+    onBeforePop: (targetScreen, targetMeta) => {
+      if (masterScreen === 'm2' && targetScreen !== 'm2' && rubricDirty) {
+        void confirmAction('Hay cambios de rúbrica sin guardar. ¿Salir del editor?').then((confirmed) => {
+          if (confirmed) {
+            pushScreen(targetScreen, targetMeta);
+            applyMasterScreen(targetScreen, targetMeta?.selectedTopicId);
+          }
+        });
+        return false;
+      }
+      return true;
+    },
+    onRestore: (screen, meta) => {
+      applyMasterScreen(screen, meta?.selectedTopicId);
+    },
+  });
+
+  if (!user) return null; // guaranteed by ProtectedRoute
+
+  const handleMasterNavigate = async (screen: MasterScreen, topicId?: string | null) => {
+    if (masterScreen === 'm2' && screen !== 'm2' && rubricDirty &&
+        !await confirmAction('Hay cambios de rúbrica sin guardar. ¿Salir del editor?')) return;
+    const nextTopicId = topicId !== undefined ? topicId : selectedTopicId;
+    pushScreen(screen, { selectedTopicId: nextTopicId });
+    applyMasterScreen(screen, topicId);
   };
 
   return (
@@ -71,7 +105,7 @@ function MasterContent() {
         {masterScreen === 'm2' && <RubricEditorView onNavigate={handleMasterNavigate} onDirtyChange={setRubricDirty} />}
         {metricsVisited && <div hidden={masterScreen !== 'm7'}><MetricsEditorView onNavigate={handleMasterNavigate} /></div>}
         {labelingUiEnabled && masterScreen === 'm3' && <LabelingQueueView onNavigate={handleMasterNavigate} />}
-        {masterScreen === 'm4' && <TopicCatalogView onEdit={id => { setSelectedTopicId(id); handleMasterNavigate('m5'); }} />}
+        {masterScreen === 'm4' && <TopicCatalogView onEdit={id => { void handleMasterNavigate('m5', id); }} />}
         {masterScreen === 'm5' && <MasterTopicEditorView key={`${user.userId}:${selectedTopicId || 'new'}`} topicId={selectedTopicId}
           onCreated={setSelectedTopicId} onBack={() => handleMasterNavigate('m4')} />}
         {masterScreen === 'm6' && <MicrolessonManagerView />}

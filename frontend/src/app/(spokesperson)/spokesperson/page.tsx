@@ -20,6 +20,14 @@ import type { SessionSetup } from '../../../services/sessionFlowService';
 import { BookOpen, ChartNoAxesCombined, ClipboardList, House, Shield } from 'lucide-react';
 import { PlatformHeader } from '../../../components/common/PlatformHeader';
 import { SectionNavigation, type SectionNavigationItem } from '../../../components/common/SectionNavigation';
+import { useWorkspaceHistory } from '../../../hooks/useWorkspaceHistory';
+
+interface VoceroHistoryMeta {
+  sessionId?: string;
+  scenarioId?: string;
+  selectedLesson?: string;
+  fullReportReturnScreen?: 'u6' | 'u7';
+}
 
 export default function SpokespersonPage() {
   const { user } = useAuth();
@@ -65,27 +73,95 @@ function SpokespersonContent() {
       ? selectedSession.setup
       : null;
 
+  const { pushScreen, replaceScreen } = useWorkspaceHistory<VoceroScreen, VoceroHistoryMeta>({
+    workspace: 'spokesperson',
+    homeScreen: 'u1',
+    currentScreen: voceroScreen,
+    currentMeta: {
+      sessionId: activeSessionId,
+      scenarioId: activeScenarioId,
+      selectedLesson,
+      fullReportReturnScreen,
+    },
+    onBeforePop: (targetScreen) => {
+      if (voceroScreen === 'u4') {
+        const safeTarget: VoceroScreen = targetScreen === 'u4' || targetScreen === 'u5' ? 'u1' : targetScreen;
+        setPendingNav({ type: 'screen', screen: safeTarget });
+        return false;
+      }
+      if (voceroScreen === 'u3' && showBaselineModal) {
+        setShowBaselineModal(false);
+        return false;
+      }
+      return true;
+    },
+    onRestore: (screen, meta) => {
+      // Never restore directly into transient recording/analyzing screens via Back/Forward.
+      const resolvedScreen: VoceroScreen = screen === 'u4' || screen === 'u5' ? 'u1' : screen;
+      if (meta?.sessionId) setActiveSessionId(meta.sessionId);
+      if (meta?.scenarioId) setActiveScenarioId(meta.scenarioId);
+      if (meta?.selectedLesson !== undefined) setSelectedLesson(meta.selectedLesson);
+      if (meta?.fullReportReturnScreen) setFullReportReturnScreen(meta.fullReportReturnScreen);
+      if (resolvedScreen !== 'u3') setShowBaselineModal(false);
+      setVoceroScreen(resolvedScreen);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+  });
+
   if (!user) return null; // guaranteed by ProtectedRoute
   const entry = practiceEntry?.userId === user.userId && practiceEntry.clientId === user.clientId ? practiceEntry : null;
 
   const handleVoceroNavigate = (screen: VoceroScreen, extra?: string) => {
-    if (screen === 'u8') setFullReportReturnScreen(voceroScreen === 'u7' ? 'u7' : 'u6');
+    const nextReturnScreen: 'u6' | 'u7' =
+      screen === 'u8' ? (voceroScreen === 'u7' ? 'u7' : 'u6') : fullReportReturnScreen;
+    let nextSessionId = activeSessionId;
+    let nextScenarioId = activeScenarioId;
+    let nextSelectedLesson = selectedLesson;
+
+    if (screen === 'u8') setFullReportReturnScreen(nextReturnScreen);
     if (screen === 'lesson') {
       if (voceroScreen !== 'lesson') setLessonReturnScreen(voceroScreen);
-      setSelectedLesson(extra ?? '');
+      nextSelectedLesson = extra ?? '';
+      setSelectedLesson(nextSelectedLesson);
     }
     if (screen === 'u2') setPracticeEntry(extra
       ? { scenarioId: extra, userId: user.userId, clientId: user.clientId } : null);
     if (extra && (screen === 'u8' || screen === 'u6')) {
-      setActiveSessionId(extra);
+      nextSessionId = extra;
+      setActiveSessionId(nextSessionId);
     }
     if (screen === 'u3') {
-      if (extra) setActiveScenarioId(extra);
+      if (extra) {
+        nextScenarioId = extra;
+        setActiveScenarioId(nextScenarioId);
+      }
       if (!selectedSession) {
         const newSession = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `session-${Date.now()}`;
+        nextSessionId = newSession;
         setActiveSessionId(newSession);
       }
     }
+
+    const nextMeta: VoceroHistoryMeta = {
+      sessionId: nextSessionId,
+      scenarioId: nextScenarioId,
+      selectedLesson: nextSelectedLesson,
+      fullReportReturnScreen: nextReturnScreen,
+    };
+
+    // Replace transient flow entries (u4 -> any, u5 -> u6, cancelled u3 -> u2) so Back never re-enters an ended recording/spinner.
+    const shouldReplace =
+      screen === 'u5' ||
+      voceroScreen === 'u4' ||
+      (voceroScreen === 'u5' && screen === 'u6') ||
+      (voceroScreen === 'u3' && screen === 'u2');
+
+    if (shouldReplace) {
+      replaceScreen(screen, nextMeta);
+    } else {
+      pushScreen(screen, nextMeta);
+    }
+
     setVoceroScreen(screen);
     if (screen !== 'u3') setShowBaselineModal(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -127,6 +203,12 @@ function SpokespersonContent() {
     setSelectedSession({ setup, userId: user.userId, clientId: user.clientId });
     setActiveSessionId(setup.sessionId);
     setActiveScenarioId(setup.scenarioId);
+    pushScreen('u3', {
+      sessionId: setup.sessionId,
+      scenarioId: setup.scenarioId,
+      selectedLesson,
+      fullReportReturnScreen,
+    });
     setVoceroScreen('u3');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -181,6 +263,12 @@ function SpokespersonContent() {
                   });
                   setShowBaselineModal(true);
                 } else {
+                  pushScreen('u4', {
+                    sessionId: activeSessionId,
+                    scenarioId: activeScenarioId,
+                    selectedLesson,
+                    fullReportReturnScreen,
+                  });
                   setVoceroScreen('u4');
                 }
               }}
@@ -192,6 +280,12 @@ function SpokespersonContent() {
                 onBack={() => setShowBaselineModal(false)}
                 onComplete={() => {
                   setShowBaselineModal(false);
+                  pushScreen('u4', {
+                    sessionId: activeSession.sessionId,
+                    scenarioId: activeSession.scenarioId,
+                    selectedLesson,
+                    fullReportReturnScreen,
+                  });
                   setVoceroScreen('u4');
                 }}
               />
@@ -238,6 +332,12 @@ function SpokespersonContent() {
             onReviewScenario={(item) => {
               if (item.status !== 'scheduled' || !item.scenario?.available) return;
               setPracticeEntry({ scenarioId: item.scenario.id, scheduleId: item.id, userId: user.userId, clientId: user.clientId });
+              pushScreen('u2', {
+                sessionId: activeSessionId,
+                scenarioId: item.scenario.id,
+                selectedLesson,
+                fullReportReturnScreen,
+              });
               setVoceroScreen('u2');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}

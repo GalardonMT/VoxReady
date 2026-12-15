@@ -156,7 +156,8 @@ jobs:
             tests/retentionPolicyFlow.test.mjs \
             tests/techConsentFlow.test.mjs \
             tests/bodyBaselineModel.test.mjs \
-            tests/scoreBreakdownModel.test.mjs
+            tests/scoreBreakdownModel.test.mjs \
+            tests/workspaceHistory.test.mjs
 
       - name: Compilar Next.js (build de verificación)
         env:
