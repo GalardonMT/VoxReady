@@ -99,7 +99,13 @@ def test_usage_filters_are_bound_parameters_in_every_relevant_query():
     for marker in ("lessons", "active"):
         assert USER_ID in calls[marker]
         assert SCENARIO_ID in calls[marker]
-    assert calls["people"] == (7, 7, SCENARIO_ID, CLIENT_ID, USER_ID)
+    assert calls["people"] == (CLIENT_ID, 7, USER_ID, SCENARIO_ID, 7, 7, SCENARIO_ID, CLIENT_ID, USER_ID)
+    summary_sql = next(sql for marker, sql, _params in cursor.calls if marker == "summary")
+    people_sql = next(sql for marker, sql, _params in cursor.calls if marker == "people")
+    for sql in (summary_sql, people_sql):
+        assert "WITH CompletedSessions AS" in sql
+        assert "LEFT JOIN SessionDurations media" in sql
+        assert "OUTER APPLY" not in sql
 
 
 def test_recent_activity_is_searchable_and_paginated_inside_the_card():
@@ -171,6 +177,9 @@ def test_individual_detail_combines_safe_metrics_and_follow_up_alerts():
     }
     assert "recording" not in str(result).lower()
     assert "transcript" not in str(result).lower()
+    executed_markers = {marker for marker, _sql, _params in cursor.calls}
+    for skipped in ("assigned", "previous", "active", "people"):
+        assert skipped not in executed_markers
 
 
 class HistoryCursor:
@@ -230,7 +239,12 @@ def test_individual_histories_are_paginated_and_tenant_scoped():
     assert lessons["items"][0]["status"] == "completed"
     assert all(CLIENT_ID in params for _marker, _sql, params in cursor.calls)
     assert "recording" not in str(sessions).lower()
+    session_count_sql = next(sql for marker, sql, _params in cursor.calls if marker == "sessions_count")
+    assert "analysis_pipeline_result" not in session_count_sql
+    assert "JSON_VALUE" not in session_count_sql
     session_page_sql = next(sql for marker, sql, _params in cursor.calls if marker == "sessions_page")
+    assert "WITH PagedSessions AS" in session_page_sql
+    assert session_page_sql.index("FETCH NEXT ? ROWS ONLY") < session_page_sql.index("OUTER APPLY")
     assert "$.metrics.audio.duracionSegundos" in session_page_sql
     assert "media.durationSeconds" in session_page_sql
     assert "DATEDIFF(SECOND,s.started_at" not in session_page_sql
