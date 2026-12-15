@@ -171,3 +171,18 @@ jobs:
           NEXT_PUBLIC_AZURE_API_SCOPE: api://00000000-0000-4000-8000-000000000002/access_as_user
           NEXT_PUBLIC_LABELING_UI_ENABLED: "true"
         run: npm run build
+
+  iac-bicep:
+    name: IaC (Azure Bicep build + lint)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Compilar y validar plantillas Bicep
+        run: |
+          az bicep version || az bicep install
+          az bicep build --file infra/azure/main.bicep --stdout > /dev/null
+          az bicep lint --file infra/azure/main.bicep
+          az bicep build-params --file infra/azure/parameters.dev.bicepparam --stdout > /dev/null
+          az bicep build-params --file infra/azure/parameters.prod.bicepparam --stdout > /dev/null
