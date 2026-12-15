@@ -60,24 +60,73 @@ def _page(total, page, page_size):
     return safe_page, total_pages, (safe_page - 1) * page_size
 
 
-def get_usage(cursor, client_id, *, days=30, user_id=None, scenario_id=None):
+def _completed_durations_cte(session_filter: str) -> str:
+    """Resolve latest fusion audio duration only for completed sessions in the period."""
+    return f"""
+        WITH CompletedSessions AS (
+          SELECT s.id
+          FROM dbo.session s
+          WHERE s.client_id=? AND ISNULL(s.is_deleted,0)=0
+            AND s.status='completed'
+            AND COALESCE(s.finished_at,s.updated_at,s.created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME())
+            {session_filter}
+        ),
+        LatestFusion AS (
+          SELECT aj.session_id,
+                 apr.summary_json,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY aj.session_id
+                   ORDER BY apr.created_at DESC, apr.id DESC
+                 ) AS rn
+          FROM CompletedSessions cs
+          JOIN dbo.analysis_job aj ON aj.session_id=cs.id
+          JOIN dbo.analysis_pipeline_result apr ON apr.analysis_job_id=aj.id
+          WHERE apr.pipeline='fusion' AND apr.summary_json IS NOT NULL
+        ),
+        SessionDurations AS (
+          SELECT lf.session_id,
+                 CASE WHEN ISJSON(lf.summary_json)=1 THEN
+                   TRY_CONVERT(DECIMAL(12,3), COALESCE(
+                     JSON_VALUE(lf.summary_json,'$.metrics.audio.duracionSegundos'),
+                     JSON_VALUE(lf.summary_json,'$.metrics.audio.duracion_segundos')
+                   ))
+                 END AS durationSeconds
+          FROM LatestFusion lf
+          WHERE lf.rn=1
+        )
+    """
+
+
+def get_usage(
+    cursor,
+    client_id,
+    *,
+    days=30,
+    user_id=None,
+    scenario_id=None,
+    include_org_metrics=True,
+):
     """Aggregate usage without exposing recordings, transcripts, or answers."""
     client_id = str(client_id)
     session_filter, session_params = _filters(user_id, scenario_id)
 
-    cursor.execute(
-        """/* client_usage_assigned */
-        SELECT COUNT_BIG(*)
-        FROM dbo.app_user
-        WHERE client_id=? AND role='spokesperson'
-          AND (is_deleted IS NULL OR is_deleted=0)""",
-        client_id,
-    )
-    assigned_row = cursor.fetchone()
-    assigned = int(assigned_row[0]) if assigned_row else 0
+    assigned = 0
+    if include_org_metrics:
+        cursor.execute(
+            """/* client_usage_assigned */
+            SELECT COUNT_BIG(*)
+            FROM dbo.app_user
+            WHERE client_id=? AND role='spokesperson'
+              AND (is_deleted IS NULL OR is_deleted=0)""",
+            client_id,
+        )
+        assigned_row = cursor.fetchone()
+        assigned = int(assigned_row[0]) if assigned_row else 0
 
+    durations_cte = _completed_durations_cte(session_filter)
     cursor.execute(
         f"""/* client_usage_summary */
+        {durations_cte}
         SELECT
           COUNT_BIG(*) AS totalSessions,
           SUM(CASE WHEN s.status='completed' THEN 1 ELSE 0 END) AS completedSessions,
@@ -86,40 +135,36 @@ def get_usage(cursor, client_id, *, days=30, user_id=None, scenario_id=None):
           COALESCE(SUM(CASE WHEN s.status='completed'
             THEN COALESCE(media.durationSeconds,0) ELSE 0 END),0) AS sessionSeconds
         FROM dbo.session s
-        OUTER APPLY (
-          SELECT TOP 1 TRY_CONVERT(DECIMAL(12,3),COALESCE(
-            JSON_VALUE(apr.summary_json,'$.metrics.audio.duracionSegundos'),
-            JSON_VALUE(apr.summary_json,'$.metrics.audio.duracion_segundos')
-          )) AS durationSeconds
-          FROM dbo.analysis_job aj
-          JOIN dbo.analysis_pipeline_result apr ON apr.analysis_job_id=aj.id
-          WHERE aj.session_id=s.id AND apr.pipeline='fusion' AND ISJSON(apr.summary_json)=1
-          ORDER BY apr.created_at DESC,apr.id DESC
-        ) media
+        LEFT JOIN SessionDurations media ON media.session_id=s.id
         WHERE s.client_id=? AND ISNULL(s.is_deleted,0)=0
           AND COALESCE(s.finished_at,s.updated_at,s.created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME())
           {session_filter}""",
         client_id,
         days,
         *session_params,
-    )
-    summary_row = cursor.fetchone() or (0, 0, 0, 0, 0)
-
-    cursor.execute(
-        f"""/* client_usage_previous */
-        SELECT COUNT_BIG(*)
-        FROM dbo.session s
-        WHERE s.client_id=? AND ISNULL(s.is_deleted,0)=0 AND s.status='completed'
-          AND COALESCE(s.finished_at,s.updated_at,s.created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME())
-          AND COALESCE(s.finished_at,s.updated_at,s.created_at)<DATEADD(DAY,-?,SYSUTCDATETIME())
-          {session_filter}""",
         client_id,
-        days * 2,
         days,
         *session_params,
     )
-    previous_row = cursor.fetchone()
-    previous_completed = int(previous_row[0]) if previous_row else 0
+    summary_row = cursor.fetchone() or (0, 0, 0, 0, 0)
+
+    previous_completed = 0
+    if include_org_metrics:
+        cursor.execute(
+            f"""/* client_usage_previous */
+            SELECT COUNT_BIG(*)
+            FROM dbo.session s
+            WHERE s.client_id=? AND ISNULL(s.is_deleted,0)=0 AND s.status='completed'
+              AND COALESCE(s.finished_at,s.updated_at,s.created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME())
+              AND COALESCE(s.finished_at,s.updated_at,s.created_at)<DATEADD(DAY,-?,SYSUTCDATETIME())
+              {session_filter}""",
+            client_id,
+            days * 2,
+            days,
+            *session_params,
+        )
+        previous_row = cursor.fetchone()
+        previous_completed = int(previous_row[0]) if previous_row else 0
 
     lesson_filter = ""
     lesson_params = []
@@ -144,32 +189,34 @@ def get_usage(cursor, client_id, *, days=30, user_id=None, scenario_id=None):
     )
     lesson_row = cursor.fetchone() or (0, 0)
 
-    cursor.execute(
-        f"""/* client_usage_active */
-        SELECT COUNT_BIG(DISTINCT activity.userId)
-        FROM (
-          SELECT s.user_id AS userId
-          FROM dbo.session s
-          WHERE s.client_id=? AND ISNULL(s.is_deleted,0)=0
-            AND COALESCE(s.finished_at,s.updated_at,s.created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME())
-            {session_filter}
-          UNION ALL
-          SELECT ma.user_id
-          FROM dbo.microlesson_assignment ma
-          JOIN dbo.microlesson ml ON ml.id=ma.microlesson_id AND ml.client_id=ma.client_id
-          WHERE ma.client_id=? AND ma.status IN ('in_progress','completed')
-            AND COALESCE(ma.completed_at,ma.started_at,ma.updated_at)>=DATEADD(DAY,-?,SYSUTCDATETIME())
-            {lesson_filter}
-        ) activity""",
-        client_id,
-        days,
-        *session_params,
-        client_id,
-        days,
-        *lesson_params,
-    )
-    active_row = cursor.fetchone()
-    active = int(active_row[0]) if active_row else 0
+    active = 0
+    if include_org_metrics:
+        cursor.execute(
+            f"""/* client_usage_active */
+            SELECT COUNT_BIG(DISTINCT activity.userId)
+            FROM (
+              SELECT s.user_id AS userId
+              FROM dbo.session s
+              WHERE s.client_id=? AND ISNULL(s.is_deleted,0)=0
+                AND COALESCE(s.finished_at,s.updated_at,s.created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME())
+                {session_filter}
+              UNION ALL
+              SELECT ma.user_id
+              FROM dbo.microlesson_assignment ma
+              JOIN dbo.microlesson ml ON ml.id=ma.microlesson_id AND ml.client_id=ma.client_id
+              WHERE ma.client_id=? AND ma.status IN ('in_progress','completed')
+                AND COALESCE(ma.completed_at,ma.started_at,ma.updated_at)>=DATEADD(DAY,-?,SYSUTCDATETIME())
+                {lesson_filter}
+            ) activity""",
+            client_id,
+            days,
+            *session_params,
+            client_id,
+            days,
+            *lesson_params,
+        )
+        active_row = cursor.fetchone()
+        active = int(active_row[0]) if active_row else 0
 
     cursor.execute(
         f"""/* client_usage_weekly */
@@ -214,53 +261,50 @@ def get_usage(cursor, client_id, *, days=30, user_id=None, scenario_id=None):
         item["sessions"] = int(item["sessions"])
         item["activeSpokespersons"] = int(item["activeSpokespersons"])
 
-    person_filter = " AND u.id=?" if user_id else ""
-    person_params = [str(user_id)] if user_id else []
-    scenario_join_filter = " AND s.scenario_id=?" if scenario_id else ""
-    scenario_join_params = [str(scenario_id)] if scenario_id else []
-    cursor.execute(
-        f"""/* client_usage_people */
-        SELECT u.id,u.display_name AS displayName,u.email,
-               MAX(COALESCE(s.finished_at,s.updated_at,s.created_at)) AS lastActivityAt,
-               SUM(CASE WHEN s.status='completed' AND COALESCE(s.finished_at,s.updated_at,s.created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME()) THEN 1 ELSE 0 END) AS completedSessions,
-               COALESCE(SUM(CASE WHEN s.status='completed' AND COALESCE(s.finished_at,s.updated_at,s.created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME())
-                 THEN COALESCE(media.durationSeconds,0) ELSE 0 END),0) AS trainingSeconds
-        FROM dbo.app_user u
-        LEFT JOIN dbo.session s ON s.user_id=u.id AND s.client_id=u.client_id
-          AND ISNULL(s.is_deleted,0)=0 {scenario_join_filter}
-        OUTER APPLY (
-          SELECT TOP 1 TRY_CONVERT(DECIMAL(12,3),COALESCE(
-            JSON_VALUE(apr.summary_json,'$.metrics.audio.duracionSegundos'),
-            JSON_VALUE(apr.summary_json,'$.metrics.audio.duracion_segundos')
-          )) AS durationSeconds
-          FROM dbo.analysis_job aj
-          JOIN dbo.analysis_pipeline_result apr ON apr.analysis_job_id=aj.id
-          WHERE aj.session_id=s.id AND apr.pipeline='fusion' AND ISJSON(apr.summary_json)=1
-          ORDER BY apr.created_at DESC,apr.id DESC
-        ) media
-        WHERE u.client_id=? AND u.role='spokesperson' AND ISNULL(u.is_deleted,0)=0 {person_filter}
-        GROUP BY u.id,u.display_name,u.email
-        ORDER BY u.display_name,u.email,u.id""",
-        days,
-        days,
-        *scenario_join_params,
-        client_id,
-        *person_params,
-    )
-    people = _rows(cursor)
-    now = datetime.now(timezone.utc)
-    for item in people:
-        item["id"] = str(item["id"])
-        last = item["lastActivityAt"]
-        if last is None:
-            item["activityStatus"] = "not_started"
-        else:
-            aware = last.replace(tzinfo=timezone.utc) if isinstance(last, datetime) and last.tzinfo is None else last
-            inactive_days = (now - aware.astimezone(timezone.utc)).days if isinstance(aware, datetime) else 999
-            item["activityStatus"] = "active" if inactive_days <= 14 else "low_activity"
-        item["lastActivityAt"] = _iso(last)
-        item["completedSessions"] = int(item["completedSessions"] or 0)
-        item["trainingSeconds"] = int(item["trainingSeconds"] or 0)
+    people = []
+    if include_org_metrics:
+        person_filter = " AND u.id=?" if user_id else ""
+        person_params = [str(user_id)] if user_id else []
+        scenario_join_filter = " AND s.scenario_id=?" if scenario_id else ""
+        scenario_join_params = [str(scenario_id)] if scenario_id else []
+        cursor.execute(
+            f"""/* client_usage_people */
+            {durations_cte}
+            SELECT u.id,u.display_name AS displayName,u.email,
+                   MAX(COALESCE(s.finished_at,s.updated_at,s.created_at)) AS lastActivityAt,
+                   SUM(CASE WHEN s.status='completed' AND COALESCE(s.finished_at,s.updated_at,s.created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME()) THEN 1 ELSE 0 END) AS completedSessions,
+                   COALESCE(SUM(CASE WHEN s.status='completed' AND COALESCE(s.finished_at,s.updated_at,s.created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME())
+                     THEN COALESCE(media.durationSeconds,0) ELSE 0 END),0) AS trainingSeconds
+            FROM dbo.app_user u
+            LEFT JOIN dbo.session s ON s.user_id=u.id AND s.client_id=u.client_id
+              AND ISNULL(s.is_deleted,0)=0 {scenario_join_filter}
+            LEFT JOIN SessionDurations media ON media.session_id=s.id
+            WHERE u.client_id=? AND u.role='spokesperson' AND ISNULL(u.is_deleted,0)=0 {person_filter}
+            GROUP BY u.id,u.display_name,u.email
+            ORDER BY u.display_name,u.email,u.id""",
+            client_id,
+            days,
+            *session_params,
+            days,
+            days,
+            *scenario_join_params,
+            client_id,
+            *person_params,
+        )
+        people = _rows(cursor)
+        now = datetime.now(timezone.utc)
+        for item in people:
+            item["id"] = str(item["id"])
+            last = item["lastActivityAt"]
+            if last is None:
+                item["activityStatus"] = "not_started"
+            else:
+                aware = last.replace(tzinfo=timezone.utc) if isinstance(last, datetime) and last.tzinfo is None else last
+                inactive_days = (now - aware.astimezone(timezone.utc)).days if isinstance(aware, datetime) else 999
+                item["activityStatus"] = "active" if inactive_days <= 14 else "low_activity"
+            item["lastActivityAt"] = _iso(last)
+            item["completedSessions"] = int(item["completedSessions"] or 0)
+            item["trainingSeconds"] = int(item["trainingSeconds"] or 0)
 
     completed = int(summary_row[1] or 0)
     change = None if previous_completed == 0 else round((completed - previous_completed) * 100 / previous_completed)
@@ -379,7 +423,13 @@ def get_spokesperson_detail(cursor, client_id, spokesperson_id, *, days=30):
     client_id = str(client_id)
     spokesperson_id = str(spokesperson_id)
     person = _spokesperson(cursor, client_id, spokesperson_id)
-    usage = get_usage(cursor, client_id, days=days, user_id=spokesperson_id)
+    usage = get_usage(
+        cursor,
+        client_id,
+        days=days,
+        user_id=spokesperson_id,
+        include_org_metrics=False,
+    )
 
     cursor.execute(
         """/* client_spokesperson_detail_activity */
@@ -527,16 +577,6 @@ def get_spokesperson_sessions(
     where = f"""
       FROM dbo.session s
       LEFT JOIN dbo.scenario sc ON sc.id=s.scenario_id AND sc.client_id=s.client_id
-      OUTER APPLY (
-        SELECT TOP 1 TRY_CONVERT(DECIMAL(12,3),COALESCE(
-          JSON_VALUE(apr.summary_json,'$.metrics.audio.duracionSegundos'),
-          JSON_VALUE(apr.summary_json,'$.metrics.audio.duracion_segundos')
-        )) AS durationSeconds
-        FROM dbo.analysis_job aj
-        JOIN dbo.analysis_pipeline_result apr ON apr.analysis_job_id=aj.id
-        WHERE aj.session_id=s.id AND apr.pipeline='fusion' AND ISJSON(apr.summary_json)=1
-        ORDER BY apr.created_at DESC,apr.id DESC
-      ) media
       WHERE s.client_id=? AND s.user_id=? AND ISNULL(s.is_deleted,0)=0
         AND COALESCE(s.finished_at,s.updated_at,s.created_at)>=DATEADD(DAY,-?,SYSUTCDATETIME())
         {status_sql}{scenario_sql}
@@ -548,13 +588,31 @@ def get_spokesperson_sessions(
     safe_page, total_pages, offset = _page(total, page, page_size)
     cursor.execute(
         f"""/* client_spokesperson_sessions_page */
-        SELECT s.id,sc.id AS scenarioId,COALESCE(sc.title,'Sesión de práctica') AS scenarioTitle,
-               {normalized_status} AS status,
-               COALESCE(s.finished_at,s.updated_at,s.created_at) AS activityAt,
+        WITH PagedSessions AS (
+          SELECT s.id,sc.id AS scenarioId,COALESCE(sc.title,'Sesión de práctica') AS scenarioTitle,
+                 {normalized_status} AS status,
+                 COALESCE(s.finished_at,s.updated_at,s.created_at) AS activityAt
+          {where}
+          ORDER BY activityAt DESC,s.id
+          OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+        )
+        SELECT ps.id,ps.scenarioId,ps.scenarioTitle,ps.status,ps.activityAt,
                media.durationSeconds
-        {where}
-        ORDER BY activityAt DESC,s.id
-        OFFSET ? ROWS FETCH NEXT ? ROWS ONLY""",
+        FROM PagedSessions ps
+        OUTER APPLY (
+          SELECT TOP 1
+                 CASE WHEN ISJSON(apr.summary_json)=1 THEN
+                   TRY_CONVERT(DECIMAL(12,3),COALESCE(
+                     JSON_VALUE(apr.summary_json,'$.metrics.audio.duracionSegundos'),
+                     JSON_VALUE(apr.summary_json,'$.metrics.audio.duracion_segundos')
+                   ))
+                 END AS durationSeconds
+          FROM dbo.analysis_job aj
+          JOIN dbo.analysis_pipeline_result apr ON apr.analysis_job_id=aj.id
+          WHERE aj.session_id=ps.id AND apr.pipeline='fusion' AND apr.summary_json IS NOT NULL
+          ORDER BY apr.created_at DESC,apr.id DESC
+        ) media
+        ORDER BY ps.activityAt DESC,ps.id""",
         *params,
         offset,
         page_size,

@@ -63,6 +63,7 @@ jobs:
               tests/test_session_consent.py \
               tests/test_baseline_migration.py \
               tests/test_session_baseline.py \
+              tests/test_client_usage.py \
               -q
 
   worker-tests:
