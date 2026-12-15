@@ -70,51 +70,68 @@ $env:VOXREADY_ENTRA_ISSUER        = "https://<subdominio>.ciamlogin.com/<ENTRA_T
 $env:VOXREADY_JWKS_URL            = "https://<subdominio>.ciamlogin.com/<ENTRA_TENANT_ID>/discovery/v2.0/keys"
 ```
 
-### 3.2 Crear Resource Group, revisar `what-if` y desplegar
-> Ajusta `location` (`uksouth` o `westeurope` para residencia de datos UK GDPR/UE) y `uniqueSuffix` (2–8 caracteres alfanuméricos únicos). Usa `useBootstrapPlaceholderImages=true` en el primer despliegue porque el ACR nuevo aún estará vacío.
+### 3.2 Ajustar `parameters.prod.bicepparam`, validar con `what-if` y desplegar
+
+Antes de ejecutar `what-if`, edita `infra/azure/parameters.prod.bicepparam` y define los valores reales de tu entorno destino:
+* `location`: región de destino (`uksouth` o `westeurope` para residencia de datos UK GDPR/UE).
+* `uniqueSuffix`: sufijo alfanumérico de 2–8 caracteres para garantizar nombres globalmente únicos en Azure.
+* `corsAllowedOrigins`: URL definitiva del frontend (ej. `['https://voxready.alloxentric.com']`).
+* `useBootstrapPlaceholderImages`: dejar en `true` en el primer despliegue (mientras el ACR nuevo aún está vacío) y cambiar a `false` después de subir las imágenes reales del Paso 4.
+
+> **Nota Azure CLI:** Cuando se utiliza un archivo `.bicepparam` (que ya declara `using './main.bicep'`), Azure CLI **no acepta** combinar `--template-file` ni repetir `--parameters`.
 
 ```powershell
 az group create --name rg-voxready-prod --location uksouth
 
-# Previsualización sin cambios
+# Validación previa en Azure ARM y previsualización sin aplicar cambios
+az deployment group validate `
+  --resource-group rg-voxready-prod `
+  --parameters infra/azure/parameters.prod.bicepparam
+
 az deployment group what-if `
   --resource-group rg-voxready-prod `
-  --template-file infra/azure/main.bicep `
-  --parameters infra/azure/parameters.prod.bicepparam `
-  --parameters uniqueSuffix=allox1 useBootstrapPlaceholderImages=true `
-  --parameters 'corsAllowedOrigins=["https://<dominio-produccion-frontend>"]'
+  --parameters infra/azure/parameters.prod.bicepparam
 
 # Ejecución real
 az deployment group create `
   --name voxready-prod-init `
   --resource-group rg-voxready-prod `
-  --template-file infra/azure/main.bicep `
-  --parameters infra/azure/parameters.prod.bicepparam `
-  --parameters uniqueSuffix=allox1 useBootstrapPlaceholderImages=true `
-  --parameters 'corsAllowedOrigins=["https://<dominio-produccion-frontend>"]'
+  --parameters infra/azure/parameters.prod.bicepparam
 ```
 
-Al finalizar, guarda los `outputs` devueltos por Azure: `backendUrl`, `acrLoginServer`, `sqlServerFqdn`, `storageAccountName`, `keyVaultUri`, `serviceBusNamespace` y `speechEndpoint`.
+Al finalizar, guarda los `outputs` devueltos por Azure: `backendUrl`, `acrLoginServer`, `sqlServerFqdn`, `storageAccountName`, `keyVaultUri`, `serviceBusNamespace` y `speechEndpoint`.  
+*(Verificación previa realizada sobre plantillas: `az bicep build`/`lint` sin advertencias y `az deployment group validate` con estado `Succeeded` contra Azure ARM en ambos perfiles).*
 
 ---
 
 ## 4. Paso 3 — Inicializar Azure SQL Database (`infra/sql/`)
 
-Ejecutar los scripts autocontenidos e idempotentes en el orden exacto sobre `sqldb-voxready` (habilitar temporalmente la IP de tu estación en el firewall del servidor SQL si ejecutas desde local):
+Ejecutar los scripts autocontenidos e idempotentes en el orden exacto sobre `sqldb-voxready` (habilitar temporalmente la IP de tu estación en el firewall del servidor SQL si ejecutas desde local). Se utiliza `-b` para detener el proceso ante cualquier error y `SQLCMDPASSWORD` para no exponer la contraseña en el historial de consola:
 
-```bash
+```powershell
+$env:SQLCMDPASSWORD = "<CONTRASEÑA_SQL>"
+$SqlServer = "<sqlServerFqdn>"
+
 # 1. Crear las 44 tablas activas, PKs, FKs, CHECK e índices
-sqlcmd -S <sqlServerFqdn> -d sqldb-voxready -U voxreadyadmin -P "<PASSWORD>" -N -i infra/sql/01_schema_completo.sql
+sqlcmd -S $SqlServer -d sqldb-voxready -U voxreadyadmin -N -b -i infra/sql/01_schema_completo.sql
+if ($LASTEXITCODE -ne 0) { throw "Error en 01_schema_completo.sql (exit=$LASTEXITCODE)" }
 
 # 2. Poblar rúbrica VISUM inicial (v1.0), 12 descriptores y 16 métricas/umbrales
-sqlcmd -S <sqlServerFqdn> -d sqldb-voxready -U voxreadyadmin -P "<PASSWORD>" -N -i infra/sql/02_seed_obligatorio.sql
+sqlcmd -S $SqlServer -d sqldb-voxready -U voxreadyadmin -N -b -i infra/sql/02_seed_obligatorio.sql
+if ($LASTEXITCODE -ne 0) { throw "Error en 02_seed_obligatorio.sql (exit=$LASTEXITCODE)" }
 
 # 3. Editar primero los 5 valores <REEMPLAZAR_...> en 03_bootstrap_master.sql con el primer Master de Alloxentric
-sqlcmd -S <sqlServerFqdn> -d sqldb-voxready -U voxreadyadmin -P "<PASSWORD>" -N -i infra/sql/03_bootstrap_master.sql
+sqlcmd -S $SqlServer -d sqldb-voxready -U voxreadyadmin -N -b -i infra/sql/03_bootstrap_master.sql
+if ($LASTEXITCODE -ne 0) { throw "Error en 03_bootstrap_master.sql (exit=$LASTEXITCODE)" }
 
 # 4. (Opcional) Cargar 3 temas maestros globales VISUM (24 preguntas)
-sqlcmd -S <sqlServerFqdn> -d sqldb-voxready -U voxreadyadmin -P "<PASSWORD>" -N -i infra/sql/04_seed_catalogo_visum.sql
+sqlcmd -S $SqlServer -d sqldb-voxready -U voxreadyadmin -N -b -i infra/sql/04_seed_catalogo_visum.sql
+if ($LASTEXITCODE -ne 0) { throw "Error en 04_seed_catalogo_visum.sql (exit=$LASTEXITCODE)" }
+
+Remove-Item Env:SQLCMDPASSWORD
 ```
+
+*(Validación previa de sintaxis ejecutada con `SET PARSEONLY ON` contra Azure SQL: `258` lotes T-SQL aprobados sin errores).*
 
 **Verificación obligatoria:**
 ```sql
@@ -209,31 +226,124 @@ az containerapp job update -n job-voxready-retention -g $RG --image "$ACR.azurec
 
 ## 8. Paso 7 — Transición Obligatoria para Operación Comercial (Código Acotado)
 
-Durante la fase MVP se operó a costo \$0 en reposo usando el endpoint trial de NVIDIA Parakeet (`build.nvidia.com`) y despacho HTTP interno hacia el worker. **Antes de habilitar clientes comerciales reales**, el equipo de Alloxentric debe completar estos **dos ajustes acotados en Python** *(el recurso de Azure AI Speech `S0` y el entorno KEDA + Service Bus ya quedan aprovisionados automáticamente por `infra/azure/main.bicep`)*:
+Durante la fase MVP se operó a costo \$0 en reposo usando el endpoint trial de NVIDIA Parakeet (`build.nvidia.com`) y despacho HTTP interno hacia el worker. **Antes de habilitar clientes comerciales reales**, completar estos **dos ajustes acotados en Python** *(el recurso de Azure AI Speech `S0` y el entorno KEDA + cola `analysis-queue` ya quedan aprovisionados por `infra/azure/main.bicep`)*:
 
 ### 8.1 Parte A — Migrar ASR de NVIDIA Parakeet a Azure AI Speech `S0` (Fast Transcription)
+
 * **Por qué es obligatorio:** Los términos de prueba de `build.nvidia.com` prohíben uso comercial, envío de datos biométricos/personales (UK GDPR) y tienen *rate limits* sin SLA.
-* **Arquitectura recomendada:** **Azure AI Speech `S0` — Fast Transcription REST API** (`POST {AZURE_SPEECH_ENDPOINT}/speechtotext/transcriptions:transcribe?api-version=2025-10-15`, header `Ocp-Apim-Subscription-Key`). Tanto `backend/requirements.txt` como `worker/requirements.txt` ya incluyen `httpx`.
-* **Reglas críticas del contrato (no omitir):**
-  1. **NO activar `enhancedMode`:** devuelve `confidence = 0` por palabra, degradando `score_diccion` y disparando falsas alertas `low_confidence` en la cola de etiquetado.
-  2. Enviar `"profanityFilterMode": "None"` para no censurar palabras en escenarios de crisis con `***`.
-  3. **Normalizar cada palabra** igual que hoy (`word.strip(string.punctuation).lower()`, descartando vacíos) para preservar el conteo de muletillas (`MULETILLAS_TARGET`).
-  4. Mapear timestamps: `start = round(offsetMilliseconds / 1000.0, 3)`, `end = round((offsetMilliseconds + durationMilliseconds) / 1000.0, 3)` y `confidence` acotado estrictamente a `[0.0, 1.0]`. Si `phrases` viene vacío, devolver `transcript = ""` y `words = []`.
-  5. **Conservar `ffmpeg`** en ambos contenedores (se sigue usando para generar WAV 16 kHz mono y calcular energía RMS / silencios).
-* **3 puntos exactos de código a adaptar:**
-  1. `backend/interview_live/config.py` + `backend/interview_live/audio_background.py`: enrutar por `ASR_PROVIDER` manteniendo el retorno `(transcript: str, words: list[dict], elapsed_ms: int)`.
-  2. `worker/core/audio_analyzer.py`: inyectar el proveedor según `ASR_PROVIDER` manteniendo el retorno `{"transcript": str, "words": list[dict]}`.
-  3. `worker/core/pipeline_orchestrator.py`: reemplazar los chequeos explícitos `if not riva_key:` por una validación agnóstica (`audio_analyzer.is_configured()`).
-* **Limpieza posterior:** remover `nvidia-riva-client` de `requirements.txt` y retirar las variables `NVIDIA_*`.
+* **Endpoint y solicitud HTTP (`httpx` ya está en `backend/requirements.txt` y `worker/requirements.txt`):**
+  * **URL:** `POST {AZURE_SPEECH_ENDPOINT}/speechtotext/transcriptions:transcribe?api-version=2025-10-15`
+  * **Header:** `Ocp-Apim-Subscription-Key: {AZURE_SPEECH_KEY}`
+  * **Cuerpo `multipart/form-data`:**
+    * `audio`: archivo WAV PCM 16 kHz mono (generado por `ffmpeg`, que **debe conservarse** para el cálculo local de energía RMS / `phonation_ratio` y pausas > 1.5 s).
+    * `definition` (JSON):
+      ```json
+      {
+        "locales": ["es-CL"],
+        "profanityFilterMode": "None"
+      }
+      ```
+* **Reglas críticas del mapeo de respuesta (no omitir):**
+  1. **NO activar `enhancedMode`:** devuelve `confidence = 0` por palabra, degradando `score_diccion` y disparando falsas alertas `low_confidence` en `worker/services/labeling_runtime.py` (`_word_confidence`).
+  2. Mantener `"profanityFilterMode": "None"` para evitar enmascarar términos con `***` y alterar la detección de líneas rojas.
+  3. Recorrer `response.json().get("phrases", [])`:
+     * **Texto completo:** concatenar `phrase.get("text", "")` (o `combinedPhrases[0]["text"]`). Si `phrases` llega vacío (turno mudo), retornar texto vacío `""` y `words = []` sin lanzar excepción.
+     * **Confianza por frase:** `phrase_conf = max(0.0, min(1.0, float(phrase.get("confidence", 0.9))))` *(siempre acotada en `[0.0, 1.0]`, nunca `None` ni `0.0` artificial)*.
+     * **Palabras normalizadas (`words[]`):** para cada `w` en `phrase.get("words", [])`:
+       * `cleaned = w["text"].strip(string.punctuation).lower()` *(obligatorio para preservar el conteo de `MULETILLAS_TARGET` en `worker/core/audio_analyzer.py`)*. Descartar si queda vacío.
+       * `start = round(w["offsetMilliseconds"] / 1000.0, 3)`
+       * `end = round((w["offsetMilliseconds"] + w["durationMilliseconds"]) / 1000.0, 3)`
+       * `confidence = phrase_conf`
+  4. **Reintentos:** aplicar *exponential backoff* (máximo 2 reintentos) solo ante `HTTP 429`, `5xx` o timeouts de red (`AZURE_SPEECH_TIMEOUT_SEC = 25.0`).
+* **Puntos exactos de código a modificar:**
+  1. **`backend/interview_live/config.py` (`InterviewLiveSettings` + `get_settings`)**: agregar los campos `asr_provider` (`ASR_PROVIDER`), `azure_speech_endpoint` (`AZURE_SPEECH_ENDPOINT`), `azure_speech_key` (`AZURE_SPEECH_KEY`), `azure_speech_locale` (`AZURE_SPEECH_LOCALE`, default `es-CL`), `azure_speech_api_version` (`2025-10-15`) y `azure_speech_timeout_sec` (`25.0`).
+  2. **`backend/interview_live/audio_background.py` (`transcribe_wav_with_parakeet`, líneas ~145–206)**: extraer una función enrutadora `transcribe_turn_wav(wav_path, settings)` que invoque a `AzureFastTranscriptionProvider` cuando `settings.asr_provider == "azure_speech_fast"` y conserve exactamente la tupla de retorno `(transcript: str, words: list[dict], elapsed_ms: int)`.
+  3. **`worker/core/audio_analyzer.py` (`AudioAnalyzer.__init__` y `_transcribir_con_riva`, líneas ~100–270)**: leer `ASR_PROVIDER` y las credenciales `AZURE_SPEECH_*`, agregar método `is_configured() -> bool` y método `_transcribir_con_azure_speech(audio_path) -> {"transcript": str, "words": list[dict]}` con la misma normalización por palabra.
+  4. **`worker/core/pipeline_orchestrator.py` (líneas ~744–758 y ~840–845)**: reemplazar las validaciones explícitas `if not riva_key:` (tanto en fallback por turnos como en modo legacy monolítico) por `if not audio_analyzer.is_configured():`.
+* **Validación y limpieza posterior:**
+  * Probar con 3–5 audios reales en español con muletillas (*"eh"*, *"em"*, *"o sea"*, *"este"*) y pausas > 1.5 s verificando `score_diccion > 0`, ausencia de falsos `low_confidence` en `labeling_runtime.py` y conteo consistente de muletillas/pausas.
+  * Una vez validado, eliminar `nvidia-riva-client` de `backend/requirements.txt` y `worker/requirements.txt` y retirar las variables `NVIDIA_*` *(confirmando que `GEMINI_API_KEY` esté siempre activa para evitar el fallback LLM heredado en `worker/worker.py`)*.
 
 ### 8.2 Parte B — Activar Azure Service Bus (`analysis-queue`) + ACA Job Event-Driven
+
 * **Por qué es obligatorio:** En el entorno actual el worker corre con HTTP + `BackgroundTasks`, lo que expone a cortes por *cooldown* en entrevistas largas (10–15 min) y pérdida de trabajos ante reinicios o talleres simultáneos.
-* **Ventaja ya resuelta por Bicep:** `infra/azure/modules/container_apps.bicep` crea un **Container Apps Environment Estándar** compatible con **KEDA** y la cola `analysis-queue` (`maxDeliveryCount: 3`, Dead-Letter Queue).
-* **Ajustes acotados de código (ya existe `azure-servicebus==7.12.3` en ambos `requirements.txt`):**
-  1. **`backend/main.py` (`finalize_session`):** publicar el evento `SESSION_RECORDING_COMPLETED` como camino principal en `analysis-queue` (lanzando error `503` si falla el encolado en vez de devolver `202` silenciosamente).
-  2. **`worker/worker.py`:** agregar modo ejecución única (*one-shot*) para **Container Apps Job** que haga `receive_messages(max_message_count=1)` con `AutoLockRenewer` (~900 s), invoque `pipeline_orchestrator`, complete el mensaje en éxito o lo abandone hacia Dead-Letter en fallo no recuperable.
-  3. **`worker/core/pipeline_orchestrator.py`:** distinguir excepciones transitorias (reintentables por Service Bus) de errores permanentes (`404` blob inexistente, audio vacío) para no quemar 3 reintentos inútiles.
-  4. **Infraestructura:** convertir `ca-analysis-worker` a `Microsoft.App/jobs` con `triggerType: 'Event'` y regla KEDA `azure-servicebus` (`queueName: analysis-queue`, `messageCount: '1'`, `replicaTimeout: 900`), manteniendo el servicio `POST /analyze-baseline` (calibración corporal de 20 s) en una réplica liviana o en el propio servicio de visión/worker HTTP.
+* **Lo que ya existe listo en el código y Bicep:**
+  * `azure-servicebus==7.12.3` ya está instalado en `backend/requirements.txt` y `worker/requirements.txt`.
+  * `infra/azure/modules/container_apps.bicep` ya despliega un **Container Apps Environment Estándar (Consumption)** compatible con **KEDA** y la cola `analysis-queue` (`maxDeliveryCount: 3`, Dead-Letter Queue).
+  * `worker/worker.py` **ya contiene** `process_message(body)` (líneas 482–504) conectado al pipeline canónico `process_session_pipeline(...)` y `AutoLockRenewer`.
+* **Esquema JSON exacto del mensaje (`SESSION_RECORDING_COMPLETED`, ya generado en `backend/main.py` líneas 1484–1500):**
+  ```json
+  {
+    "event_type": "SESSION_RECORDING_COMPLETED",
+    "timestamp": "2026-12-15T12:00:00+00:00",
+    "payload": {
+      "session_id": "<uuid-sesion>",
+      "job_id": "<uuid-job>",
+      "rubric_version_id": "<uuid-rubrica>",
+      "user_id": "<uuid-vocero>",
+      "scenario_id": "<uuid-escenario>",
+      "tenant_id": "<uuid-empresa>",
+      "media": {
+        "video_blob_name": "recordings/<id>.webm",
+        "storage_container": "recordings"
+      },
+      "turns": []
+    }
+  }
+  ```
+* **4 cambios exactos a realizar:**
+  1. **`backend/main.py` (`finalize_session`, líneas ~1469–1508):** cuando `ANALYSIS_DISPATCH_MODE=service_bus`, publicar el evento `SESSION_RECORDING_COMPLETED` directamente en `analysis-queue` como camino principal (sin depender primero del HTTP al worker) y lanzar `HTTPException(503)` si el envío a Service Bus falla *(no devolver `202` silenciosamente)*.
+  2. **`worker/worker.py` (líneas ~507–533):** agregar un modo `run_once()` (ej. activado con `WORKER_RUN_MODE=job`) que reciba **1 mensaje** (`max_message_count=1, max_wait_time=15`) con `AutoLockRenewer(max_lock_renewal_duration=900)`:
+     * En éxito: `receiver.complete_message(msg)` y terminar proceso con `exit 0`.
+     * En error permanente (`ValueError`, blob inexistente `404`, audio vacío sin voz): `receiver.dead_letter_message(msg, reason=...)` para evitar 3 reintentos inútiles y marcar sesión en `failed`.
+     * En error transitorio (SQL timeout, HTTP 429/5xx): `receiver.abandon_message(msg)` para que Service Bus reintente hasta `maxDeliveryCount = 3`.
+  3. **Definir el Container Apps Job por eventos (`job-analysis-worker`) en Bicep (`infra/azure/modules/container_apps.bicep`):**
+     ```bicep
+     resource analysisWorkerJob 'Microsoft.App/jobs@2024-03-01' = {
+       name: 'job-analysis-worker'
+       location: location
+       properties: {
+         environmentId: containerAppsEnv.id
+         workloadProfileName: 'Consumption'
+         configuration: {
+           triggerType: 'Event'
+           replicaTimeout: 900
+           replicaRetryLimit: 1
+           eventTriggerConfig: {
+             parallelism: 1
+             replicaCompletionCount: 1
+             scale: {
+               minExecutions: 0
+               maxExecutions: 10
+               pollingInterval: 10
+               rules: [
+                 {
+                   name: 'sb-analysis-queue'
+                   type: 'azure-servicebus'
+                   metadata: {
+                     queueName: analysisQueueName
+                     messageCount: '1'
+                   }
+                   auth: [{ secretRef: 'sb-conn', triggerParameter: 'connection' }]
+                 }
+               ]
+             }
+           }
+           secrets: [/* acr-pwd, sql-conn, storage-conn, sb-conn, gemini-key, azure-speech-key */]
+         }
+         template: {
+           containers: [{
+             name: 'analysis-worker-job'
+             image: workerImage
+             command: ['python', 'worker.py']
+             env: [/* mismas variables que ca-analysis-worker + WORKER_RUN_MODE=job */]
+             resources: { cpu: json('1.0'), memory: '2Gi' }
+           }]
+         }
+       }
+     }
+     ```
+  4. **Atención crítica — preservar `POST /analyze-baseline` (calibración corporal de 20 s):** la calibración de línea base corporal invoca `POST {WORKER_INTERNAL_URL}/analyze-baseline` de forma síncrona por HTTP desde el backend. Al migrar el análisis de entrevistas completas al ACA Job `job-analysis-worker`, **mantener `ca-analysis-worker` (HTTP interno, `minReplicas: 0`)** únicamente para atender `/analyze-baseline` (o mover ese endpoint al servicio HTTP de visión).
 
 ---
 

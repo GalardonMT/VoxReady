@@ -45,6 +45,7 @@ $ExcludedDirs = @(
 )
 $ExcludedFiles = @(
     ".env", ".env.local", ".env.development", ".env.production", ".env.test",
+    "AGENTS.md", "CLAUDE.md",
     "*.pyc", "*.pyo", "*.log", "*.pem", "*.key", "*.pfx", "*.p12",
     "*.sqlite", "*.db", "*.task", ".DS_Store", "Thumbs.db"
 )
@@ -81,7 +82,12 @@ foreach ($rootFile in @("README.md", ".env.example", ".gitignore", "docker-compo
 # 2. Copiar scripts SQL autocontenidos
 Copy-CleanTree -Source (Join-Path $RepoRoot "infra\sql") -Destination $SqlDir
 
-# 3. Copiar documentacion oficial de entrega
+# 3. Copiar documentacion oficial de entrega e indice raiz
+$IndexSrc = Join-Path $RepoRoot "docs\entrega-alloxentric\LEEME_ENTREGA.md"
+if (Test-Path $IndexSrc) {
+    Copy-Item -Path $IndexSrc -Destination (Join-Path $OutputDir "LEEME_ENTREGA.md") -Force
+}
+
 $GuideSrc = Join-Path $RepoRoot "docs\entrega-alloxentric\GUIA_DESPLIEGUE_Y_TRANSICION_PRODUCCION.md"
 if (-not (Test-Path $GuideSrc)) {
     throw "No se encontro la guia principal en $GuideSrc"

@@ -13,15 +13,41 @@ Ejecutar los scripts en orden sobre la base `sqldb-voxready` (colación `SQL_Lat
 | 3 | `03_bootstrap_master.sql` | Sí | Crea y vincula el **primer Configurador Maestro** (`master_config`) con su identidad de Microsoft Entra External ID. *(Editar las 5 variables `<REEMPLAZAR_...>` antes de ejecutar).* |
 | 4 | `04_seed_catalogo_visum.sql` | Opcional | Carga 3 temas maestros globales VISUM (`client_id = NULL`), 6 mensajes clave, 6 líneas rojas y 24 preguntas maestras iniciales. |
 
-## Ejemplo de ejecución con `sqlcmd`
+## Ejemplo de ejecución segura con `sqlcmd`
 
+Usa `-b` para detener inmediatamente la ejecución ante cualquier error y `SQLCMDPASSWORD` para no exponer la contraseña en el historial del terminal:
+
+### PowerShell
+```powershell
+$env:SQLCMDPASSWORD = "<CONTRASEÑA_SQL>"
+$Server = "<servidor>.database.windows.net"
+
+foreach ($file in @("01_schema_completo.sql", "02_seed_obligatorio.sql", "03_bootstrap_master.sql")) {
+    # Editar previamente los 5 parametros <REEMPLAZAR_...> en 03_bootstrap_master.sql
+    sqlcmd -S $Server -d sqldb-voxready -U voxreadyadmin -N -b -i $file
+    if ($LASTEXITCODE -ne 0) { throw "Error ejecutando $file (exit=$LASTEXITCODE)" }
+}
+
+# Opcional (catalogo inicial de 3 temas maestros VISUM):
+sqlcmd -S $Server -d sqldb-voxready -U voxreadyadmin -N -b -i 04_seed_catalogo_visum.sql
+if ($LASTEXITCODE -ne 0) { throw "Error ejecutando 04_seed_catalogo_visum.sql (exit=$LASTEXITCODE)" }
+
+Remove-Item Env:SQLCMDPASSWORD
+```
+
+### Bash
 ```bash
-sqlcmd -S <servidor>.database.windows.net -d sqldb-voxready -U voxreadyadmin -P "<PASSWORD>" -N -i 01_schema_completo.sql
-sqlcmd -S <servidor>.database.windows.net -d sqldb-voxready -U voxreadyadmin -P "<PASSWORD>" -N -i 02_seed_obligatorio.sql
-# Editar previamente los 5 parametros en 03_bootstrap_master.sql
-sqlcmd -S <servidor>.database.windows.net -d sqldb-voxready -U voxreadyadmin -P "<PASSWORD>" -N -i 03_bootstrap_master.sql
+set -euo pipefail
+export SQLCMDPASSWORD="<CONTRASEÑA_SQL>"
+SERVER="<servidor>.database.windows.net"
+
+sqlcmd -S "$SERVER" -d sqldb-voxready -U voxreadyadmin -N -b -i 01_schema_completo.sql
+sqlcmd -S "$SERVER" -d sqldb-voxready -U voxreadyadmin -N -b -i 02_seed_obligatorio.sql
+# Editar previamente los 5 parametros <REEMPLAZAR_...> en 03_bootstrap_master.sql
+sqlcmd -S "$SERVER" -d sqldb-voxready -U voxreadyadmin -N -b -i 03_bootstrap_master.sql
 # Opcional:
-sqlcmd -S <servidor>.database.windows.net -d sqldb-voxready -U voxreadyadmin -P "<PASSWORD>" -N -i 04_seed_catalogo_visum.sql
+sqlcmd -S "$SERVER" -d sqldb-voxready -U voxreadyadmin -N -b -i 04_seed_catalogo_visum.sql
+unset SQLCMDPASSWORD
 ```
 
 ## Consulta rápida de verificación

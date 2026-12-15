@@ -7,10 +7,14 @@ using './main.bicep'
 // - Backend y Vision con minReplicas = 1 para eliminar cold starts
 // - Worker y Vision con ingress interno solamente
 // - Container Apps Job diario de retencion UK GDPR habilitado
+// Ajustar antes de ejecutar what-if / create en la suscripcion destino:
 param environment = 'prod'
 param location = 'uksouth'
 param projectPrefix = 'voxready'
 param uniqueSuffix = 'prd01'
+// Mantener en true durante el primer despliegue (cuando el ACR aun esta vacio).
+// Cambiar a false despues de subir las imagenes reales al ACR para re-despliegues posteriores.
+param useBootstrapPlaceholderImages = true
 
 param acrSku = 'Basic'
 param sqlSkuName = 'S1'
