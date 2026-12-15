@@ -719,6 +719,7 @@ def sanitize_report_json(
     shoulder_score = float(v_summary.get("shoulder_stability_score", vision_metrics.get("posture_stability_score", vision_metrics.get("average_posture_score", 100.0))))
     sway_std = float(v_summary.get("body_sway_std", 0.0))
     hands_vis = float(v_summary.get("hands_visible_pct", 0.0))
+    hands_act = float(v_summary.get("hands_active_pct", 0.0))
     frames_count = int(v_summary.get("total_frames_analyzed", vision_metrics.get("total_frames_analizados", vision_metrics.get("frames_validos", 0))))
 
     clean_vision: Dict[str, Any] = {
@@ -726,6 +727,7 @@ def sanitize_report_json(
         "shoulderStabilityScore": round(shoulder_score, 2),
         "bodySwayStd": round(sway_std, 4),
         "handsVisiblePct": round(hands_vis, 2),
+        "handsActivePct": round(hands_act, 2),
         "totalFramesAnalyzed": frames_count,
         "frames_analyzed": frames_count,
     }

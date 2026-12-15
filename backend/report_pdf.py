@@ -19,7 +19,7 @@ LABELS = {
     "vision": "Comunicación visual", "audio": "Voz", "judge": "Evaluación de contenido",
     "questionText": "Pregunta", "transcript": "Respuesta", "evaluation": "Evaluación",
     "voiceMetrics": "Métricas de voz", "visionMetrics": "Métricas visuales",
-    "area": "Área", "value": "Puntaje", "turnIndex": "Turno",
+    "area": "Área", "value": "Puntaje", "weight": "Peso (%)", "turnIndex": "Turno",
     "turnKind": "Tipo de turno", "baseSequenceNo": "Secuencia",
 }
 

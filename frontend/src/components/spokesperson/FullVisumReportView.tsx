@@ -8,6 +8,10 @@ import {
   BASELINE_SCORE_ZONE_LABELS,
   describeReportBaselineMode,
 } from '../../services/bodyBaselineModel';
+import {
+  buildRubricScoreBreakdown,
+  type ScoreComponentRow,
+} from '../../services/scoreBreakdownModel';
 import { FullVisumReport } from '../../types/api';
 import { DownloadReportButton } from '../common/DownloadReportButton';
 import { RecordingVideoPlayer } from './RecordingVideoPlayer';
@@ -47,7 +51,7 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
   const [videoUrl, setVideoUrl] = useState<string>('');
   const [videoLoading, setVideoLoading] = useState(false);
   const [videoError, setVideoError] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'visum' | 'metrics' | 'judge' | 'transcript'>('visum');
+  const [activeTab, setActiveTab] = useState<'visum' | 'rubric' | 'metrics' | 'judge' | 'transcript'>('visum');
 
   useEffect(() => {
     if (exportReport) return;
@@ -142,6 +146,50 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
   const baselineInfo = describeReportBaselineMode(vision?.bodyBaseline ?? null);
   const judge = report?.metrics?.judge;
   const dims = judge?.dimensiones || {};
+  const rubricBreakdown = report ? buildRubricScoreBreakdown(report) : null;
+
+  const renderBreakdownRows = (rows: ScoreComponentRow[]) => (
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+        <thead>
+          <tr style={{ borderBottom: '1px solid var(--line)', color: 'var(--muted)', fontSize: '11px', textTransform: 'uppercase' }}>
+            <th style={{ textAlign: 'left', padding: '7px 8px 7px 0', fontWeight: 700 }}>Componente</th>
+            <th style={{ textAlign: 'right', padding: '7px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>Peso</th>
+            <th style={{ textAlign: 'right', padding: '7px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>Puntaje</th>
+            <th style={{ textAlign: 'right', padding: '7px 0 7px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>Aporte</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, idx) => (
+            <tr key={idx} style={{ borderBottom: '1px solid var(--line)' }}>
+              <td style={{ padding: '9px 8px 9px 0', verticalAlign: 'top' }}>
+                <div style={{ fontWeight: 600, color: 'var(--ink)' }}>{row.label}</div>
+                <div style={{ fontSize: '11.5px', color: 'var(--muted)', marginTop: '2px', lineHeight: 1.4 }}>{row.detail}</div>
+              </td>
+              <td style={{ textAlign: 'right', padding: '9px 8px', color: 'var(--muted)', fontWeight: 600, whiteSpace: 'nowrap', verticalAlign: 'top' }}>
+                {row.weightPct}%
+              </td>
+              <td
+                style={{
+                  textAlign: 'right',
+                  padding: '9px 8px',
+                  fontWeight: 700,
+                  color: row.rawScore !== null ? getScoreColor(row.rawScore) : 'var(--muted)',
+                  whiteSpace: 'nowrap',
+                  verticalAlign: 'top',
+                }}
+              >
+                {row.rawScore !== null ? `${row.rawScore}%` : '—'}
+              </td>
+              <td style={{ textAlign: 'right', padding: '9px 0 9px 8px', fontWeight: 700, color: 'var(--ink)', whiteSpace: 'nowrap', verticalAlign: 'top' }}>
+                {row.contribution !== null ? `${row.contribution.toFixed(1)} pts` : '—'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 
   const dimensionLabels: Record<string, string> = {
     pertinenciaRespuesta: 'Pertinencia de la respuesta',
@@ -356,8 +404,15 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
                   {as.area === 'empathy' && '🤝 Empatía y Crisis'}
                   {!['expression', 'voice', 'coherence', 'empathy'].includes(as.area) && as.area}
                 </div>
-                <div style={{ fontSize: '16px', fontWeight: 800, color: getScoreColor(as.value) }}>
-                  {as.value}%
+                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '8px' }}>
+                  <div style={{ fontSize: '16px', fontWeight: 800, color: getScoreColor(as.value) }}>
+                    {as.value}%
+                  </div>
+                  {as.weight != null && (
+                    <span style={{ fontSize: '10.5px', color: '#94a3b8', fontWeight: 600 }}>
+                      Peso {as.weight}%
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
@@ -393,6 +448,23 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
           }}
         >
           🎓 Síntesis y Correcciones VISUM
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('rubric')}
+          style={{
+            background: activeTab === 'rubric' ? 'var(--accent2)' : 'transparent',
+            color: activeTab === 'rubric' ? '#fff' : 'var(--muted)',
+            border: 'none',
+            borderRadius: '8px',
+            padding: '8px 16px',
+            fontWeight: 700,
+            fontSize: '13px',
+            cursor: 'pointer',
+            transition: 'all 0.2s'
+          }}
+        >
+          🧮 Desglose de la Rúbrica
         </button>
         <button
           type="button"
@@ -609,7 +681,289 @@ export const FullVisumReportView: React.FC<FullVisumReportViewProps> = ({
       )}
 
       {/* =========================================================================
-          TAB 2: MÉTRICAS DE LABORATORIO (VISIÓN Y AUDIO)
+          TAB 2: DESGLOSE DE LA RÚBRICA (TRANSPARENCIA DE CÁLCULO)
+          ========================================================================= */}
+      {(exportReport || activeTab === 'rubric') && rubricBreakdown && (
+        <div data-pdf-section="Desglose de la Rúbrica" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {exportReport && <h2 className="report-export-section-title">Desglose de la Rúbrica</h2>}
+
+          {/* 1. Fórmula del Puntaje Global */}
+          <div className="card" style={{ padding: '20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+              <div>
+                <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ink)', margin: '0 0 4px 0' }}>
+                  Cálculo del Puntaje Global
+                </h3>
+                <p style={{ margin: 0, fontSize: '12px', color: 'var(--muted)' }}>
+                  El puntaje total se obtiene ponderando las 4 áreas oficiales según la versión de rúbrica aplicada a esta sesión.
+                </p>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '3px 9px',
+                    borderRadius: '6px',
+                    background: 'var(--soft)',
+                    border: '1px solid var(--line)',
+                    color: 'var(--ink)',
+                  }}
+                >
+                  Rúbrica: {rubricBreakdown.rubricVersionLabel}
+                </span>
+                {!rubricBreakdown.hasExactWeights && (
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      padding: '3px 8px',
+                      borderRadius: '6px',
+                      background: 'rgba(245, 158, 11, 0.12)',
+                      border: '1px solid rgba(245, 158, 11, 0.3)',
+                      color: '#d97706',
+                    }}
+                  >
+                    Pesos de referencia estándar
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--line)', color: 'var(--muted)', fontSize: '11px', textTransform: 'uppercase' }}>
+                    <th style={{ textAlign: 'left', padding: '7px 8px 7px 0', fontWeight: 700 }}>Área de la rúbrica</th>
+                    <th style={{ textAlign: 'right', padding: '7px 8px', fontWeight: 700 }}>Puntaje obtenido</th>
+                    <th style={{ textAlign: 'right', padding: '7px 8px', fontWeight: 700 }}>Peso configurado</th>
+                    <th style={{ textAlign: 'right', padding: '7px 0 7px 8px', fontWeight: 700 }}>Aporte al total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rubricBreakdown.globalAreas.map((area) => (
+                    <tr key={area.areaKey} style={{ borderBottom: '1px solid var(--line)' }}>
+                      <td style={{ padding: '9px 8px 9px 0', fontWeight: 600, color: 'var(--ink)' }}>
+                        {area.icon} {area.label}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '9px 8px', fontWeight: 700, color: getScoreColor(area.score) }}>
+                        {area.score}%
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '9px 8px', color: 'var(--muted)', fontWeight: 600 }}>
+                        {area.weightPct}%
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '9px 0 9px 8px', fontWeight: 700, color: 'var(--ink)' }}>
+                        {area.contribution.toFixed(2)} pts
+                      </td>
+                    </tr>
+                  ))}
+                  <tr style={{ background: 'var(--soft)' }}>
+                    <td colSpan={3} style={{ padding: '10px 8px', fontWeight: 800, color: 'var(--ink)' }}>
+                      Puntaje Global Final
+                    </td>
+                    <td style={{ textAlign: 'right', padding: '10px 8px', fontWeight: 900, fontSize: '15px', color: getScoreColor(rubricBreakdown.overallScore) }}>
+                      {rubricBreakdown.overallScore} / 100 pts
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '8px' }}>
+              Nota: los puntajes por área se presentan redondeados para facilitar la lectura; diferencias de hasta ±1 punto respecto a la suma visible provienen del redondeo de decimales internos.
+            </div>
+          </div>
+
+          {/* 2. Expresión No Verbal */}
+          <div className="card" style={{ padding: '20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '17px' }}>👁️</span>
+                <h3 style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
+                  Expresión No Verbal
+                </h3>
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '6px',
+                    background: rubricBreakdown.expression.mode === 'personal_baseline' ? 'rgba(56, 189, 248, 0.14)' : 'var(--soft)',
+                    color: rubricBreakdown.expression.mode === 'personal_baseline' ? '#0284c7' : 'var(--muted)',
+                    border: '1px solid var(--line)',
+                  }}
+                >
+                  {rubricBreakdown.expression.mode === 'personal_baseline' ? 'Con referencia corporal personal' : 'Modo estándar'}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '11.5px', color: 'var(--muted)', fontWeight: 600 }}>
+                  Peso en global: {rubricBreakdown.expression.weightPct}%
+                </span>
+                <span style={{ fontSize: '16px', fontWeight: 800, color: getScoreColor(rubricBreakdown.expression.score) }}>
+                  {rubricBreakdown.expression.score}%
+                </span>
+              </div>
+            </div>
+
+            {renderBreakdownRows(rubricBreakdown.expression.components)}
+
+            {rubricBreakdown.expression.postureZones.length > 0 && (
+              <div style={{ marginTop: '12px', padding: '12px', borderRadius: '8px', background: 'var(--soft)', border: '1px solid var(--line)' }}>
+                <div style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--ink)', marginBottom: '8px' }}>
+                  Subzonas que componen tu postura personal (pesos efectivos tras calibración):
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '8px' }}>
+                  {rubricBreakdown.expression.postureZones.map((zone) => (
+                    <div key={zone.zoneKey} style={{ background: 'var(--panel)', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--line)' }}>
+                      <div style={{ fontSize: '11px', color: 'var(--muted)' }}>{zone.label}</div>
+                      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginTop: '3px' }}>
+                        <span style={{ fontSize: '15px', fontWeight: 800, color: getScoreColor(zone.score) }}>{zone.score}%</span>
+                        <span style={{ fontSize: '10.5px', color: 'var(--muted)', fontWeight: 600 }}>Peso {zone.effectiveWeightPct}%</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {rubricBreakdown.expression.excludedNotice && (
+              <div style={{ marginTop: '10px', fontSize: '12px', color: 'var(--muted)', background: 'var(--soft)', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--line)' }}>
+                ℹ️ {rubricBreakdown.expression.excludedNotice}
+              </div>
+            )}
+          </div>
+
+          {/* 3. Tono y Prosodia */}
+          <div className="card" style={{ padding: '20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '17px' }}>🎙️</span>
+                <h3 style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
+                  Tono y Prosodia
+                </h3>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '11.5px', color: 'var(--muted)', fontWeight: 600 }}>
+                  Peso en global: {rubricBreakdown.voice.weightPct}%
+                </span>
+                <span style={{ fontSize: '16px', fontWeight: 800, color: getScoreColor(rubricBreakdown.voice.score) }}>
+                  {rubricBreakdown.voice.score}%
+                </span>
+              </div>
+            </div>
+            {renderBreakdownRows(rubricBreakdown.voice.components)}
+          </div>
+
+          {/* 4. Coherencia / Mensajes */}
+          <div className="card" style={{ padding: '20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '17px' }}>📄</span>
+                <h3 style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
+                  Coherencia / Mensajes (7 Dimensiones del Juez)
+                </h3>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '11.5px', color: 'var(--muted)', fontWeight: 600 }}>
+                  Peso en global: {rubricBreakdown.coherence.weightPct}%
+                </span>
+                <span style={{ fontSize: '16px', fontWeight: 800, color: getScoreColor(rubricBreakdown.coherence.score) }}>
+                  {rubricBreakdown.coherence.score}%
+                </span>
+              </div>
+            </div>
+
+            {rubricBreakdown.coherence.redLineInfraction && (
+              <div
+                style={{
+                  marginBottom: '12px',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  background: 'rgba(239, 68, 68, 0.1)',
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                  fontSize: '12px',
+                  color: 'var(--ink)',
+                  lineHeight: 1.45,
+                }}
+              >
+                <strong style={{ color: '#ef4444' }}>Salvaguarda de línea roja activada:</strong>{' '}
+                por regla de la rúbrica, una infracción de línea roja limita el puntaje máximo de esta área a{' '}
+                <strong>{rubricBreakdown.coherence.redLineCap} pts</strong>.
+                {rubricBreakdown.coherence.redLineEvidence && (
+                  <div style={{ marginTop: '4px', color: 'var(--muted)' }}>
+                    Evidencia: “{rubricBreakdown.coherence.redLineEvidence}”
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--line)', color: 'var(--muted)', fontSize: '11px', textTransform: 'uppercase' }}>
+                    <th style={{ textAlign: 'left', padding: '7px 8px 7px 0', fontWeight: 700 }}>Dimensión evaluada</th>
+                    <th style={{ textAlign: 'right', padding: '7px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>Peso</th>
+                    <th style={{ textAlign: 'right', padding: '7px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>Nivel (1–5)</th>
+                    <th style={{ textAlign: 'right', padding: '7px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>Nota</th>
+                    <th style={{ textAlign: 'right', padding: '7px 0 7px 8px', fontWeight: 700, whiteSpace: 'nowrap' }}>Aporte</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rubricBreakdown.coherence.dimensions.map((dim) => (
+                    <tr key={dim.key} style={{ borderBottom: '1px solid var(--line)' }}>
+                      <td style={{ padding: '8px 8px 8px 0', fontWeight: 600, color: 'var(--ink)' }}>{dim.label}</td>
+                      <td style={{ textAlign: 'right', padding: '8px', color: 'var(--muted)', fontWeight: 600 }}>{dim.weightPct}%</td>
+                      <td style={{ textAlign: 'right', padding: '8px', color: 'var(--ink)', fontWeight: 600 }}>
+                        {dim.level !== null ? `${dim.level} / 5` : '—'}
+                      </td>
+                      <td
+                        style={{
+                          textAlign: 'right',
+                          padding: '8px',
+                          fontWeight: 700,
+                          color: dim.score !== null ? getScoreColor(dim.score) : 'var(--muted)',
+                        }}
+                      >
+                        {dim.score !== null ? `${dim.score}%` : '—'}
+                      </td>
+                      <td style={{ textAlign: 'right', padding: '8px 0 8px 8px', fontWeight: 700, color: 'var(--ink)' }}>
+                        {dim.contribution !== null ? `${dim.contribution.toFixed(1)} pts` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '8px' }}>
+              Conversión lineal por nivel VISUM: Nivel 1 = 0% · Nivel 2 = 25% · Nivel 3 = 50% · Nivel 4 = 75% · Nivel 5 = 100%.
+            </div>
+          </div>
+
+          {/* 5. Empatía y Crisis */}
+          <div className="card" style={{ padding: '20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '17px' }}>🤝</span>
+                <h3 style={{ fontSize: '14.5px', fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
+                  Empatía y Crisis
+                </h3>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '11.5px', color: 'var(--muted)', fontWeight: 600 }}>
+                  Peso en global: {rubricBreakdown.empathy.weightPct}%
+                </span>
+                <span style={{ fontSize: '16px', fontWeight: 800, color: getScoreColor(rubricBreakdown.empathy.score) }}>
+                  {rubricBreakdown.empathy.score}%
+                </span>
+              </div>
+            </div>
+            {renderBreakdownRows(rubricBreakdown.empathy.components)}
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          TAB 3: MÉTRICAS DE LABORATORIO (VISIÓN Y AUDIO)
           ========================================================================= */}
       {(exportReport || activeTab === 'metrics') && (
         <div data-pdf-section="Métricas de comunicación" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
