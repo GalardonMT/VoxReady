@@ -86,18 +86,20 @@ $env:VOXREADY_JWKS_URL           = "https://<tenant>.ciamlogin.com/<TENANT_ID>/d
 az group create --name rg-voxready-prod --location uksouth
 ```
 
-### Paso 2: Previsualizar cambios con `what-if`
+### Paso 2: Ajustar parámetros y previsualizar cambios con `what-if`
+
+Antes de ejecutar `what-if`, edita `infra/azure/parameters.prod.bicepparam` con los valores definitivos de tu entorno (`location`, `uniqueSuffix`, `corsAllowedOrigins` y `useBootstrapPlaceholderImages = true` para el primer despliegue con ACR vacío).
+
+> **Importante sobre Azure CLI y `.bicepparam`:** No combines `--template-file` con un archivo `.bicepparam` (ya incluye `using './main.bicep'`), ni pases `--parameters` más de una vez.
 
 ```bash
 az deployment group what-if \
   --resource-group rg-voxready-prod \
-  --template-file infra/azure/main.bicep \
-  --parameters infra/azure/parameters.prod.bicepparam \
-  --parameters uniqueSuffix=allox1 useBootstrapPlaceholderImages=true
+  --parameters infra/azure/parameters.prod.bicepparam
 ```
 
-> **Nota sobre `uniqueSuffix`:** Ajusta `uniqueSuffix` (2–8 caracteres alfanuméricos) para garantizar nombres globalmente únicos en ACR, Key Vault, Storage, SQL, Service Bus y Speech.  
-> **Nota sobre `useBootstrapPlaceholderImages=true`:** En un despliegue completamente nuevo, el ACR recién creado todavía no contiene imágenes. Este parámetro levanta los 3 Container Apps con la imagen pública `mcr.microsoft.com/k8se/quickstart:latest` para que el despliegue complete sin errores; luego el pipeline CD (`.github/workflows/cd-azure.yml`) compila y sube las imágenes reales de `backend`, `worker` y `vision`.
+> **Nota sobre `uniqueSuffix`:** Ajusta `uniqueSuffix` (2–8 caracteres alfanuméricos) dentro de `parameters.prod.bicepparam` para garantizar nombres globalmente únicos en ACR, Key Vault, Storage, SQL, Service Bus y Speech.  
+> **Nota sobre `useBootstrapPlaceholderImages`:** En un despliegue completamente nuevo, el ACR recién creado todavía no contiene imágenes. Con `useBootstrapPlaceholderImages = true` en `parameters.prod.bicepparam`, los 3 Container Apps arrancan inicialmente con `mcr.microsoft.com/k8se/quickstart:latest`; luego se compilan y suben las imágenes reales al ACR (y para despliegues Bicep posteriores se cambia a `false`).
 
 ### Paso 3: Ejecutar el despliegue
 
@@ -105,9 +107,7 @@ az deployment group what-if \
 az deployment group create \
   --name voxready-prod-init \
   --resource-group rg-voxready-prod \
-  --template-file infra/azure/main.bicep \
-  --parameters infra/azure/parameters.prod.bicepparam \
-  --parameters uniqueSuffix=allox1 useBootstrapPlaceholderImages=true
+  --parameters infra/azure/parameters.prod.bicepparam
 ```
 
 Al terminar, Azure entregará en `outputs` las URLs (`backendUrl`, `workerUrl`, `visionUrl`), el `acrLoginServer`, el `sqlServerFqdn`, el `keyVaultUri` y el `speechEndpoint`.
