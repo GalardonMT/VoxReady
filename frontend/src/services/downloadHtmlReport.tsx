@@ -51,7 +51,7 @@ function collectTextPositions(container: HTMLElement): TextPosition[] {
   return positions;
 }
 
-/** Render the same report component as the screen, with all four tabs expanded. */
+/** Render the same report component as the screen, with all five tabs expanded. */
 export async function downloadHtmlReport(report: FullVisumReport, sessionId: string): Promise<void> {
   const [{ FullVisumReportView }, { default: html2pdf }] = await Promise.all([
     import('../components/spokesperson/FullVisumReportView'),
@@ -82,14 +82,15 @@ export async function downloadHtmlReport(report: FullVisumReport, sessionId: str
       await img.decode();
     }
     const sections = Array.from(host.querySelectorAll<HTMLElement>('[data-pdf-section]'));
-    if (sections.length !== 5) throw new Error('No se pudo preparar el informe completo.');
+    if (sections.length !== 6) throw new Error('No se pudo preparar el informe completo.');
 
-    // Batch turns by their rendered height to avoid browser canvas size limits.
+    // Batch sections and turns by their rendered height to avoid browser canvas size limits.
     const parts: HTMLElement[][] = [
       sections.slice(0, 2).map(section => section.cloneNode(true) as HTMLElement),
-      sections.slice(2, 4).map(section => section.cloneNode(true) as HTMLElement),
+      sections.slice(2, 3).map(section => section.cloneNode(true) as HTMLElement),
+      sections.slice(3, 5).map(section => section.cloneNode(true) as HTMLElement),
     ];
-    for (const section of sections.slice(4)) {
+    for (const section of sections.slice(5)) {
       const turns = Array.from(section.querySelectorAll<HTMLElement>('.report-export-turn'));
       const ranges: Array<[number, number]> = [];
       let start = 0;

@@ -17,7 +17,7 @@ test('downloads the report from the same HTML including every section and handle
   await page.addInitScript(() => {
     const observer = new MutationObserver(() => {
       const sections = document.querySelectorAll('[data-pdf-section]');
-      if (sections.length === 5) window.__reportExportText = Array.from(sections, item => item.textContent).join(' ');
+      if (sections.length === 6) window.__reportExportText = Array.from(sections, item => item.textContent).join(' ');
     });
     observer.observe(document, { childList: true, subtree: true });
   });
@@ -31,7 +31,7 @@ test('downloads the report from the same HTML including every section and handle
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('reporte-voxready-test-session.pdf');
   const htmlText = await page.evaluate(() => window.__reportExportText);
-  for (const expected of ['Síntesis y recomendaciones', 'Métricas de comunicación', 'Evaluación de contenidos', 'Respuestas y transcripción', 'Pregunta 1:', 'Pregunta 12:']) {
+  for (const expected of ['Síntesis y recomendaciones', 'Desglose de la Rúbrica', 'Métricas de comunicación', 'Evaluación de contenidos', 'Respuestas y transcripción', 'Pregunta 1:', 'Pregunta 12:']) {
     expect(htmlText).toContain(expected);
   }
   const output = testInfo.outputPath('report.pdf');

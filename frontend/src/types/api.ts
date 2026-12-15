@@ -667,6 +667,13 @@ export interface BodyBaselineComparison {
   perTurnChanges?: Array<{ turnIndex: number; sustainedChanges: string[] }>;
 }
 
+export interface ReportRubricConfig {
+  rubricVersionId?: string;
+  versionLabel?: string;
+  areaWeights?: Partial<Record<'expression' | 'voice' | 'coherence' | 'empathy', number>>;
+  thresholds?: Record<string, Record<string, number>>;
+}
+
 export interface FullVisumReport {
   sessionId: string;
   status: string;
@@ -679,13 +686,14 @@ export interface FullVisumReport {
   recordingExpiresAt?: string | null;
   retentionPolicy?: EffectiveRetentionPolicy | null;
   durationSeconds?: number;
+  rubricConfig?: ReportRubricConfig;
   narrative: {
     strengths: string[];
     improvements: string[];
     crossSignal: string;
     visum?: VisumExecutive;
   };
-  areaScores: { area: string; value: number }[];
+  areaScores: { area: string; value: number; weight?: number }[];
   visumExecutive?: VisumExecutive;
   metricsSummary?: MetricsSummary;
   metrics?: {
@@ -694,6 +702,7 @@ export interface FullVisumReport {
       shoulderStabilityScore?: number;
       bodySwayStd?: number;
       handsVisiblePct?: number;
+      handsActivePct?: number;
       totalFramesAnalyzed?: number;
       frames_analyzed?: number;
       bodyBaseline?: BodyBaselineComparison;
@@ -708,6 +717,7 @@ export interface FullVisumReport {
       pausasProlongadas?: number;
       densidadMuletillasPct?: number;
       muletillasDetectadas?: string[];
+      scoreWpm?: number;
       scoreFluidez?: number;
       scoreDiccion?: number;
     };
@@ -715,6 +725,11 @@ export interface FullVisumReport {
       puntajeGlobal100?: number;
       infraccionLineaRoja?: boolean;
       evidenciaLineaRoja?: string | null;
+      reconocimientoAfectados?: {
+        nivel?: number;
+        score?: number;
+        criterio?: string;
+      };
       dimensiones?: Record<
         string,
         {

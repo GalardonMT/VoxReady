@@ -1559,6 +1559,66 @@ def _generate_playback_sas_url(
         return None, "storage_unconfigured"
 
 
+def _load_session_rubric_snapshot(session_uuid: str) -> dict | None:
+    """Lee pesos de área y umbrales de la versión de rúbrica exacta usada en la sesión."""
+    if not SQL_CONN_STR or not session_uuid:
+        return None
+    try:
+        conn_str = _normalize_sql_conn_str(SQL_CONN_STR)
+        with sql_ids.connect_sql(conn_str, timeout=10) as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT COALESCE(r.rubric_version_id, s.rubric_version_id) AS rv_id,
+                       rv.version_label
+                FROM dbo.session s
+                LEFT JOIN dbo.report r ON r.session_id = s.id AND r.is_current = 1
+                LEFT JOIN dbo.rubric_version rv ON rv.id = COALESCE(r.rubric_version_id, s.rubric_version_id)
+                WHERE s.id = ?
+                """,
+                session_uuid,
+            )
+            row = cur.fetchone()
+            if not row or not row[0]:
+                return None
+            rv_id = sql_ids.canonical_identifier(row[0])
+            version_label = str(row[1]) if row[1] else "published"
+
+            cur.execute(
+                "SELECT area_key, weight FROM dbo.rubric_area WHERE rubric_version_id = ?",
+                rv_id,
+            )
+            area_weights: dict[str, float] = {}
+            for area_key, weight in cur.fetchall():
+                if area_key and weight is not None:
+                    w = float(weight)
+                    area_weights[str(area_key).lower().strip()] = round(w * 100.0 if w <= 1.0 else w, 2)
+
+            thresholds: dict[str, dict] = {}
+            try:
+                cur.execute(
+                    "SELECT metric_key, thresholds_json FROM dbo.rubric_metric_value WHERE rubric_version_id = ?",
+                    rv_id,
+                )
+                for m_key, raw_json in cur.fetchall():
+                    if m_key and raw_json:
+                        parsed = json.loads(raw_json) if isinstance(raw_json, str) else raw_json
+                        if isinstance(parsed, dict):
+                            thresholds[str(m_key)] = parsed
+            except Exception:
+                pass
+
+            return {
+                "rubricVersionId": rv_id,
+                "versionLabel": version_label,
+                "areaWeights": area_weights,
+                "thresholds": thresholds,
+            }
+    except Exception as exc:
+        logger.warning(f"Aviso cargando snapshot de rúbrica para sesión {session_uuid}: {exc}")
+        return None
+
+
 @app.get("/sessions/{session_id}/report")
 @app.get("/v1/sessions/{session_id}/report")
 @app.get("/api/sessions/{session_id}/report")
@@ -1773,6 +1833,17 @@ def get_session_report(
         areas_dict = final_report["puntuacion_global"]["areas"]
         area_scores = [{"area": k, "value": v} for k, v in areas_dict.items()]
 
+    rubric_snapshot = _load_session_rubric_snapshot(access["id"])
+    enriched_area_scores = []
+    weights_map = (rubric_snapshot or {}).get("areaWeights") or {}
+    for item in (area_scores or []):
+        if isinstance(item, dict):
+            entry = dict(item)
+            area_k = str(entry.get("area") or "").lower().strip()
+            if area_k in weights_map and "weight" not in entry:
+                entry["weight"] = weights_map[area_k]
+            enriched_area_scores.append(entry)
+
     return {
         "sessionId": session_id,
         "session_id": session_id,
@@ -1792,7 +1863,8 @@ def get_session_report(
             "crossSignal": narrative_obj.get("crossSignal") or visum.get("observacion_senal_cruzada", ""),
             "visum": visum_executive
         },
-        "areaScores": area_scores or [],
+        "areaScores": enriched_area_scores,
+        **({"rubricConfig": rubric_snapshot} if rubric_snapshot else {}),
         "visumExecutive": visum_executive,
         "metricsSummary": metrics_summary,
         "metrics": metrics_obj,

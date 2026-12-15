@@ -33,7 +33,7 @@ def test_pdf_contains_report_sections_and_splits_long_transcript(monkeypatch):
         'sessionId': SESSION, 'scenarioTitle': 'Crisis de prueba', 'overallScore': 0,
         'narrative': {'strengths': ['Explicacion clara'], 'improvements': ['Ritmo'], 'crossSignal': 'Coherente'},
         'visumExecutive': {'sintesisEjecutiva': {'diagnosticoGeneral': 'Diagnostico de prueba'}},
-        'areaScores': [{'area': 'voz', 'value': 0}],
+        'areaScores': [{'area': 'voz', 'value': 0, 'weight': 20}],
         'metrics': {'audio': {'wpm': 123}},
         'dialogueTurns': [{'questionText': 'Pregunta de prueba', 'transcript': 'Respuesta de prueba'}],
         'transcript': ('palabra ' * 5000) + ' FINTRANSCRIPCION',
@@ -41,10 +41,51 @@ def test_pdf_contains_report_sections_and_splits_long_transcript(monkeypatch):
     }
     pdf = build_report_pdf(report)
     assert pdf.startswith(b'%PDF-')
-    for expected in (b'Crisis de prueba', b'Explicacion clara', b'Diagnostico de prueba', b'Pregunta de prueba', b'FINTRANSCRIPCION', b'0 / 100'):
+    for expected in (b'Crisis de prueba', b'Explicacion clara', b'Diagnostico de prueba', b'Pregunta de prueba', b'FINTRANSCRIPCION', b'0 / 100', b'Peso'):
         assert expected in pdf
     assert b'sig=secret' not in pdf
     assert pdf.count(b'/Type /Page\n') > 1
+
+
+def test_session_report_attaches_rubric_config_and_area_weights(monkeypatch, api):
+    monkeypatch.setattr(
+        main.spokesperson_store,
+        'require_session_access',
+        lambda *_a, **_kw: {'id': SESSION, 'external_session_id': SESSION, 'profile': {'role': 'spokesperson'}},
+    )
+    monkeypatch.setattr(main, 'SQL_CONN_STR', '')
+    monkeypatch.setattr(main, 'STORAGE_CONN_STR', 'storage')
+    storage = MagicMock()
+    blob = storage.from_connection_string.return_value.get_container_client.return_value.get_blob_client.return_value
+    blob.exists.return_value = True
+    blob.download_blob.return_value.readall.return_value = (
+        b'{"overallScore": 42, "areaScores": [{"area": "expression", "value": 67}, {"area": "voice", "value": 90}]}'
+    )
+    monkeypatch.setattr(main, 'BlobServiceClient', storage)
+    monkeypatch.setattr(
+        main,
+        '_evaluate_session_recording_retention',
+        lambda _: {'allowed': False, 'reason': 'metrics_only', 'expiresAt': None, 'effectivePolicy': {}},
+    )
+    monkeypatch.setattr(
+        main,
+        '_load_session_rubric_snapshot',
+        lambda _sid: {
+            'rubricVersionId': '44444444-4444-4444-4444-444444444444',
+            'versionLabel': 'v2.1',
+            'areaWeights': {'expression': 30.0, 'voice': 20.0, 'coherence': 35.0, 'empathy': 15.0},
+            'thresholds': {'voice.wpm': {'optimalLow': 120, 'optimalHigh': 150}},
+        },
+    )
+    response = api.get(f'/v1/api/sessions/{SESSION}/report')
+    assert response.status_code == 200
+    body = response.json()
+    assert body['rubricConfig']['versionLabel'] == 'v2.1'
+    assert body['rubricConfig']['areaWeights']['expression'] == 30.0
+    assert body['areaScores'] == [
+        {'area': 'expression', 'value': 67, 'weight': 30.0},
+        {'area': 'voice', 'value': 90, 'weight': 20.0},
+    ]
 
 
 @pytest.mark.parametrize('role', ['spokesperson', 'client_admin', 'master_config'])

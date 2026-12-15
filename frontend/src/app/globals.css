@@ -249,6 +249,7 @@ body {
 .report-export .report-export-dimension,
 .report-export [data-pdf-section="Evaluación de contenidos"] > .card,
 .report-export [data-pdf-section="Síntesis y recomendaciones"] > .card,
+.report-export [data-pdf-section="Desglose de la Rúbrica"] > .card,
 .report-export [data-pdf-section="Métricas de comunicación"] > .card {
   break-inside: avoid;
   page-break-inside: avoid;
