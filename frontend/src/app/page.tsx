@@ -12,11 +12,11 @@ export default function RootPage() {
   useEffect(() => {
     if (user) {
       if (user.role === 'master_config') {
-        router.replace('/master');
+        router.push('/master');
       } else if (user.role === 'client_admin') {
-        router.replace('/admin');
+        router.push('/admin');
       } else {
-        router.replace('/spokesperson');
+        router.push('/spokesperson');
       }
     }
   }, [user, router]);

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ProtectedRoute } from '../../../components/auth/ProtectedRoute';
 import { ActivityUsageView } from '../../../components/client-admin/ActivityUsageView';
 import {
@@ -10,8 +10,18 @@ import {
 import { ClientDashboard } from '../../../components/client-admin/ClientDashboard';
 import { ClientScenariosView } from '../../../components/client-admin/ClientScenariosView';
 import { SpokespersonListView } from '../../../components/client-admin/SpokespersonListView';
+import { useWorkspaceHistory } from '../../../hooks/useWorkspaceHistory';
 
 const CLIENT_ADMIN_SCREENS: ClientAdminScreen[] = ['a1', 'a2', 'a4', 'a5'];
+
+function readInitialAdminScreen(): ClientAdminScreen {
+  if (typeof window === 'undefined') return 'a1';
+  const requested = new URLSearchParams(window.location.search).get('screen');
+  if (requested && CLIENT_ADMIN_SCREENS.includes(requested as ClientAdminScreen)) {
+    return requested as ClientAdminScreen;
+  }
+  return 'a1';
+}
 
 export default function AdminPage() {
   return (
@@ -22,24 +32,29 @@ export default function AdminPage() {
 }
 
 function AdminContent() {
-  const [adminScreen, setAdminScreen] = useState<ClientAdminScreen>('a1');
+  const [adminScreen, setAdminScreen] = useState<ClientAdminScreen>(readInitialAdminScreen);
 
-  useEffect(() => {
-    const requested = new URLSearchParams(window.location.search).get('screen');
-    if (requested && CLIENT_ADMIN_SCREENS.includes(requested as ClientAdminScreen)) {
-      const timer = window.setTimeout(
-        () => setAdminScreen(requested as ClientAdminScreen),
-        0,
-      );
-      return () => window.clearTimeout(timer);
-    }
-  }, []);
-
-  const handleAdminNavigate = (screen: ClientAdminScreen) => {
-    setAdminScreen(screen);
+  const buildAdminUrl = useCallback((screen: ClientAdminScreen) => {
     const url = new URL(window.location.href);
     url.searchParams.set('screen', screen);
-    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+    return `${url.pathname}${url.search}`;
+  }, []);
+
+  const { pushScreen } = useWorkspaceHistory<ClientAdminScreen>({
+    workspace: 'admin',
+    homeScreen: 'a1',
+    currentScreen: adminScreen,
+    buildUrl: buildAdminUrl,
+    onRestore: (screen) => {
+      const next = CLIENT_ADMIN_SCREENS.includes(screen) ? screen : 'a1';
+      setAdminScreen(next);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+  });
+
+  const handleAdminNavigate = (screen: ClientAdminScreen) => {
+    pushScreen(screen);
+    setAdminScreen(screen);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
